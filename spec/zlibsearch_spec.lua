@@ -9,7 +9,7 @@ describe("ZlibSearch", function()
     local SEARCH_URL = SITE .. "/eapi/book/search"
     local PROFILE_URL = SITE .. "/eapi/user/profile"
     local FILE_URL = SITE .. "/eapi/book/15846732/728638/file"
-    local WIKIPEDIA_URL = "https://en.wikipedia.org/wiki/Z-Library"
+    local SLUM_URL = "https://open-slum.org/status.json"
     local KEY = "0123456789abcdef0123456789abcdef"
 
     -- 1984 as Z-Library describes it, with the fields given changed (or left out, when false)
@@ -57,7 +57,7 @@ describe("ZlibSearch", function()
         web = fixtures.fakeWeb(helper)
         require("cache.urlcache"):set({ SITE }, "zlib")
         -- where it's looked up again, when its address fails
-        web.pages[WIKIPEDIA_URL] = fixtures.wikipediaZlib({ "z-lib.example" })
+        web.pages[SLUM_URL] = fixtures.slumStatus({ zlibrary = { "z-lib.example" } })
         Settings = require("settings.settings")
         Settings:setZlibAccount({ email = "reader@example.com", user_id = 42, user_key = KEY })
         ZlibSearch = require("api.zlibsearch")
@@ -407,9 +407,9 @@ describe("ZlibSearch", function()
     if email and email ~= "" and password and password ~= "" then
         it("finds books on the live Z-Library site #live", function()
             web.live = true
-            -- at the addresses Wikipedia lists
+            -- at the addresses Open Slum lists
             require("cache.urlcache"):clear()
-            web.pages[WIKIPEDIA_URL] = nil
+            web.pages[SLUM_URL] = nil
             assert.is_true(require("api.zlibaccount"):login(email, password))
 
             local books, err = ZlibSearch:search("pride and prejudice austen", 1)

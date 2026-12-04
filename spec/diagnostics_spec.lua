@@ -178,25 +178,30 @@ describe("Diagnostics", function()
 
     describe("testing the connection", function()
         it("asks each site, then shows how it went", function()
+            answers["https://open-slum.org/status.json"] = { "{}", nil, 200 }
             answers["https://en.wikipedia.org/wiki/Library_Genesis"] = { "<html></html>", nil, 200 }
             answers["https://libgen.li/"] = { "<html></html>", nil, 200 }
             answers["https://libgen.vg/"] = { "<html>Bad gateway</html>", nil, 502 }
             Diagnostics.show()
             button("Test connection").callback()
 
-            assert.are.equal("https://en.wikipedia.org/wiki/Library_Genesis", asked[1])
-            assert.are.equal("https://libgen.vg/", asked[2])
+            assert.are.equal("https://open-slum.org/status.json", asked[1])
+            assert.are.equal("https://en.wikipedia.org/wiki/Library_Genesis", asked[2])
+            assert.are.equal("https://libgen.vg/", asked[3])
             assert.matches("^https://archive.org/advancedsearch.php", asked[#asked - 2])
             assert.are.equal("https://www.gutenberg.org/ebooks/1342.opds", asked[#asked - 1])
             assert.are.equal("https://z-lib.sk/eapi/info/languages", asked[#asked])
 
             local tested = viewer().text:match("\nConnection test:\n(.-)\n\n")
-            assert.matches("^  en.wikipedia.org answered %(HTTP 200%)\n", tested)
+            assert.matches(
+                "^  open%-slum.org answered %(HTTP 200%)\n  en.wikipedia.org answered %(HTTP 200%)\n",
+                tested
+            )
             assert.matches("\n  libgen.vg answered %(HTTP 502%)\n", tested)
             assert.matches("\n  libgen.li answered %(HTTP 200%)\n", tested)
             assert.matches("\n  archive.org didn't answer: could not resolve host\n", tested, 1, true)
             assert.matches("\n  www.gutenberg.org didn't answer: could not resolve host\n", tested, 1, true)
-            assert.is_truthy(helper.logged("info", "^tested the connection: en.wikipedia.org answered"))
+            assert.is_truthy(helper.logged("info", "^tested the connection: open%-slum.org answered"))
             -- with the message saying it was testing closed
             assert.is_nil(helper.state.trap_widget)
         end)
@@ -226,20 +231,25 @@ describe("Diagnostics", function()
             UrlCache:set({ "https://libgen.example", "https://libgen.other" }, "libgen")
             Diagnostics.testConnection()
 
-            assert.are.equal("https://libgen.example/", asked[2])
-            assert.are.equal("https://libgen.other/", asked[3])
+            assert.are.equal("https://libgen.example/", asked[3])
+            assert.are.equal("https://libgen.other/", asked[4])
             assert.are.same({ "https://libgen.example", "https://libgen.other" }, UrlCache:get("libgen"))
         end)
 
         -- as each site that doesn't answer is waited on for a while
         it("can be called off, saying how it went with the sites tested by then", function()
+            answers["https://open-slum.org/status.json"] = { "{}", nil, 200 }
             answers["https://en.wikipedia.org/wiki/Library_Genesis"] = { "<html></html>", nil, 200 }
             answers["https://libgen.vg/"] = { nil, "request cancelled" }
             Diagnostics.testConnection()
 
-            assert.are.equal(2, #asked)
+            assert.are.equal(3, #asked)
             local tested = viewer().text:match("\nConnection test:\n(.-)\n\n")
-            assert.are.equal("  en.wikipedia.org answered (HTTP 200)\n  (called off at libgen.vg)", tested)
+            assert.are.equal(
+                "  open-slum.org answered (HTTP 200)\n  en.wikipedia.org answered (HTTP 200)\n"
+                    .. "  (called off at libgen.vg)",
+                tested
+            )
             assert.is_nil(helper.state.trap_widget)
         end)
     end)

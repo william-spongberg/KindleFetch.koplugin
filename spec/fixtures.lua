@@ -2,14 +2,28 @@
 
 local fixtures = {}
 
--- serves web.pages so specs don't contact the sites (unless web.live is set), but scrapes mirrors from live Wikipedia
+-- the pages mirrors are looked up on (see UrlApi)
+local LOOKUP_SITES = { "open-slum.org", "wikipedia.org" }
+
+local function isLookupPage(url)
+    for _, site in ipairs(LOOKUP_SITES) do
+        if url:find(site, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+-- serves web.pages so specs don't contact the sites (unless web.live is set), but looks mirrors up live, on Open
+-- Slum, else Wikipedia; web.lookup_down takes both down, and web.slum_down only Open Slum
 function fixtures.fakeWeb(helper)
     local web = {
         pages = {},
         fetched = {},
         requests = {},
         scrapes = 0,
-        wikipedia_down = false,
+        lookup_down = false,
+        slum_down = false,
     }
     helper.useLiveHttp()
     local HttpUtil = require("util.httputil")
@@ -28,10 +42,11 @@ function fixtures.fakeWeb(helper)
     HttpUtil.getBody = function(url, opts)
         table.insert(web.fetched, url)
         table.insert(web.requests, { url = url, form = opts and opts.form, cookies = opts and opts.cookies })
-        if url:find("wikipedia.org", 1, true) then
+        if isLookupPage(url) then
             -- (saying what went wrong, when it's given)
-            if web.wikipedia_down then
-                return nil, type(web.wikipedia_down) == "string" and web.wikipedia_down or "could not resolve host"
+            local down = web.lookup_down or (url:find("open-slum.org", 1, true) and web.slum_down)
+            if down then
+                return nil, type(down) == "string" and down or "could not resolve host"
             end
             web.scrapes = web.scrapes + 1
             -- or a page given in its place, or what gives it, e.g. listing other mirrors once they've moved
@@ -88,11 +103,35 @@ end
 -- scrape the current mirrors, then forget them so each spec starts without any cached
 function fixtures.scrapeMirrors(web, getUrls, site)
     local mirrors = getUrls(require("api.urlapi"))
-    assert(mirrors, "could not scrape " .. site .. " mirrors from Wikipedia, these specs need internet access")
-    assert(#mirrors >= 2, "these specs need Wikipedia to list at least two " .. site .. " mirrors")
+    assert(mirrors, "could not look up " .. site .. " mirrors, these specs need internet access")
+    assert(#mirrors >= 2, "these specs need at least two " .. site .. " mirrors to be listed")
     require("cache.urlcache"):clear()
     web.fetched, web.scrapes = {}, 0
     return mirrors
+end
+
+-- Open Slum's status.json listing, for each library's id, the sites given, as { url, status } or just their names
+-- (as up), e.g. { libgen = { "libgen.example" } }; with a section given, they're listed as Anna's download servers are
+function fixtures.slumStatus(libraries)
+    local sites = {}
+    for id, listed in pairs(libraries) do
+        local domains = {}
+        for _, entry in ipairs(listed) do
+            if type(entry) == "string" then
+                entry = { url = "https://" .. entry, status = "UP" }
+            end
+            table.insert(domains, {
+                id = id .. "." .. #domains,
+                url = entry.url,
+                section = entry.section,
+                role = "supplementary",
+                status = entry.status,
+                display_status = entry.status,
+            })
+        end
+        table.insert(sites, { id = id, name = id, health = "UP", domains = domains })
+    end
+    return require("dkjson").encode({ generated_at = "2026-12-04T03:11:46+00:00", sites = sites })
 end
 
 -- the website row of Wikipedia's Z-Library infobox, linking to the sites given and, as the real one does, Tor and I2P

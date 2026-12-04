@@ -1,7 +1,7 @@
 local helper = require("helper")
 local fixtures = require("fixtures")
 
--- mirrors are scraped from the live Wikipedia page, so these need internet access
+-- mirrors are looked up live on Open Slum (else Wikipedia), so these need internet access
 describe("Downloader", function()
     local MB = 1024 * 1024
     local data_dir, filepath, book, web, mirrors, prompts, spawned, running, killed, results, remote_size
@@ -407,7 +407,7 @@ describe("Downloader", function()
                 end
 
                 download()
-                -- Wikipedia's list of mirrors, then the mirror's download page
+                -- Open Slum's list of mirrors, then the mirror's download page
                 assert.are.equal(2, #waits)
                 for _, wait in ipairs(waits) do
                     assert.is_true(wait.wrapped)
@@ -638,7 +638,7 @@ describe("Downloader", function()
             local getBody = HttpUtil.getBody
             local while_looking_up
             HttpUtil.getBody = function(url)
-                if url:find("wikipedia.org", 1, true) then
+                if url:find("open-slum.org", 1, true) then
                     while_looking_up = progress().status_text
                 end
                 return getBody(url)
@@ -1067,24 +1067,24 @@ describe("Downloader", function()
             assert.are.equal(2, web.scrapes)
         end)
 
-        it("says there's no internet connection when neither the mirrors nor Wikipedia answer", function()
+        it("says there's no internet connection when neither the mirrors nor their lists answer", function()
             for _, mirror in ipairs(mirrors) do
                 web.pages[adsUrl(mirror)] = nil
             end
-            web.wikipedia_down = true
+            web.lookup_down = true
 
             download()
             assert.are.same({ { ok = false, err = "no internet connection" } }, results)
             assert.is_true(helper.wasClosed(helper.lastShown()))
         end)
 
-        -- e.g. where Wikipedia is blocked
-        it("downloads from the mirrors known when the plugin was written when Wikipedia can't be reached", function()
+        -- e.g. where both are blocked
+        it("downloads from the mirrors known when the plugin was written when their lists can't be reached", function()
             for _, mirror in ipairs(mirrors) do
                 web.pages[adsUrl(mirror)] = nil
             end
             hasBook("https://libgen.vg")
-            web.wikipedia_down = true
+            web.lookup_down = true
 
             download()
             assert.are.equal(getUrl("https://libgen.vg"), spawned[1].url)
@@ -1096,7 +1096,7 @@ describe("Downloader", function()
             for _, mirror in ipairs(mirrors) do
                 web.pages[adsUrl(mirror)] = nil
             end
-            web.wikipedia_down = true
+            web.lookup_down = true
 
             download()
             assert.are.same({ { ok = false, err = "no internet connection" } }, results)

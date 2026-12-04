@@ -128,9 +128,9 @@ function ZlibAccount:request(path, form, refresh)
         LogUtil.info("none of Z-Library's addresses answered, looking them up again")
         return self:request(path, form, true)
     end
-    -- no address's name could be looked up just after Wikipedia's was, so the network's likely blocking them (#55)
+    -- no address's name could be looked up just after their list's was, so the network's likely blocking them (#55)
     if #urls > 0 and unresolved == #urls then
-        LogUtil.warn("none of Z-Library's addresses' names could be looked up, though Wikipedia's could")
+        LogUtil.warn("none of Z-Library's addresses' names could be looked up, though the page listing them could be")
         return nil, Errors.ZLIB_UNFOUND
     end
     return nil, last_err or _("Z-Library didn't answer")

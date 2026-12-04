@@ -18,7 +18,7 @@ define("CANCELLED", _("request cancelled"))
 define("START_FAILED", _("could not start curl"))
 -- a mistake in Kindle Fetch itself, logged with where it happened (see Guard)
 define("UNEXPECTED", _("something went wrong, see crash.log"))
--- neither the mirrors nor Wikipedia answered at all, as when the device isn't connected to the internet
+-- neither the mirrors nor the pages listing them answered at all, as when the device isn't connected to the internet
 define("NO_CONNECTION", _("no internet connection"), "connect")
 -- Z-Library no longer accepts the account's key, e.g. once logged out of elsewhere, or there isn't one
 define("LOGGED_OUT", _("Z-Library has logged Kindle Fetch out, so log in again"), "log_in")
@@ -44,7 +44,7 @@ define(
 )
 -- a site has none of the file types chosen in the settings, so nothing can be found on it
 define("NO_FILE_TYPES", _("none of the file types chosen in the settings"))
--- none of Z-Library's addresses' names could be looked up, though Wikipedia's could, as for Library Genesis below
+-- none of Z-Library's addresses' names could be looked up, though their list's could, as for Library Genesis below
 define(
     "ZLIB_UNFOUND",
     _(
@@ -73,7 +73,7 @@ define(
     _("the library can't be reached. Check it's running, and that this device is on its network"),
     "try_again"
 )
--- none of Library Genesis' mirrors' names could be looked up, though Wikipedia's could (#55)
+-- none of Library Genesis' mirrors' names could be looked up, though the page listing them could be (#55)
 define(
     "UNFOUND",
     _(
