@@ -1094,14 +1094,14 @@ local DOWN_ERRORS = {
 }
 
 -- in a #live test, when err says the site is down (e.g. for maintenance), skip the test rather than fail it, as it's
--- there to find out when a site has changed
+-- there to find out when a site has changed; with the spec's own pending, as busted only gives it to spec files
 function helper.skipIfDown(err, site)
     if type(err) ~= "string" then
         return
     end
     for _, pattern in ipairs(DOWN_ERRORS) do
         if err:find(pattern) then
-            pending(site .. " is down or can't be reached from here: " .. err)
+            getfenv(2).pending(site .. " is down or can't be reached from here: " .. err)
         end
     end
 end
