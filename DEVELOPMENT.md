@@ -2,40 +2,50 @@
 
 These instructions are for Linux.
 
-## Getting the source
+## Setup
 
 ```bash
 git clone --recurse-submodules https://github.com/william-spongberg/KindleFetch.koplugin.git
 cd KindleFetch.koplugin
 ```
 
-The `koreader` submodule is KOReader itself, for editor autocompletion (see `.luarc.json`) and for building KOReader from source. If you cloned without `--recurse-submodules`, run `git submodule update --init`.
+The `koreader` submodule is KOReader's source. It's used for editor autocompletion (see `.luarc.json`) and for building KOReader yourself. If you cloned without `--recurse-submodules`, run `git submodule update --init`.
+
+The tests and linter need LuaJIT and luarocks. If you don't have them, [hererocks](https://github.com/luarocks/hererocks) installs both into your home folder, and the other tools follow:
+
+```bash
+curl -fsSL -o hererocks.py https://raw.githubusercontent.com/luarocks/hererocks/master/hererocks.py
+python3 hererocks.py ~/.local/share/hererocks/luajit -j 2.1 -r latest
+export PATH="$HOME/.local/share/hererocks/luajit/bin:$PATH"
+luarocks install busted
+luarocks install luacov
+luarocks install luacheck
+
+# StyLua: use this version, as CI checks against it
+gh release download --repo JohnnyMorganz/StyLua v2.5.2 --pattern 'stylua-linux-x86_64.zip'
+unzip stylua-linux-x86_64.zip -d ~/.local/bin
+```
+
+The commands below assume these tools are on your `PATH`.
 
 ## Running KindleFetch
 
-Install KOReader's desktop app from [Flathub](https://flathub.org/apps/rocks.koreader.KOReader):
+### In the KOReader desktop app
+
+Install KOReader from [Flathub](https://flathub.org/apps/rocks.koreader.KOReader), then copy the plugin into its data folder and start it, saving the log to `crash.log`:
 
 ```bash
 flatpak install flathub rocks.koreader.KOReader
-```
-
-Then, from the repository root, copy the plugin into KOReader and start it, saving its log to `crash.log`:
-
-```bash
-sudo rsync -av --delete kindlefetch.koplugin /var/lib/flatpak/app/rocks.koreader.KOReader/current/active/files/lib/koreader/plugins && flatpak run rocks.koreader.KOReader 2>&1 | tee crash.log
-```
-
-KindleFetch is under **Search → Kindle Fetch**. Run the command again after making changes, and after KOReader updates, as updating replaces its plugins folder.
-
-Alternatively, copy it into KOReader's data folder, which doesn't need `sudo` and isn't replaced by updates. Use one folder or the other, as KOReader loads a plugin found in both twice:
-
-```bash
 rsync -av --delete kindlefetch.koplugin ~/.var/app/rocks.koreader.KOReader/config/koreader/plugins && flatpak run rocks.koreader.KOReader 2>&1 | tee crash.log
 ```
 
-For more detail in the log, turn on **Tools → More tools → Developer options → Enable debug logging**, and look for lines containing `KindleFetch:`. On a computer, KOReader skips the plugin and curl update checks, as they're only for devices.
+Run the `rsync` line again after each change. KindleFetch is under **Search → Kindle Fetch**. For more detail in the log, turn on **Tools → More tools → Developer options → Enable debug logging** and look for `KindleFetch:` lines. On a computer, KOReader skips the plugin and curl update checks.
 
-To debug KOReader itself, build it from source instead, following its [build instructions](koreader/doc/Building.md), and run it with the plugin linked into its own data folder (`.dev-home`, which git ignores):
+> Don't also copy it into the Flatpak's own `plugins` folder under `/var/lib/flatpak/…`. KOReader loads a plugin it finds in both places twice. That folder is also replaced whenever KOReader updates.
+
+### In KOReader built from source
+
+To debug KOReader itself, follow its [build instructions](koreader/doc/Building.md), then run it with the plugin linked into a git-ignored data folder:
 
 ```bash
 cd koreader
@@ -45,66 +55,208 @@ ln -sfn ../../kindlefetch.koplugin ../.dev-home/plugins/kindlefetch.koplugin
 KO_HOME="$(pwd)/../.dev-home" ./kodev run -s=kindle-paperwhite
 ```
 
-## Running on a device
+### On a device
 
-Copy the `kindlefetch.koplugin` folder into KOReader's `plugins` folder on the device, e.g. `/mnt/us/koreader/plugins` on a Kindle, and restart KOReader. On a Kindle, KOReader's log is in `/mnt/us/koreader/crash.log`.
+Copy `kindlefetch.koplugin` into KOReader's `plugins` folder (e.g. `/mnt/us/koreader/plugins` on a Kindle) and restart KOReader. The log is in `koreader/crash.log`.
 
-## Tests
+## Testing
 
-The unit tests in `spec/` run with [busted](https://lunarmodules.github.io/busted/) on LuaJIT, with KOReader's modules stubbed in `spec/helper.lua`, so KOReader doesn't need to be installed. Some tests need `zip`, `unzip`, `sha256sum` and `md5sum`. They run on every push, along with a coverage report, without internet access, other than those against the live sites (tagged `#live`: looking mirrors up on Open Slum and Wikipedia, searching Library Genesis, Internet Archive, Project Gutenberg and Z-Library, logging in to Z-Library, and the curl build on GitHub), which would fail a push whenever a site is down. A `#live` test is skipped, rather than failed, when its site is down or can't be reached, as for maintenance. Those run every day instead, in the Live sites workflow, to find out when a site has changed (e.g. how its pages are laid out), and can be run with `busted --tags=live`. Those that log in to Z-Library and search it are skipped unless `KINDLEFETCH_ZLIB_EMAIL` and `KINDLEFETCH_ZLIB_PASSWORD` give an account to log in with, which the Live sites workflow takes from the repository's secrets of those names.
+### Unit tests
 
-The README's badges saying whether each site is up come from the **Site status** workflow, which runs `.github/site-status.sh` every hour, checking each mirror, and pushes a Shields badge file per site to the `badges` branch, replacing what was there. It can't use Open Slum, which blocks GitHub's servers.
-
-If you don't have LuaJIT and luarocks, [hererocks](https://github.com/luarocks/hererocks) installs both into your home folder:
+The tests in `spec/` run with [busted](https://lunarmodules.github.io/busted/) on LuaJIT. KOReader's modules are stubbed in `spec/helper.lua`, so you don't need KOReader installed. A few tests use `zip`, `unzip`, `sha256sum` and `md5sum`.
 
 ```bash
-curl -fsSL -o hererocks.py https://raw.githubusercontent.com/luarocks/hererocks/master/hererocks.py
-python3 hererocks.py ~/.local/share/hererocks/luajit -j 2.1 -r latest
-~/.local/share/hererocks/luajit/bin/luarocks install busted luacov
+busted                                        # every test but the live ones
+busted --coverage && luacov                   # with a coverage report in luacov.report.out
+busted --tags=live                            # only the live ones
 ```
 
-Then, from the repository root:
+Tests tagged `#live` use the real sites: mirror lookup on Open Slum and Wikipedia, searching each site, logging in to Z-Library, and the curl build on GitHub. CI leaves them out of every push, so a site being down doesn't fail the build. Instead, the **Live sites** workflow runs them daily to catch site changes. A live test is skipped rather than failed when its site can't be reached.
 
-```bash
-~/.local/share/hererocks/luajit/bin/busted                              # run the tests
-~/.local/share/hererocks/luajit/bin/busted --coverage && ~/.local/share/hererocks/luajit/bin/luacov   # coverage report in luacov.report.out
-```
+Z-Library's live tests are skipped unless `KINDLEFETCH_ZLIB_EMAIL` and `KINDLEFETCH_ZLIB_PASSWORD` are set. The workflow takes them from repository secrets of the same names.
 
 ### End-to-end tests
 
-The end-to-end tests in `e2e/` run KindleFetch in the KOReader Flatpak without a window, tapping through its menus and dialogs as a user would: searching Library Genesis, Internet Archive and Z-Library, cancelling a search, searching for a kind of file there are none of, loading covers and more results, downloading Jane Austen's *Pride and Prejudice* (it's in the public domain) from each and reading it, hiding, showing and cancelling downloads, changing settings, and checking for updates. They run once for each emulated device in `e2e/profiles.lua`: a basic Kindle, a Kindle Paperwhite, a Kobo Aura One and an Android phone, emulating each one's screen size and resolution. They only load the repository's copy of KindleFetch, even if you've also copied it into the Flatpak.
+The tests in `e2e/` run KindleFetch in the KOReader Flatpak with no window, tapping through menus and dialogs as a user would. They search each site, download and open *Pride and Prejudice*, manage downloads, change settings and check for updates. They run once per emulated device in `e2e/profiles.lua` (a basic Kindle, Kindle Paperwhite, Kobo Aura One and Android phone), and always use the repository's copy of the plugin.
 
-They use the real sites, so they need internet access, take a few minutes, and aren't run by CI. The Z-Library tests are skipped unless `KINDLEFETCH_ZLIB_EMAIL` and `KINDLEFETCH_ZLIB_PASSWORD` give an account to log in with, and only the Kindle Paperwhite downloads a book from it, as each download counts towards the few the account can download a day.
-
-The tests of the libraries you add (`e2e/library_e2e.lua`) search a library of your own: Calibre's content server, which `run.sh` starts on a library holding *Pride and Prejudice* (kept in `e2e/.tmp/calibre`), needing a login, as Calibre asks for it without HTTPS (the Digest way). They're skipped unless Calibre is installed (e.g. `sudo dnf install calibre`), and while Calibre itself is open, as only one of its programs can run at a time:
+They need internet access, take a few minutes, and aren't run in CI.
 
 ```bash
 e2e/run.sh                          # every device
 e2e/run.sh -p kindle-paperwhite     # one device
 e2e/run.sh -p kindle Downloading    # only tests whose name contains "Downloading"
+e2e/run.sh -k koreader/koreader-emulator-x86_64-linux-gnu-debug/koreader   # KOReader built from source
 ```
 
-To use KOReader built from source instead of the Flatpak, pass its folder with `-k`, e.g. `-k koreader/koreader-emulator-x86_64-linux-gnu-debug/koreader`.
+- **Z-Library** tests need the same environment variables as above. Only the Kindle Paperwhite downloads from it, as each download counts against the account's daily limit.
+- **Library** tests (`e2e/library_e2e.lua`) need Calibre installed (e.g. `sudo dnf install calibre`) and not open. `run.sh` starts Calibre's content server on a test library in `e2e/.tmp/calibre`, with a login, so that Digest authentication is covered.
 
-Screenshots of each step, the downloaded book and KOReader's log end up in `e2e/.tmp/<device>/`, including a screenshot whenever a test fails.
+Screenshots of each step, downloaded books and KOReader's log go in `e2e/.tmp/<device>/`, along with a screenshot of any failure.
 
 ## Formatting and linting
 
-The code is formatted with [StyLua](https://github.com/JohnnyMorganz/StyLua) (see `stylua.toml`) and linted with [luacheck](https://github.com/lunarmodules/luacheck) (see `.luacheckrc`, based on KOReader's). CI checks both on every push. To install them:
+Code is formatted with [StyLua](https://github.com/JohnnyMorganz/StyLua) (`stylua.toml`) and linted with [luacheck](https://github.com/lunarmodules/luacheck) (`.luacheckrc`, based on KOReader's). CI checks both on every push.
 
 ```bash
-gh release download --repo JohnnyMorganz/StyLua v2.5.2 --pattern 'stylua-linux-x86_64.zip'
-unzip stylua-linux-x86_64.zip -d ~/.local/bin
-~/.local/share/hererocks/luajit/bin/luarocks install luacheck
+stylua .
+luacheck .
 ```
 
-Then, from the repository root:
+## CI workflows
 
-```bash
-stylua .                                        # format everything
-~/.local/share/hererocks/luajit/bin/luacheck .  # lint everything
-```
+| Workflow | When | What |
+| --- | --- | --- |
+| Tests | Every push and fork PR | Formatting, lint, unit tests (except live ones) and coverage |
+| Live sites | Daily | The `#live` tests |
+| Site status | Hourly | Runs `.github/site-status.sh` and pushes a Shields badge file per site to the `badges` branch, which the README's status badges read. It can't use Open Slum, which blocks GitHub's servers |
+| Release | Manually | See [Releasing](#releasing) |
 
 ## Releasing
 
-Run the **Release** workflow from the Actions tab, or with `gh workflow run release.yml -f bump=minor` (`major`, `minor` or `patch`). It runs the tests, increments `version.txt`, tags the release, and publishes `kindlefetch.koplugin.zip` with a list of the commits since the last release.
+Run the **Release** workflow from the Actions tab, or:
+
+```bash
+gh workflow run release.yml -f bump=minor   # or major / patch
+```
+
+It runs the tests, bumps `version.txt`, tags the release, and publishes `kindlefetch.koplugin.zip` with the commits since the last release.
+
+## Code layout
+
+```
+kindlefetch.koplugin/
+├── main.lua              # Entry point: loads the plugin, falling back to safe mode if it fails to start
+├── kindlefetch.lua       # Menus, running searches, downloading and opening books
+├── safemode.lua          # Minimal menu shown when the plugin can't start, offering to roll back
+├── _meta.lua             # Plugin metadata
+├── settings/
+│   ├── settings.lua          # Persistent preferences
+│   ├── settingspage.lua      # Settings UI and clearing caches
+│   ├── savedlibrary.lua      # A saved library: catalogue, search method and login
+│   └── savedzlibaccount.lua  # The saved Z-Library account: email, user id and key
+├── api/
+│   ├── site.lua              # Base for every site: paging, caching and explaining failures
+│   ├── sites.lua             # The list of sites
+│   ├── libgensearch.lua      # Library Genesis: scrapes search results and download links
+│   ├── zlibsearch.lua        # Z-Library: its app's API
+│   ├── zlibaccount.lua       # Z-Library login and authenticated API requests
+│   ├── iasearch.lua          # Internet Archive: its search API
+│   ├── gutenbergsearch.lua   # Project Gutenberg: its OPDS catalogue
+│   ├── opdssearch.lua        # Your libraries: finding and searching OPDS catalogues
+│   ├── libraries.lua         # Your libraries as sites
+│   ├── urlapi.lua            # Looks up Library Genesis mirrors and Z-Library addresses
+│   ├── multisearch.lua       # Searches several sites at once, one coroutine each
+│   ├── searchsession.lua     # One search: its books, each site's next page and what's shown
+│   ├── book.lua              # A found book: display title, file name and size
+│   ├── downloader.lua        # Finds download links and downloads, keeping the device awake
+│   └── transfer.lua          # One download's lifecycle: link, download, pause, check, done or failed
+├── ui/
+│   ├── searchbox.lua         # Search box: query, sites and "search in"
+│   ├── resultsview.lua       # Results list with filtering and searching again
+│   ├── bookmenu.lua          # Menu with covers and pagination
+│   ├── bookfilter.lua        # Filters over the results, with counts
+│   ├── coverplaceholder.lua  # Placeholder while a cover downloads
+│   ├── downloadprompt.lua    # Book details, cover, save location and Download button
+│   ├── downloadprogress.lua  # Progress with Hide and Cancel
+│   ├── waitingmessage.lua    # "Waiting for…" message with Cancel
+│   ├── backgroundtask.lua    # Runs network work without blocking KOReader
+│   ├── errorfixes.lua        # The fix buttons offered with errors
+│   ├── zliblogin.lua         # Z-Library login dialog
+│   ├── librarysettings.lua   # Adding, editing and removing libraries
+│   └── diagnostics.lua       # Diagnostics report and connection test
+├── cache/
+│   ├── cache.lua             # Generic cache with expiry and size limits
+│   ├── searchcache.lua       # Search results (14 days, 100 entries)
+│   ├── urlcache.lua          # Mirror addresses (7 days)
+│   └── covercache.lua        # Covers on disk (500 entries)
+├── updater/
+│   ├── pluginupdater.lua     # Updates from GitHub releases
+│   ├── curlupdater.lua       # Installs static curl 8.21.0 on Kindles
+│   └── rollback.lua          # Keeps the previous version to roll back to
+└── util/
+    ├── httputil.lua          # Fetches pages and files, picking a transport
+    ├── curltransport.lua     # Transport: curl in the background
+    ├── koreadertransport.lua # Transport: KOReader's own HTTP
+    ├── request.lua           # Per-host request options: proxy, DNS, login, timeouts
+    ├── httpdownload.lua      # Downloads with KOReader's HTTP in a child process
+    ├── httplogin.lua         # Basic and Digest login for KOReader's HTTP
+    ├── librarysites.lua      # Library logins, sent only to their own host and never logged
+    ├── opdsfeed.lua          # OPDS feed parsing
+    ├── curlutil.lua          # Builds curl commands and explains exit codes
+    ├── curlversion.lua       # Detects curl's version and features
+    ├── backgroundprocess.lua # Tracks background processes
+    ├── proxyutil.lua         # KOReader's HTTP proxy setting
+    ├── shellutil.lua         # Shell quoting and update install steps
+    ├── filecheck.lua         # Identifies downloaded files and checks MD5s
+    ├── fileutil.lua          # File and folder operations
+    ├── pathutil.lua          # Plugin and temp folder paths
+    ├── errors.lua            # Error types and their fixes
+    ├── guard.lua             # Catches errors in scheduled callbacks and cleans up
+    ├── languagecodes.lua     # Language code mapping
+    ├── stringutil.lua        # String helpers
+    ├── versionutil.lua       # Version comparison
+    ├── logutil.lua           # Logger wrapper
+    └── notifyutil.lua        # Notifications and persistent error messages
+```
+
+## How it works
+
+### Networking
+
+- Pages and files are fetched with **curl** in the background where it's available and can connect securely, so KOReader stays responsive and searches can be cancelled. Otherwise KindleFetch falls back to **KOReader's own HTTP**, which blocks KOReader until each request finishes, so sites are then searched one after another.
+- Everything goes through KOReader's HTTP proxy when it's set. Proxy settings, forms, cookies and logins are passed to curl in a file, never on its command line.
+- Hosts on the local network (e.g. `192.168.1.10` or `nas.local`) skip the proxy and encrypted DNS, and time out after 5 seconds.
+
+### Mirrors
+
+- Library Genesis mirrors and Z-Library addresses are looked up on [Open Slum](https://open-slum.org), then Wikipedia, then the last known list, then the list built into the release. Mirrors Open Slum reports as down are tried last.
+- Only plain host names are accepted, as Wikipedia can be edited by anyone. Z-Library addresses must match known Z-Library domains, since your password is sent to them.
+- The last mirror that worked is tried first. A mirror that doesn't answer is moved to the back for an hour. One that answers with something other than Library Genesis is dropped. A mirror that connects but sends nothing for 20 seconds is abandoned.
+- If Library Genesis' shared database is overloaded, every mirror reports it at once, so KindleFetch says so rather than looking mirrors up again.
+- The search message and download progress show which mirror is being tried and why the previous one failed.
+
+### Searching
+
+- Ticked sites are searched in parallel with `MultiSearch`, one coroutine each. Results are shown as each site answers, and results are cached per query, page and preferences.
+- **Library Genesis** has no language or file type filter and returns 25 results a page, so KindleFetch reads up to 5 pages at a time until it has at least 10 matching books.
+- **Z-Library** uses its app's API, 50 books per page, filtered by language and file type on the server.
+- **Internet Archive** uses its search API for downloadable books in the preferred languages and formats, most downloaded first, 50 per page.
+- **Project Gutenberg** uses its OPDS search, 25 per page. When more than one language is chosen, it filters by the language tag the catalogue adds to non-English titles.
+- **Your libraries** use their OPDS search link or OpenSearch description, found when the library is added. Calibre is searched with its own query syntax, filtered on the server, and a 404 means no results. These searches aren't cached.
+- Filtering in the results (`BookFilter`) is a hide-list rather than a show-list, so books arriving later with new values still appear.
+
+### Covers
+
+Covers for the visible page download in parallel with curl's `--parallel`, with one connection per cover, as Library Genesis won't share them. The next page's covers are prefetched. Each cover appears as it arrives, at most once a second. A cover that stalls for 10 seconds, or isn't an image, is dropped.
+
+### Downloading
+
+1. The destination folder is checked first: it must exist and be writable, and no other download may be writing to the same name. If the configured folder is missing (e.g. an SD card was removed), the default folder is used instead.
+2. The download link is resolved:
+   - **Library Genesis**: the mirror's ads page, found by the book's MD5.
+   - **Z-Library**: the API, after checking the daily limit. Links point to random servers, so a failing one is retried with a fresh link, which doesn't count again.
+   - **Internet Archive**: the best file for the format, e.g. a text PDF over an image-only one.
+   - **Your libraries**: the catalogue's link, logging in where needed.
+3. The file downloads to a `.part` file next to its destination, so half a book never appears in your library. Progress comes from the response headers and updates every 0.5 seconds, reporting a stall after 10 seconds without data. After 30 seconds without data, the download resumes from where it stopped, up to two more times.
+4. While downloading, standby, AutoSuspend and the Kindle screensaver are held off. If Wi-Fi drops anyway, the download pauses and resumes with the same link.
+5. The finished file is checked against its expected type (catching HTML error pages), its size, and its MD5 where the site gives one (Library Genesis and Internet Archive). Z-Library downloads that fail the check are retried with a new link.
+6. The `.part` file is renamed into place.
+
+Downloads are cancelled when KOReader closes, including when USB storage is shared, so curl doesn't keep writing to storage the computer is using.
+
+### Library logins
+
+A library's login is only sent to its own host, and never logged or placed in a URL. curl handles Basic and Digest authentication itself. KOReader's HTTP only supports Basic, so `httplogin.lua` implements Digest (as Calibre uses without HTTPS) and follows redirects manually so the login isn't forwarded elsewhere. A library whose HTTPS certificate curl rejects isn't retried with KOReader's HTTP.
+
+### Updates
+
+- At most once a day while connected (or from **Check for updates**), the latest release is fetched from GitHub in the background. Without a usable curl, this only happens on a manual check, as KOReader's HTTP would block it.
+- Plugin updates show release notes, unzip next to the plugin, and keep the previous version for **Go back to v…**. If a new version can't start, safe mode offers to roll back.
+- On Kindles with curl older than 8.21.0, KindleFetch offers a static build. It downloads it with KOReader's HTTP, verifies it is the released build and that it runs, then replaces the old one.
+- A declined update is only offered again on a manual check.
+
+### Errors
+
+- Errors with a known fix offer it as a button (Log in, Update curl, Use encrypted DNS, Turn on Wi-Fi, Try again), and offer other sites when a search fails or finds nothing.
+- curl exit codes are translated into readable messages, which stay on screen until dismissed.
+- `guard.lua` wraps callbacks KOReader runs later, so a bug logs its location to `crash.log` and cleans up instead of crashing KOReader.
