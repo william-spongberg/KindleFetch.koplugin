@@ -266,7 +266,7 @@ describe("ZlibAccount", function()
 
     -- catches Z-Library changing how it's logged into. needs an account, so it's skipped without one (as in CI)
     local email, password = os.getenv("KINDLEFETCH_ZLIB_EMAIL"), os.getenv("KINDLEFETCH_ZLIB_PASSWORD")
-    -- (or empty, as the Canary workflow gives them where the repository has no secrets of those names)
+    -- (or empty, as the Live sites workflow gives them where the repository has no secrets of those names)
     if email and email ~= "" and password and password ~= "" then
         it("logs in to the live Z-Library site #live", function()
             web.live = true

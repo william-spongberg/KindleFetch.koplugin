@@ -52,7 +52,7 @@ jobs:
           luarocks install busted
           luarocks install luacov
 
-      # but those against the live sites (see canary.yml), which would fail a push whenever a site is down
+      # but those against the live sites (see live-sites.yml), which would fail a push whenever a site is down
       - name: Run tests
         run: busted --coverage --exclude-tags=live
 

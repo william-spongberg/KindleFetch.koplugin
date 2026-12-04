@@ -403,7 +403,7 @@ describe("ZlibSearch", function()
 
     -- catches Z-Library changing its search, skipped without an account (as in CI). no download link, as each counts
     local email, password = os.getenv("KINDLEFETCH_ZLIB_EMAIL"), os.getenv("KINDLEFETCH_ZLIB_PASSWORD")
-    -- (or empty, as the Canary workflow gives them where the repository has no secrets of those names)
+    -- (or empty, as the Live sites workflow gives them where the repository has no secrets of those names)
     if email and email ~= "" and password and password ~= "" then
         it("finds books on the live Z-Library site #live", function()
             web.live = true
