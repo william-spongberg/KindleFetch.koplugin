@@ -53,6 +53,8 @@ Copy the `kindlefetch.koplugin` folder into KOReader's `plugins` folder on the d
 
 The unit tests in `spec/` run with [busted](https://lunarmodules.github.io/busted/) on LuaJIT, with KOReader's modules stubbed in `spec/helper.lua`, so KOReader doesn't need to be installed. Some tests need `zip`, `unzip`, `sha256sum` and `md5sum`. They run on every push, along with a coverage report, without internet access, other than those against the live sites (tagged `#live`: looking mirrors up on Open Slum and Wikipedia, searching Library Genesis, Internet Archive, Project Gutenberg and Z-Library, logging in to Z-Library, and the curl build on GitHub), which would fail a push whenever a site is down. A `#live` test is skipped, rather than failed, when its site is down or can't be reached, as for maintenance. Those run every day instead, in the Live sites workflow, to find out when a site has changed (e.g. how its pages are laid out), and can be run with `busted --tags=live`. Those that log in to Z-Library and search it are skipped unless `KINDLEFETCH_ZLIB_EMAIL` and `KINDLEFETCH_ZLIB_PASSWORD` give an account to log in with, which the Live sites workflow takes from the repository's secrets of those names.
 
+The README's badges saying whether each site is up come from the **Site status** workflow, which runs `.github/site-status.sh` every hour, checking each mirror, and pushes a Shields badge file per site to the `badges` branch, replacing what was there. It can't use Open Slum, which blocks GitHub's servers.
+
 If you don't have LuaJIT and luarocks, [hererocks](https://github.com/luarocks/hererocks) installs both into your home folder:
 
 ```bash

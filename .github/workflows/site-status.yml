@@ -1,0 +1,34 @@
+name: Site status
+
+# the README's badges saying whether each site is up, written by site-status.sh to the badges branch, which Shields reads
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+# (two at once would push over each other)
+concurrency:
+  group: site-status
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check each site
+        run: .github/site-status.sh "$RUNNER_TEMP/badges"
+
+      # as a branch of its own with only the latest, so checking every hour doesn't add to the history
+      - name: Publish the badges
+        working-directory: ${{ runner.temp }}/badges
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q -b badges
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Update site status"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges
