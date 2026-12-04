@@ -4,6 +4,13 @@ local fixtures = {}
 
 -- the pages mirrors are looked up on (see UrlApi)
 local LOOKUP_SITES = { "open-slum.org", "wikipedia.org" }
+local SLUM_URL = "https://open-slum.org/status.json"
+local LIBGEN_WIKIPEDIA_URL = "https://en.wikipedia.org/wiki/Library_Genesis"
+local ZLIB_WIKIPEDIA_URL = "https://en.wikipedia.org/wiki/Z-Library"
+
+-- the mirrors the pages list in specs, rather than those listed today, of which there may only be one
+fixtures.LIBGEN_MIRRORS = { "libgen.first", "libgen.second", "libgen.third" }
+fixtures.ZLIB_ADDRESSES = { "z-lib.first", "z-lib.second" }
 
 local function isLookupPage(url)
     for _, site in ipairs(LOOKUP_SITES) do
@@ -14,11 +21,15 @@ local function isLookupPage(url)
     return false
 end
 
--- serves web.pages so specs don't contact the sites (unless web.live is set), but looks mirrors up live, on Open
--- Slum, else Wikipedia; web.lookup_down takes both down, and web.slum_down only Open Slum
+-- serves web.pages so specs don't contact the sites, unless web.live is set, with Open Slum and Wikipedia listing
+-- the mirrors above; web.lookup_down takes both down, and web.slum_down only Open Slum
 function fixtures.fakeWeb(helper)
     local web = {
-        pages = {},
+        pages = {
+            [SLUM_URL] = fixtures.slumStatus({ libgen = fixtures.LIBGEN_MIRRORS, zlibrary = fixtures.ZLIB_ADDRESSES }),
+            [LIBGEN_WIKIPEDIA_URL] = fixtures.wikipediaLibgen(fixtures.LIBGEN_MIRRORS),
+            [ZLIB_WIKIPEDIA_URL] = fixtures.wikipediaZlib(fixtures.ZLIB_ADDRESSES),
+        },
         fetched = {},
         requests = {},
         scrapes = 0,
@@ -49,13 +60,16 @@ function fixtures.fakeWeb(helper)
                 return nil, type(down) == "string" and down or "could not resolve host"
             end
             web.scrapes = web.scrapes + 1
-            -- or a page given in its place, or what gives it, e.g. listing other mirrors once they've moved
+            if web.live then
+                return fetchWithLuasocket(url)
+            end
+            -- or what gives the page, e.g. listing other mirrors once they've moved
             if type(web.pages[url]) == "function" then
                 return web.pages[url]()
             elseif web.pages[url] then
                 return web.pages[url]
             end
-            return fetchWithLuasocket(url)
+            return nil, "failed to connect to server"
         end
         if web.live then
             return fetchWithLuasocket(url, opts)
@@ -100,11 +114,10 @@ function fixtures.cacheCover(helper, id)
     CurlUtil.download = download
 end
 
--- scrape the current mirrors, then forget them so each spec starts without any cached
+-- look the mirrors up, then forget them so each spec starts without any cached
 function fixtures.scrapeMirrors(web, getUrls, site)
     local mirrors = getUrls(require("api.urlapi"))
-    assert(mirrors, "could not look up " .. site .. " mirrors, these specs need internet access")
-    assert(#mirrors >= 2, "these specs need at least two " .. site .. " mirrors to be listed")
+    assert(mirrors and #mirrors >= 2, "these specs need at least two " .. site .. " mirrors to be listed")
     require("cache.urlcache"):clear()
     web.fetched, web.scrapes = {}, 0
     return mirrors
@@ -132,6 +145,15 @@ function fixtures.slumStatus(libraries)
         table.insert(sites, { id = id, name = id, health = "UP", domains = domains })
     end
     return require("dkjson").encode({ generated_at = "2026-12-04T03:11:46+00:00", sites = sites })
+end
+
+-- Wikipedia's Library Genesis page, listing the mirrors given
+function fixtures.wikipediaLibgen(mirrors)
+    local items = {}
+    for _, mirror in ipairs(mirrors) do
+        table.insert(items, "<li>" .. mirror .. "</li>")
+    end
+    return "<html><body><ul>" .. table.concat(items) .. "</ul></body></html>"
 end
 
 -- the website row of Wikipedia's Z-Library infobox, linking to the sites given and, as the real one does, Tor and I2P

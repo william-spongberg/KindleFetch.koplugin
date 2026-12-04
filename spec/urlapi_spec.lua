@@ -1,54 +1,96 @@
 local helper = require("helper")
+local fixtures = require("fixtures")
 
 local SLUM_URL = "https://open-slum.org/status.json"
 
--- these look the mirrors up on the live Open Slum and Wikipedia pages, so they need internet access
+-- what Open Slum and Wikipedia's pages list unless a spec says otherwise (see fixtures.fakeWeb)
+local CANNED = {
+    [SLUM_URL] = fixtures.slumStatus({ libgen = fixtures.LIBGEN_MIRRORS, zlibrary = fixtures.ZLIB_ADDRESSES }),
+    ["https://en.wikipedia.org/wiki/Library_Genesis"] = fixtures.wikipediaLibgen(fixtures.LIBGEN_MIRRORS),
+    ["https://en.wikipedia.org/wiki/Z-Library"] = fixtures.wikipediaZlib(fixtures.ZLIB_ADDRESSES),
+}
+
+-- those tagged #live look the mirrors up on the live Open Slum and Wikipedia pages, so they need internet access
 describe("UrlApi", function()
     local http, UrlApi, live
+
+    -- Open Slum and Wikipedia answering with the pages given, by the site's name: false where it can't be reached,
+    -- "live" where the live one answers, and what's above where none is given
+    local function serve(pages)
+        http.request = function(request)
+            local page = pages[request.url:find("open-slum.org", 1, true) and "slum" or "wikipedia"]
+            if page == "live" then
+                return live(request)
+            end
+            table.insert(http.requests, request.url)
+            if page == nil then
+                page = CANNED[request.url]
+            end
+            if not page then
+                return nil, "could not resolve host"
+            end
+            request.sink(page)
+            return 1, 200
+        end
+    end
+
+    -- a #live test is skipped when the site's page couldn't be reached, as when it's down or blocks where tests run
+    local function skipIfUnreached(site, host)
+        host = host:gsub("%p", "%%%0")
+        local err = helper.logged("warn", "^could not look up mirrors on https://[%w%.]*" .. host)
+            or helper.logged("warn", "^found no mirrors on https://[%w%.]*" .. host .. "%S* %(HTTP [45]%d%d,")
+        if err then
+            pending(site .. " is down or can't be reached from here: " .. err)
+        end
+    end
 
     before_each(function()
         helper.reset()
         helper.state.data_dir = helper.tmpdir("data")
         http = helper.useLiveHttp()
         live = http.request
+        serve({})
         UrlApi = require("api.urlapi")
     end)
-
-    -- Open Slum and Wikipedia answering with the pages given, by the site's name, false where it can't be reached
-    -- and nil where the live one answers
-    local function serve(pages)
-        http.request = function(request)
-            local site = request.url:find("open-slum.org", 1, true) and "slum" or "wikipedia"
-            if pages[site] == nil then
-                return live(request)
-            end
-            table.insert(http.requests, request.url)
-            if pages[site] == false then
-                return nil, "could not resolve host"
-            end
-            request.sink(pages[site])
-            return 1, 200
-        end
-    end
-
-    local function slumStatus(libraries)
-        return require("fixtures").slumStatus(libraries)
-    end
 
     after_each(helper.cleanup)
 
     describe("Library Genesis mirrors", function()
         it("are looked up on Open Slum", function()
+            assert.are.same(
+                { "https://libgen.first", "https://libgen.second", "https://libgen.third" },
+                UrlApi:getLibgenUrls()
+            )
+            assert.are.same({ SLUM_URL }, http.requests)
+        end)
+
+        it("are looked up on the live Open Slum #live", function()
+            serve({ slum = "live", wikipedia = false })
             local urls = UrlApi:getLibgenUrls()
-            assert.is_not_nil(urls, "no Library Genesis mirrors found on Open Slum")
+            skipIfUnreached("Open Slum", "open-slum.org")
+            assert.is_true(#urls > 0)
+            for _, url in ipairs(urls) do
+                assert.matches("^https://[%w%.%-]+$", url)
+            end
             assert.are.same({ SLUM_URL }, http.requests)
             assert.is_truthy(helper.logged("info", "^found mirrors on open%-slum.org: "))
         end)
 
         it("are scraped from Wikipedia when Open Slum can't be reached", function()
             serve({ slum = false })
+
+            assert.are.same(
+                { "https://libgen.first", "https://libgen.second", "https://libgen.third" },
+                UrlApi:getLibgenUrls()
+            )
+            assert.are.equal(SLUM_URL, http.requests[1])
+            assert.matches("wikipedia.org", http.requests[2], 1, true)
+        end)
+
+        it("are scraped from the live Wikipedia #live", function()
+            serve({ slum = false, wikipedia = "live" })
             local urls = UrlApi:getLibgenUrls()
-            assert.is_not_nil(urls, "no Library Genesis mirrors found on Wikipedia")
+            skipIfUnreached("Wikipedia", "wikipedia.org")
             assert.is_true(#urls > 0)
 
             local seen = {}
@@ -58,13 +100,12 @@ describe("UrlApi", function()
                 assert.is_nil(seen[url], "duplicate mirror " .. url)
                 seen[url] = true
             end
-            assert.are.equal(SLUM_URL, http.requests[1])
-            assert.matches("wikipedia.org", http.requests[2], 1, true)
+            assert.is_nil(helper.logged("warn", "^using the mirrors known when KindleFetch was written"))
         end)
 
         it("are scraped from Wikipedia when Open Slum lists none", function()
             serve({
-                slum = slumStatus({ zlibrary = { "z-lib.example" } }),
+                slum = fixtures.slumStatus({ zlibrary = { "z-lib.example" } }),
                 wikipedia = "<ul><li>libgen.example</li></ul>",
             })
 
@@ -76,7 +117,7 @@ describe("UrlApi", function()
         -- not Randombook's libgen.pw, nor pages on a site, nor what's in a section, as Anna's download servers are
         it("are only Library Genesis' own sites on Open Slum, those it found down last", function()
             serve({
-                slum = slumStatus({
+                slum = fixtures.slumStatus({
                     libgen = {
                         { url = "https://libgen.down", status = "DOWN" },
                         { url = "https://LIBGEN.example/", status = "UP" },
@@ -275,19 +316,25 @@ describe("UrlApi", function()
         end
 
         it("are looked up on Open Slum", function()
+            assert.are.same({ "https://z-lib.first", "https://z-lib.second" }, UrlApi:getZlibUrls())
+            assert.are.same({ SLUM_URL }, http.requests)
+            assert.is_truthy(helper.logged("info", "^looking up mirrors on open%-slum.org"))
+        end)
+
+        it("are looked up on the live Open Slum #live", function()
+            serve({ slum = "live", wikipedia = false })
             local urls = UrlApi:getZlibUrls()
-            assert.is_not_nil(urls, "no Z-Library addresses found on Open Slum")
+            skipIfUnreached("Open Slum", "open-slum.org")
             for _, url in ipairs(urls) do
                 assert.matches("^https://[%w%-]+%.%a+$", url)
             end
-            assert.are.same({ SLUM_URL }, http.requests)
-            assert.is_truthy(helper.logged("info", "^looking up mirrors on open%-slum.org"))
+            assert.is_nil(helper.logged("warn", "^using the mirrors known when KindleFetch was written"))
         end)
 
         -- as logging in sends them the password: not the pages that only link to them, nor other libraries'
         it("are only those on Open Slum named as Z-Library's are", function()
             serve({
-                slum = slumStatus({
+                slum = fixtures.slumStatus({
                     zlibrary = {
                         { url = "https://z-lib.gl", status = "DOWN" },
                         { url = "https://z-library.sk", status = "PROTECTED" },
@@ -302,9 +349,11 @@ describe("UrlApi", function()
             assert.are.same({ "https://z-library.sk", "https://1lib.sk", "https://z-lib.gl" }, UrlApi:getZlibUrls())
         end)
 
-        it("are looked up on Wikipedia when Open Slum can't be reached", function()
-            serve({ slum = false })
+        it("are looked up on the live Wikipedia #live", function()
+            serve({ slum = false, wikipedia = "live" })
             local urls = UrlApi:getZlibUrls()
+            skipIfUnreached("Wikipedia", "wikipedia.org")
+            assert.is_nil(helper.logged("warn", "^using the mirrors known when KindleFetch was written"))
             assert.is_not_nil(urls, "no Z-Library addresses found on Wikipedia")
             assert.is_true(#urls > 0)
             for _, url in ipairs(urls) do
@@ -312,11 +361,10 @@ describe("UrlApi", function()
                 assert.matches("^https://[%w%-]+%.%a+$", url)
             end
             assert.are.equal("https://en.wikipedia.org/wiki/Z-Library", http.requests[2])
-            assert.is_truthy(helper.logged("info", "^looking up mirrors on en.wikipedia.org"))
         end)
 
         it("are cached apart from Library Genesis' mirrors", function()
-            wikipediaAnswers(require("fixtures").wikipediaZlib({ "z-lib.example" }))
+            wikipediaAnswers(fixtures.wikipediaZlib({ "z-lib.example" }))
             UrlApi:getZlibUrls()
 
             assert.are.same({ "https://z-lib.example" }, UrlApi:getZlibUrls())
@@ -328,7 +376,7 @@ describe("UrlApi", function()
         it(
             "are only the names of sites on the web, from Wikipedia's infobox's website row, named as Z-Library's are",
             function()
-                wikipediaAnswers(require("fixtures").wikipediaZlib({
+                wikipediaAnswers(fixtures.wikipediaZlib({
                     "z-lib.sk",
                     "Z-Library.example",
                     "zlibrary-global.se",
@@ -353,7 +401,7 @@ describe("UrlApi", function()
 
         it("are the one known when the plugin was written, when neither page lists any", function()
             serve({
-                slum = slumStatus({ libgen = { "libgen.example" } }),
+                slum = fixtures.slumStatus({ libgen = { "libgen.example" } }),
                 wikipedia = "<html><body>Page not found</body></html>",
             })
 
@@ -362,9 +410,7 @@ describe("UrlApi", function()
         end)
 
         it("can have the one that answered tried first, and those that failed removed", function()
-            wikipediaAnswers(
-                require("fixtures").wikipediaZlib({ "z-lib.example", "z-library.example", "1lib.example" })
-            )
+            wikipediaAnswers(fixtures.wikipediaZlib({ "z-lib.example", "z-library.example", "1lib.example" }))
             UrlApi:getZlibUrls()
 
             UrlApi:preferZlibUrl("https://1lib.example")

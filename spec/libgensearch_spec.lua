@@ -959,8 +959,11 @@ describe("LibgenSearch", function()
         -- catches Library Genesis changing its results page, like Anna's Archive blocking searches did (#24)
         it("finds books on the live Library Genesis site #live", function()
             web.live = true
+            -- at the mirrors listed today
+            require("cache.urlcache"):clear()
             local books, err, next_page = LibgenSearch:search("frank herbert dune", 1)
 
+            helper.skipIfDown(err, "Library Genesis")
             assert.is_nil(err)
             assert.is_true(#books > 0, "no books found")
             -- it has many pages, which there was no going on to once it sent fewer a page than were asked for (#56)

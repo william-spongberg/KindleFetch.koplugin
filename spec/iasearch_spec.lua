@@ -508,6 +508,7 @@ describe("IaSearch", function()
         it("finds books, and their download links", function()
             local books, err = IaSearch:search("pride and prejudice austen", 1)
 
+            helper.skipIfDown(err, "Internet Archive")
             assert.is_nil(err)
             assert.is_true(#books > 0, "no books found")
             local preferred = {}

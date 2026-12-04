@@ -272,10 +272,12 @@ describe("ZlibAccount", function()
             web.live = true
             -- at the addresses Open Slum lists
             require("cache.urlcache"):clear()
-            web.pages[SLUM_URL] = nil
 
-            assert.are.same({ true }, { ZlibAccount:login(email, password) })
+            local logged_in, login_err = ZlibAccount:login(email, password)
+            helper.skipIfDown(login_err, "Z-Library")
+            assert.are.same({ true }, { logged_in, login_err })
             local data, err = ZlibAccount:request("/eapi/user/profile")
+            helper.skipIfDown(err, "Z-Library")
             assert.is_nil(err)
             assert.are.equal("number", type(data.user.downloads_limit))
         end)

@@ -1078,6 +1078,34 @@ function helper.runScheduled()
 end
 
 -- the first message logged at level (e.g. "info") that matches pattern, without the plugin's prefix
+-- what the plugin says when a site is down or can't be reached from here, rather than having changed
+local DOWN_ERRORS = {
+    "HTTP 5%d%d",
+    "HTTP 403",
+    "HTTP 429",
+    "didn't answer",
+    "couldn't be found",
+    "failed to connect",
+    "could not resolve",
+    "timed out",
+    "too busy",
+    "blocking automated",
+    "no internet connection",
+}
+
+-- in a #live test, when err says the site is down (e.g. for maintenance), skip the test rather than fail it, as it's
+-- there to find out when a site has changed
+function helper.skipIfDown(err, site)
+    if type(err) ~= "string" then
+        return
+    end
+    for _, pattern in ipairs(DOWN_ERRORS) do
+        if err:find(pattern) then
+            pending(site .. " is down or can't be reached from here: " .. err)
+        end
+    end
+end
+
 function helper.logged(level, pattern)
     for _, log in ipairs(helper.state.logs) do
         if log[1] == level then

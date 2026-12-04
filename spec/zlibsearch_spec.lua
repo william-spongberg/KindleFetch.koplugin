@@ -409,10 +409,12 @@ describe("ZlibSearch", function()
             web.live = true
             -- at the addresses Open Slum lists
             require("cache.urlcache"):clear()
-            web.pages[SLUM_URL] = nil
-            assert.is_true(require("api.zlibaccount"):login(email, password))
+            local logged_in, login_err = require("api.zlibaccount"):login(email, password)
+            helper.skipIfDown(login_err, "Z-Library")
+            assert.is_true(logged_in, login_err)
 
             local books, err = ZlibSearch:search("pride and prejudice austen", 1)
+            helper.skipIfDown(err, "Z-Library")
             assert.is_nil(err)
             assert.is_true(#books > 0, "no books found")
             local preferred = {}
