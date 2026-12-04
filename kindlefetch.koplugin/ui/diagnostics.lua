@@ -179,7 +179,10 @@ local library_names = {}
 
 -- what to test: mirrors as they are (see UrlApi.peekLibgenUrls), and Z-Library's API, which answers without a cookie
 local function testUrls()
-    local urls = { UrlApi.LIBGEN_PAGE }
+    local urls = {}
+    for __, url in ipairs(UrlApi.LIBGEN_PAGES) do
+        table.insert(urls, url)
+    end
     for __, url in ipairs(UrlApi:peekLibgenUrls()) do
         table.insert(urls, url .. "/")
     end

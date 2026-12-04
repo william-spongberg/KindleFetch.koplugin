@@ -1,7 +1,7 @@
 local helper = require("helper")
 local fixtures = require("fixtures")
 
--- mirrors are scraped from the live Wikipedia page, so these need internet access
+-- mirrors are looked up live on Open Slum (else Wikipedia), so these need internet access
 describe("LibgenSearch", function()
     local web, mirrors, LibgenSearch
 
@@ -574,7 +574,7 @@ describe("LibgenSearch", function()
                 end)
 
                 it("stops while the mirrors are being looked up, rather than taking it for being offline", function()
-                    callOffAt("wikipedia.org")
+                    callOffAt("open-slum.org")
 
                     local books, err = LibgenSearch:search("dune", 1)
                     assert.is_nil(books)
@@ -761,14 +761,14 @@ describe("LibgenSearch", function()
         end)
 
         it("scrapes the mirrors again when every mirror fails, searching those that have moved", function()
-            -- every mirror is down, as Library Genesis has moved to another, which Wikipedia lists once scraped again
+            -- every mirror is down, as Library Genesis has moved to another, which is listed once scraped again
             local moved = "https://libgen.moved"
-            web.pages[require("api.urlapi").LIBGEN_PAGE] = function()
-                local items = {}
+            web.pages["https://open-slum.org/status.json"] = function()
+                local listed = {}
                 for _, mirror in ipairs(web.scrapes > 1 and { moved } or mirrors) do
-                    table.insert(items, "<li>" .. mirror:gsub("^https://", "") .. "</li>")
+                    table.insert(listed, (mirror:gsub("^https://", "")))
                 end
-                return "<html><body><ul>" .. table.concat(items) .. "</ul></body></html>"
+                return fixtures.slumStatus({ libgen = listed })
             end
             results(moved, { fixtures.DUNE })
 
@@ -891,50 +891,53 @@ describe("LibgenSearch", function()
         end)
 
         -- which was said to be there being no internet connection
-        it("says when Wikipedia can't be connected to securely, as when the device's clock is wrong", function()
-            for _, mirror in ipairs(mirrors) do
-                web.pages[searchUrl(mirror)] = function()
-                    return nil, "TLS/SSL connection failed"
+        it(
+            "says when the mirrors' lists can't be connected to securely, as when the device's clock is wrong",
+            function()
+                for _, mirror in ipairs(mirrors) do
+                    web.pages[searchUrl(mirror)] = function()
+                        return nil, "TLS/SSL connection failed"
+                    end
                 end
+                web.lookup_down = "TLS/SSL connection failed"
+
+                local books, err = LibgenSearch:search("dune", 1)
+                assert.is_nil(books)
+                assert.are.equal(
+                    "the sites the mirrors are looked up on couldn't be connected to securely (TLS/SSL connection "
+                        .. "failed): check the device's date and time",
+                    err
+                )
             end
-            web.wikipedia_down = "TLS/SSL connection failed"
+        )
 
-            local books, err = LibgenSearch:search("dune", 1)
-            assert.is_nil(books)
-            assert.are.equal(
-                "Wikipedia, where the mirrors are looked up, couldn't be connected to securely (TLS/SSL connection "
-                    .. "failed): check the device's date and time",
-                err
-            )
-        end)
-
-        it("says what went wrong looking the mirrors up on Wikipedia, when it isn't the connection", function()
+        it("says what went wrong looking the mirrors up, when it isn't the connection", function()
             for _, mirror in ipairs(mirrors) do
                 web.pages[searchUrl(mirror)] = function()
                     return nil, "request timed out"
                 end
             end
-            web.wikipedia_down = "server returned an empty response"
+            web.lookup_down = "server returned an empty response"
 
             local _, err = LibgenSearch:search("dune", 1)
-            assert.are.equal("the mirrors couldn't be looked up on Wikipedia (server returned an empty response)", err)
+            assert.are.equal("the mirrors couldn't be looked up (server returned an empty response)", err)
         end)
 
-        it("says there's no internet connection when Wikipedia can't be found either", function()
+        it("says there's no internet connection when the mirrors' lists can't be found either", function()
             for _, mirror in ipairs(mirrors) do
                 web.pages[searchUrl(mirror)] = function()
                     return nil, "could not resolve host"
                 end
             end
-            web.wikipedia_down = true
+            web.lookup_down = true
 
             local books, err = LibgenSearch:search("dune", 1)
             assert.is_nil(books)
             assert.are.equal("no internet connection", err)
         end)
 
-        it("says there's no internet connection when neither the mirrors nor Wikipedia answer", function()
-            web.wikipedia_down = true
+        it("says there's no internet connection when neither the mirrors nor their lists answer", function()
+            web.lookup_down = true
 
             local books, err = LibgenSearch:search("dune", 1)
             assert.is_nil(books)
@@ -945,7 +948,7 @@ describe("LibgenSearch", function()
         it("keeps the mirrors when nothing answers", function()
             local UrlApi = require("api.urlapi")
             UrlApi:getLibgenUrls()
-            web.wikipedia_down = true
+            web.lookup_down = true
 
             local books, err = LibgenSearch:search("dune", 1)
             assert.is_nil(books)
@@ -956,8 +959,11 @@ describe("LibgenSearch", function()
         -- catches Library Genesis changing its results page, like Anna's Archive blocking searches did (#24)
         it("finds books on the live Library Genesis site #live", function()
             web.live = true
+            -- at the mirrors listed today
+            require("cache.urlcache"):clear()
             local books, err, next_page = LibgenSearch:search("frank herbert dune", 1)
 
+            helper.skipIfDown(err, "Library Genesis")
             assert.is_nil(err)
             assert.is_true(#books > 0, "no books found")
             -- it has many pages, which there was no going on to once it sent fewer a page than were asked for (#56)

@@ -265,6 +265,7 @@ describe("GutenbergSearch", function()
             Settings:setPreferredFileTypes({ "epub" })
             local books, err = GutenbergSearch:search("pride and prejudice austen", 1)
 
+            helper.skipIfDown(err, "Project Gutenberg")
             assert.is_nil(err)
             assert.is_true(#books > 0, "no books found")
             for _, b in ipairs(books) do

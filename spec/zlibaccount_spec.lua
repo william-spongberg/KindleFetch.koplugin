@@ -9,7 +9,7 @@ describe("ZlibAccount", function()
     local OTHER_SITE = "https://z-library.example"
     local LOGIN_URL = SITE .. "/eapi/user/login"
     local PROFILE_URL = SITE .. "/eapi/user/profile"
-    local WIKIPEDIA_URL = "https://en.wikipedia.org/wiki/Z-Library"
+    local SLUM_URL = "https://open-slum.org/status.json"
     local KEY = "0123456789abcdef0123456789abcdef"
 
     -- the addresses Z-Library is asked at, as they're cached, in the order they're tried
@@ -33,7 +33,7 @@ describe("ZlibAccount", function()
         web = fixtures.fakeWeb(helper)
         require("cache.urlcache"):set({ SITE }, "zlib")
         -- where it's looked up again, when its addresses fail
-        web.pages[WIKIPEDIA_URL] = fixtures.wikipediaZlib({ "z-lib.example" })
+        web.pages[SLUM_URL] = fixtures.slumStatus({ zlibrary = { "z-lib.example" } })
         ZlibAccount = require("api.zlibaccount")
         Settings = require("settings.settings")
     end)
@@ -214,7 +214,7 @@ describe("ZlibAccount", function()
             }, statuses)
         end)
 
-        it("looks the addresses up on Wikipedia again when none of them answer", function()
+        it("looks the addresses up again when none of them answer", function()
             require("cache.urlcache"):set({ OTHER_SITE }, "zlib")
 
             assert.are.equal(1, ZlibAccount:request("/eapi/user/profile").user.downloads_today)
@@ -223,7 +223,7 @@ describe("ZlibAccount", function()
         end)
 
         -- as when the network is blocking them, as for Library Genesis (#55)
-        it("says when none of its addresses can be found on this network, though Wikipedia can", function()
+        it("says when none of its addresses can be found on this network, though where they're listed can", function()
             web.pages[PROFILE_URL] = function()
                 return nil, "could not resolve host"
             end
@@ -234,9 +234,9 @@ describe("ZlibAccount", function()
             assert.matches("which may be blocking them", err, 1, true)
         end)
 
-        it("says there's no internet connection when neither its addresses nor Wikipedia answer", function()
+        it("says there's no internet connection when neither its addresses nor where they're listed answer", function()
             web.pages[PROFILE_URL] = nil
-            web.wikipedia_down = true
+            web.lookup_down = true
 
             local data, err = ZlibAccount:request("/eapi/user/profile")
             assert.is_nil(data)
@@ -266,16 +266,18 @@ describe("ZlibAccount", function()
 
     -- catches Z-Library changing how it's logged into. needs an account, so it's skipped without one (as in CI)
     local email, password = os.getenv("KINDLEFETCH_ZLIB_EMAIL"), os.getenv("KINDLEFETCH_ZLIB_PASSWORD")
-    -- (or empty, as the Canary workflow gives them where the repository has no secrets of those names)
+    -- (or empty, as the Live sites workflow gives them where the repository has no secrets of those names)
     if email and email ~= "" and password and password ~= "" then
         it("logs in to the live Z-Library site #live", function()
             web.live = true
-            -- at the addresses Wikipedia lists
+            -- at the addresses Open Slum lists
             require("cache.urlcache"):clear()
-            web.pages[WIKIPEDIA_URL] = nil
 
-            assert.are.same({ true }, { ZlibAccount:login(email, password) })
+            local logged_in, login_err = ZlibAccount:login(email, password)
+            helper.skipIfDown(login_err, "Z-Library")
+            assert.are.same({ true }, { logged_in, login_err })
             local data, err = ZlibAccount:request("/eapi/user/profile")
+            helper.skipIfDown(err, "Z-Library")
             assert.is_nil(err)
             assert.are.equal("number", type(data.user.downloads_limit))
         end)

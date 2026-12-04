@@ -1,6 +1,6 @@
-name: Canary
+name: Live sites
 
-# the #live tests, which catch a site changing, daily rather than on every push, as they fail whenever a site is down
+# the #live tests, which catch a site changing, daily rather than on every push (each is skipped while its site is down)
 on:
   schedule:
     - cron: "23 5 * * *"

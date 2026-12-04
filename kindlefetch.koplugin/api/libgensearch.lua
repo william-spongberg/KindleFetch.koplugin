@@ -260,10 +260,10 @@ local function mirrorFailure(url, html, err, status, unexpected)
     return T(_("%1 didn't answer."), site)
 end
 
--- when no mirror's name could be looked up but Wikipedia's could, the network's likely blocking them (#55), else nil
+-- when no mirror's name could be looked up but their list's could, the network's likely blocking them (#55), else nil
 local function explainUnfound(unresolved, tried)
     if tried > 0 and unresolved == tried then
-        LogUtil.warn("none of the mirrors' names could be looked up, though Wikipedia's could")
+        LogUtil.warn("none of the mirrors' names could be looked up, though the page listing them could be")
         return UNFOUND_ERROR
     end
 end
@@ -386,7 +386,7 @@ local function fetchResults(params)
         end
     end
 
-    -- none of their names could be looked up, though Wikipedia's could just now (see explainUnfound)
+    -- none of their names could be looked up, though their list's could just now (see explainUnfound)
     return nil, explainUnfound(unresolved, tried_count) or last_err or _("all Library Genesis mirrors failed")
 end
 
@@ -467,7 +467,7 @@ end
 
 -- the book's download link from the first mirror with one, or nil, why not, and whether a mirror failed
 function LibgenSearch:findDownloadLink(book, retrying)
-    -- get urls from cache, or scrape them from wikipedia again when retrying
+    -- get urls from cache, or look them up again when retrying
     local base_urls, urls_err = UrlApi:getLibgenUrls(retrying)
     if not base_urls then
         return nil, UrlApi.explainLookupFailure(urls_err)
