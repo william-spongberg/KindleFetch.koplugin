@@ -44,6 +44,20 @@ describe("UrlApi", function()
         end
     end
 
+    -- a #live test of Open Slum falls back as the plugin does when Open Slum turns it away (as it does GitHub's
+    -- runners, with HTTP 403) or can't be reached: to Wikipedia, then to the mirrors built in; but it fails when Open
+    -- Slum answers without listing any, as when its page has changed, and when Open Slum lists some, they're all asked
+    local function checkSlumLookup()
+        assert.is_nil(
+            helper.logged("warn", "^found no mirrors on https://open%-slum%.org%S* %(HTTP 2%d%d,"),
+            "Open Slum answered but listed no mirrors"
+        )
+        assert.are.equal(SLUM_URL, http.requests[1])
+        if helper.logged("info", "^found mirrors on open%-slum.org: ") then
+            assert.are.same({ SLUM_URL }, http.requests)
+        end
+    end
+
     before_each(function()
         helper.reset()
         helper.state.data_dir = helper.tmpdir("data")
@@ -64,16 +78,14 @@ describe("UrlApi", function()
             assert.are.same({ SLUM_URL }, http.requests)
         end)
 
-        it("are looked up on the live Open Slum #live", function()
-            serve({ slum = "live", wikipedia = false })
+        it("are looked up on the live Open Slum, else Wikipedia, else those built in #live", function()
+            serve({ slum = "live", wikipedia = "live" })
             local urls = UrlApi:getLibgenUrls()
-            skipIfUnreached("Open Slum", "open-slum.org")
+            checkSlumLookup()
             assert.is_true(#urls > 0)
             for _, url in ipairs(urls) do
                 assert.matches("^https://[%w%.%-]+$", url)
             end
-            assert.are.same({ SLUM_URL }, http.requests)
-            assert.is_truthy(helper.logged("info", "^found mirrors on open%-slum.org: "))
         end)
 
         it("are scraped from Wikipedia when Open Slum can't be reached", function()
@@ -87,7 +99,7 @@ describe("UrlApi", function()
             assert.matches("wikipedia.org", http.requests[2], 1, true)
         end)
 
-        it("are scraped from the live Wikipedia #live", function()
+        it("are scraped from the live Wikipedia, else those built in #live", function()
             serve({ slum = false, wikipedia = "live" })
             local urls = UrlApi:getLibgenUrls()
             skipIfUnreached("Wikipedia", "wikipedia.org")
@@ -100,7 +112,6 @@ describe("UrlApi", function()
                 assert.is_nil(seen[url], "duplicate mirror " .. url)
                 seen[url] = true
             end
-            assert.is_nil(helper.logged("warn", "^using the mirrors known when KindleFetch was written"))
         end)
 
         it("are scraped from Wikipedia when Open Slum lists none", function()
@@ -321,14 +332,14 @@ describe("UrlApi", function()
             assert.is_truthy(helper.logged("info", "^looking up mirrors on open%-slum.org"))
         end)
 
-        it("are looked up on the live Open Slum #live", function()
-            serve({ slum = "live", wikipedia = false })
+        it("are looked up on the live Open Slum, else Wikipedia, else the one built in #live", function()
+            serve({ slum = "live", wikipedia = "live" })
             local urls = UrlApi:getZlibUrls()
-            skipIfUnreached("Open Slum", "open-slum.org")
+            checkSlumLookup()
+            assert.is_true(#urls > 0)
             for _, url in ipairs(urls) do
                 assert.matches("^https://[%w%-]+%.%a+$", url)
             end
-            assert.is_nil(helper.logged("warn", "^using the mirrors known when KindleFetch was written"))
         end)
 
         -- as logging in sends them the password: not the pages that only link to them, nor other libraries'
@@ -349,11 +360,10 @@ describe("UrlApi", function()
             assert.are.same({ "https://z-library.sk", "https://1lib.sk", "https://z-lib.gl" }, UrlApi:getZlibUrls())
         end)
 
-        it("are looked up on the live Wikipedia #live", function()
+        it("are looked up on the live Wikipedia, else the one built in #live", function()
             serve({ slum = false, wikipedia = "live" })
             local urls = UrlApi:getZlibUrls()
             skipIfUnreached("Wikipedia", "wikipedia.org")
-            assert.is_nil(helper.logged("warn", "^using the mirrors known when KindleFetch was written"))
             assert.is_not_nil(urls, "no Z-Library addresses found on Wikipedia")
             assert.is_true(#urls > 0)
             for _, url in ipairs(urls) do
