@@ -2,6 +2,7 @@ local Device = require("device")
 local DataStorage = require("datastorage")
 local UIManager = require("ui/uimanager")
 local TextViewer = require("ui/widget/textviewer")
+local Trapper = require("ui/trapper")
 local KindleFetchSettings = require("settings.settings")
 local SavedLibrary = require("settings.savedlibrary")
 local UrlApi = require("api.urlapi")
@@ -15,6 +16,10 @@ local StringUtil = require("util.stringutil")
 local NotifyUtil = require("util.notifyutil")
 local PathUtil = require("util.pathutil")
 local ProxyUtil = require("util.proxyutil")
+local TorrentFiles = require("util.torrentfiles")
+local TorrentMeta = require("util.torrentmeta")
+local PeerWire = require("util.peerwire")
+local PeerConnection = require("util.peerconnection")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
@@ -201,7 +206,7 @@ local function testUrls()
         table.insert(urls, url .. "/eapi/info/languages")
     end
     -- and each library's catalogue, said by the library's name rather than its address (see result), but not a
-    -- torrent's, which has none
+    -- torrent's, whose computers are tested otherwise (see testTorrent)
     library_names = {}
     for __, library in ipairs(KindleFetchSettings:getLibraries()) do
         if library.kind ~= SavedLibrary.TORRENT then
@@ -210,6 +215,73 @@ local function testUrls()
         end
     end
     return urls
+end
+
+-- how long a torrent library's computer can take to say which pieces it has, once it's answered
+local TORRENT_TIMEOUT = 5
+
+-- how many of the pieces the peer has, as it's said once connected, or nil where it hasn't said
+local function piecesHad(connection, piece_count)
+    if connection.has_all then
+        return piece_count
+    end
+    local had = 0
+    for piece = 0, piece_count - 1 do
+        if connection:hasPiece(piece) then
+            had = had + 1
+        end
+    end
+    return had
+end
+
+-- how connecting to the torrent's computer at address went, as a line of the report: whether it answered, whether
+-- it's seeding the torrent, and how much of it it has, without asking for any of it
+local function testPeer(name, address, torrent)
+    local site = string.format("%s at %s", name, address)
+    local connection, err = PeerConnection.connect(address, TorrentMeta.fromHex(torrent.info_hash), PeerWire.peerId(), {
+        timeout = TORRENT_TIMEOUT,
+    })
+    if not connection then
+        return string.format("%s didn't answer: %s", site, err)
+    end
+    local ok, handshake_err = connection:handshake()
+    local message = ok and connection:receive()
+    connection:close()
+    if handshake_err == PeerConnection.WRONG_TORRENT then
+        return site .. " answered, but isn't seeding the library's torrent"
+    elseif handshake_err == PeerConnection.NOT_BITTORRENT then
+        return site .. " answered, but isn't a torrent app"
+    elseif not ok then
+        return string.format("%s answered, then stopped: %s", site, handshake_err)
+    elseif not message then
+        return site .. " is seeding the library's torrent, but didn't say which pieces it has"
+    end
+    return string.format(
+        "%s is seeding the library's torrent, %d of %d pieces",
+        site,
+        piecesHad(connection, torrent.piece_count),
+        torrent.piece_count
+    )
+end
+
+-- how connecting to the torrent library's computers went, as lines of the report, each tested in a process of its own,
+-- so KOReader isn't held up, or nil once called off (with the message shown, see BackgroundTask.withMessage)
+local function testTorrent(library)
+    local torrent, err = TorrentFiles.load(library.info_hash)
+    if not torrent then
+        return { string.format("%s can't be tested: %s", library.name, err) }
+    end
+    local lines = {}
+    for __, address in ipairs(library.peers) do
+        local completed, line = Trapper:dismissableRunInSubprocess(function()
+            return testPeer(library.name, address, torrent)
+        end, HttpUtil.getTrapWidget())
+        if not completed then
+            return nil
+        end
+        table.insert(lines, line or string.format("%s at %s couldn't be tested", library.name, address))
+    end
+    return lines
 end
 
 -- how asking url went, as a line of the report: whatever it answered with, it can be connected to
@@ -227,15 +299,30 @@ end
 function Diagnostics.testConnection()
     local text = _("Testing the connection to the sites Kindle Fetch uses...")
     BackgroundTask.withMessage("testing the connection", text, function()
-        local results = {}
+        local results, called_off = {}, false
         for __, url in ipairs(testUrls()) do
             local body, err, status = HttpUtil.getBody(url)
             if err == HttpUtil.CANCELLED then
                 LogUtil.info("the connection test was called off at", LogUtil.site(url))
                 table.insert(results, "(called off at " .. LogUtil.site(url) .. ")")
+                called_off = true
                 break
             end
             table.insert(results, result(url, body, err, status))
+        end
+        -- and each torrent library's computers, unless called off
+        for __, library in ipairs(KindleFetchSettings:getLibraries()) do
+            if library.kind == SavedLibrary.TORRENT and not called_off then
+                local lines = testTorrent(library)
+                if not lines then
+                    LogUtil.info("the connection test was called off at", library.name)
+                    table.insert(results, "(called off at " .. library.name .. ")")
+                    break
+                end
+                for __, line in ipairs(lines) do
+                    table.insert(results, line)
+                end
+            end
         end
         return results
     end, function(results)

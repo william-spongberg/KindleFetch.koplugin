@@ -39,6 +39,9 @@ describe("Diagnostics", function()
             setTrapWidget = function(widget)
                 helper.state.trap_widget = widget
             end,
+            getTrapWidget = function()
+                return helper.state.trap_widget
+            end,
             sayStatus = function() end,
             getBody = function(url)
                 table.insert(asked, url)
@@ -225,19 +228,66 @@ describe("Diagnostics", function()
             assert.matches("\n  Books answered %(HTTP 200%)$", tested)
         end)
 
-        it("leaves out torrent libraries, which have no catalogue, saying where they are in the report", function()
-            Settings:setLibraries({
-                {
-                    id = "t1",
-                    name = "Home Books",
-                    kind = "torrent",
-                    info_hash = string.rep("ab", 20),
-                    peers = { "192.168.1.10:6881", "nas.local:51413" },
-                },
-            })
-            Diagnostics.testConnection()
-            assert.are.equal("https://z-lib.sk/eapi/info/languages", asked[#asked])
-            assert.matches("Libraries: Home Books %(torrent, on the local network%)", viewer().text)
+        describe("of a torrent library", function()
+            local fixtures = require("fixtures")
+            local FakePeer = require("fakepeer")
+
+            -- the calibre fixture as a library seeded from the computers at addresses, each seeding with opts as given
+            local function torrentLibrary(peers_opts, addresses)
+                local TorrentMeta = require("util.torrentmeta")
+                local data = fixtures.torrent("calibre")
+                assert(require("util.torrentfiles").save(fixtures.TORRENTS.calibre, data))
+                local torrent = TorrentMeta.parse(data)
+                local peers = {}
+                for address, opts in pairs(peers_opts) do
+                    peers[address] = FakePeer.new(torrent, "", opts)
+                end
+                package.loaded["socket"] = { tcp = FakePeer.network(peers) }
+                Settings:setLibraries({
+                    {
+                        id = "t1",
+                        name = "Home Books",
+                        kind = "torrent",
+                        info_hash = fixtures.TORRENTS.calibre,
+                        peers = addresses,
+                    },
+                })
+            end
+
+            after_each(function()
+                package.loaded["socket"] = nil
+            end)
+
+            -- without asking for any of it, or waiting for its torrent app to unchoke
+            it("connects to each of its computers, saying whether it's seeding the torrent", function()
+                torrentLibrary({
+                    ["192.168.1.10:6881"] = { missing = { [3] = true } },
+                    ["192.168.1.11:51413"] = { not_seeding = true },
+                }, { "192.168.1.10:6881", "192.168.1.11:51413", "192.168.1.12:6881" })
+                Diagnostics.testConnection()
+
+                local tested = viewer().text:match("\nConnection test:\n(.-)\n\n")
+                assert.matches(
+                    "\n  Home Books at 192.168.1.10:6881 is seeding the library's torrent, 7 of 8 pieces\n"
+                        .. "  Home Books at 192.168.1.11:51413 answered, but isn't seeding the library's torrent\n"
+                        .. "  Home Books at 192.168.1.12:6881 didn't answer: refused$",
+                    tested
+                )
+                -- and isn't asked for as a catalogue
+                for __, url in ipairs(asked) do
+                    assert.is_nil(url:find("192.168.1", 1, true))
+                end
+                -- and is in the report, by where it is
+                assert.matches("Libraries: Home Books %(torrent, on the local network%)", viewer().text)
+            end)
+
+            it("can be called off", function()
+                torrentLibrary({}, { "192.168.1.10:6881" })
+                helper.state.dismiss = true
+                Diagnostics.testConnection()
+                local tested = viewer().text:match("\nConnection test:\n(.-)\n\n")
+                assert.matches("\n  %(called off at Home Books%)$", tested)
+            end)
         end)
 
         -- rather than looking them up again, or changing them
