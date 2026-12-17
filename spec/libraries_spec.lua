@@ -99,6 +99,87 @@ describe("Libraries", function()
         assert.is_nil(Libraries.find(library.id))
     end)
 
+    describe("a torrent", function()
+        local fixtures = require("fixtures")
+        local TorrentFiles, PEERS
+
+        before_each(function()
+            helper.run("mkdir -p " .. helper.quote(helper.state.data_dir .. "/settings"))
+            TorrentFiles = require("util.torrentfiles")
+            PEERS = { "192.168.1.10:6881" }
+        end)
+
+        it("is added, kept in the settings folder, and searched as a site of its own", function()
+            local library = assert(Libraries.addTorrent(fixtures.torrent("calibre"), PEERS))
+            assert.are.equal("Books", library.name)
+            assert.are.equal("torrent", library.kind)
+            assert.are.equal(fixtures.TORRENTS.calibre, library.info_hash)
+
+            local source = Libraries.source(library)
+            assert.are.equal(source, MultiSearch.sources()[1])
+            assert.are.equal("Books", Sites[source].NAME)
+            assert.are.same({ "libgen", "archive", source }, Settings:getSearchSources())
+            assert.are.same(PEERS, Settings:getLibraries()[1].peers)
+            assert.are.equal(fixtures.torrent("calibre"), TorrentFiles.read(library.info_hash))
+            assert.matches(
+                "/settings/kindlefetch/torrents/" .. library.info_hash .. "%.torrent$",
+                TorrentFiles.path(library.info_hash)
+            )
+            -- without logging in to anything
+            assert.is_false(LibrarySites.isLibrary("http://192.168.1.10:6881/"))
+        end)
+
+        it("is named as it's given", function()
+            assert.are.equal("Home", Libraries.addTorrent(fixtures.torrent("calibre"), PEERS, " Home ").name)
+        end)
+
+        it("isn't added where it isn't a torrent, or is v2 only, keeping nothing", function()
+            local library, err = Libraries.addTorrent("not a torrent", PEERS)
+            assert.is_nil(library)
+            assert.are.equal("it isn't a torrent", err)
+            library, err = Libraries.addTorrent(fixtures.torrent("v2-only"), PEERS)
+            assert.is_nil(library)
+            assert.matches("v1 or hybrid", err)
+            assert.are.same({}, Settings:getLibraries())
+            assert.is_nil(TorrentFiles.read(fixtures.TORRENTS["v2-only"]))
+        end)
+
+        it("is searched again once its addresses change", function()
+            local library = Libraries.addTorrent(fixtures.torrent("calibre"), PEERS)
+            local source = Libraries.source(library)
+            local site = Sites[source]
+            library.peers = { "192.168.1.11:6881" }
+            assert.is_true(Libraries.update(library))
+            assert.are_not.equal(site, Sites[source])
+            assert.are.same({ "192.168.1.11:6881" }, Sites[source].library.peers)
+        end)
+
+        -- as adding books to the folder makes a torrent of its own
+        it("is replaced, forgetting the torrent it had", function()
+            local library = Libraries.addTorrent(fixtures.torrent("calibre"), PEERS)
+            assert.is_true(Libraries.replaceTorrent(library, fixtures.torrent("hybrid")))
+            assert.are.equal(fixtures.TORRENTS.hybrid, library.info_hash)
+            assert.are.equal(fixtures.TORRENTS.hybrid, Settings:getLibraries()[1].info_hash)
+            assert.are.equal(fixtures.TORRENTS.hybrid, Sites[Libraries.source(library)].library.info_hash)
+            assert.is_nil(TorrentFiles.read(fixtures.TORRENTS.calibre))
+
+            local ok, err = Libraries.replaceTorrent(library, "not a torrent")
+            assert.is_nil(ok)
+            assert.are.equal("it isn't a torrent", err)
+            assert.is_not_nil(TorrentFiles.read(fixtures.TORRENTS.hybrid))
+        end)
+
+        it("is forgotten once removed, unless another library has it", function()
+            local first = Libraries.addTorrent(fixtures.torrent("calibre"), PEERS)
+            local second = Libraries.addTorrent(fixtures.torrent("calibre"), PEERS, "Again")
+            assert.is_true(Libraries.remove(first.id))
+            assert.is_not_nil(TorrentFiles.read(fixtures.TORRENTS.calibre))
+            assert.is_true(Libraries.remove(second.id))
+            assert.is_nil(TorrentFiles.read(fixtures.TORRENTS.calibre))
+            assert.are.same({ "zlib", "libgen", "archive", "gutenberg" }, MultiSearch.sources())
+        end)
+    end)
+
     it("says when a library couldn't be saved", function()
         helper.state.settings_unwritable = true
         local library, err = Libraries.add(CALIBRE)

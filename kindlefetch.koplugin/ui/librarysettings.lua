@@ -6,6 +6,8 @@ local NetworkMgr = require("ui/network/manager")
 local KindleFetchSettings = require("settings.settings")
 local Libraries = require("api.libraries")
 local OpdsSearch = require("api.opdssearch")
+local SavedLibrary = require("settings.savedlibrary")
+local TorrentSettings = require("ui.torrentsettings")
 local LibrarySites = require("util.librarysites")
 local HttpUtil = require("util.httputil")
 local LogUtil = require("util.logutil")
@@ -17,7 +19,8 @@ local Guard = require("util.guard")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
--- the libraries added in the settings (see Libraries): adding one at its address, and editing and removing them
+-- the libraries added in the settings (see Libraries): adding one at its address, or a torrent (see TorrentSettings),
+-- and editing and removing them
 local LibrarySettings = {}
 
 -- text as it's written in a web address, e.g. "%40" as "@"
@@ -55,6 +58,7 @@ local function kindName(kind)
     return ({
         [OpdsSearch.CALIBRE] = _("Calibre"),
         [OpdsSearch.CALIBRE_WEB] = _("Calibre-Web"),
+        [SavedLibrary.TORRENT] = _("Torrent"),
     })[kind] or _("OPDS")
 end
 
@@ -294,6 +298,49 @@ function LibrarySettings.edit(library, on_changed)
     dialog:onShowKeyboard()
 end
 
+-- ask which kind of library to add, then for what that kind needs (see add and TorrentSettings.add)
+function LibrarySettings.chooseKind(on_added)
+    local dialog
+    dialog = ButtonDialog:new {
+        title = _("What would you like to add?"),
+        title_align = "center",
+        buttons = {
+            {
+                {
+                    text = _("A Calibre or OPDS server"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        LibrarySettings.add(on_added)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("A torrent from your computer"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        TorrentSettings.add(on_added)
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+end
+
+-- where a library is, for showing: its site, or the computers seeding its torrent
+local function whereIs(library)
+    if library.kind == SavedLibrary.TORRENT then
+        local where = library.peers
+        if library.trackers then
+            where = { unpack(library.peers) }
+            table.insert(where, _("its trackers"))
+        end
+        return table.concat(where, ", ")
+    end
+    return LogUtil.site(library.url)
+end
+
 -- ask before removing the library, then call on_changed once it has been
 function LibrarySettings.remove(library, on_changed)
     UIManager:show(ConfirmBox:new {
@@ -329,7 +376,7 @@ function LibrarySettings.show(new_menu, on_changed)
             {
                 text = _("Add a library…"),
                 callback = function()
-                    LibrarySettings.add(function()
+                    LibrarySettings.chooseKind(function()
                         menu:switchItemTable(nil, items(), -1)
                         if on_changed then
                             on_changed()
@@ -350,7 +397,7 @@ function LibrarySettings.show(new_menu, on_changed)
                     end
                     local dialog
                     dialog = ButtonDialog:new {
-                        title = StringUtil.joinDetails(library.name, LogUtil.site(library.url)),
+                        title = StringUtil.joinDetails(library.name, whereIs(library)),
                         title_align = "center",
                         buttons = {
                             {
@@ -358,7 +405,11 @@ function LibrarySettings.show(new_menu, on_changed)
                                     text = _("Edit…"),
                                     callback = function()
                                         UIManager:close(dialog)
-                                        LibrarySettings.edit(library, changed)
+                                        if library.kind == SavedLibrary.TORRENT then
+                                            TorrentSettings.edit(library, changed)
+                                        else
+                                            LibrarySettings.edit(library, changed)
+                                        end
                                     end,
                                 },
                                 {

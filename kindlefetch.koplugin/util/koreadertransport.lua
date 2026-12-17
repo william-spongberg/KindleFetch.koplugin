@@ -76,7 +76,7 @@ function KoreaderTransport.fetchPage(request)
         return fetchLibraryPage(request_url)
     end
     -- set through KOReader, as https requests ignore luasocket's own timeout and wait a minute instead
-    socketutil:set_timeout(Request.ANSWER_TIMEOUT, Request.PAGE_TIMEOUT)
+    socketutil:set_timeout(request.answer_timeout or Request.ANSWER_TIMEOUT, request.timeout or Request.PAGE_TIMEOUT)
 
     local form_body = request:formBody()
     local cookies = opts.cookies

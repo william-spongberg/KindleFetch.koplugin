@@ -64,6 +64,10 @@ describe("Your libraries", function()
         H.tapMenuEntry(libraries, function(item)
             return item.text == "Add a library…"
         end)
+        H.waitFor("being asked what kind of library", 10, function()
+            return H.findButton("A Calibre or OPDS server")
+        end)
+        H.tapButton("A Calibre or OPDS server")
     end
 
     -- add the library, logging in to it

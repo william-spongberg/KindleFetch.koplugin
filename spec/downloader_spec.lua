@@ -1136,7 +1136,7 @@ describe("Downloader", function()
             assert.is_false(helper.exists(filepath .. ".part"))
             -- with what's needed to work out why from crash.log
             assert.matches(
-                'download of "Dune" from [%w%.]+ failed after %d+s: curl exit code 22 %(HTTP error '
+                'download of "Dune" from [%w%.]+ failed after %d+s: exit code 22 %(HTTP error '
                     .. "response%), "
                     .. MB / 2
                     .. " of %d+ bytes",
@@ -1169,7 +1169,7 @@ describe("Downloader", function()
                     err = "Library Genesis is too busy to send books right now, try again in a few minutes",
                 },
             }, results)
-            assert.matches("curl exit code 22 %(HTTP error response, HTTP 503%)", helper.logged("warn", "failed after"))
+            assert.matches("exit code 22 %(HTTP error response, HTTP 503%)", helper.logged("warn", "failed after"))
         end)
 
         -- e.g. once its password has been changed there since the search

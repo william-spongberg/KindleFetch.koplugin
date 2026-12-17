@@ -1,5 +1,6 @@
 local LogUtil = require("util.logutil")
 local HttpUtil = require("util.httputil")
+local CurlUtil = require("util.curlutil")
 local KindleFetchSettings = require("settings.settings")
 local SearchCache = require("cache.searchcache")
 local T = require("ffi/util").template
@@ -170,6 +171,16 @@ end
 -- the book's download link, then nil, nil and what the site lists its file as ({ md5, bytes }), or nil and why not
 function Site:findDownloadLink()
     error(self.NAME .. " can't find download links")
+end
+
+-- what its books are downloaded with (see Transfer): curl, or KOReader's own HTTP where curl can't
+function Site:transport()
+    return HttpUtil.transport()
+end
+
+-- what went wrong for a download of one of its books to end with the exit code (see transport), as curl's are said
+function Site:explainDownloadFailure(exit_code)
+    return CurlUtil.explainExitCode(exit_code)
 end
 
 return Site

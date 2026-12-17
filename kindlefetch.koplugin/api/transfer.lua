@@ -5,7 +5,6 @@ local FileUtil = require("util.fileutil")
 local CurlUtil = require("util.curlutil")
 local BackgroundProcess = require("util.backgroundprocess")
 local FileCheck = require("util.filecheck")
-local HttpUtil = require("util.httputil")
 local Request = require("util.request")
 local Errors = require("util.errors")
 local Guard = require("util.guard")
@@ -71,9 +70,10 @@ function Transfer:close(state)
     self.on_over()
 end
 
--- start the download in the background with curl, or KOReader's HTTP where a device has none, as a Kobo can (#63)
+-- start the download in the background as the site downloads, with curl, or KOReader's HTTP where a device has none,
+-- as a Kobo can (#63), or e.g. over BitTorrent (see Site:transport)
 function Transfer:spawn()
-    local pid, exit_file_or_err = HttpUtil.transport().startDownload(Request.new(self.download_url), self.part_path, {
+    local pid, exit_file_or_err = self.site:transport().startDownload(Request.new(self.download_url), self.part_path, {
         headers_file = self.headers_file,
         stall_time = DOWNLOAD_STALL_TIME,
         -- (which KOReader's HTTP can't, starting from the beginning)
@@ -386,12 +386,12 @@ function Transfer:poll()
         end
         LogUtil.warn(
             string.format(
-                "download of %q from %s failed after %ds: curl exit code %d (%s%s), %d of %s bytes",
+                "download of %q from %s failed after %ds: exit code %d (%s%s), %d of %s bytes",
                 book.title,
                 LogUtil.site(self.download_url),
                 seconds,
                 exit_code,
-                exit_code == 0 and "empty file" or CurlUtil.getErrorMeaning(exit_code),
+                exit_code == 0 and "empty file" or self.site:explainDownloadFailure(exit_code),
                 http_status and ", HTTP " .. http_status or "",
                 final_size or 0,
                 tostring(total_size or "unknown")
@@ -410,7 +410,7 @@ function Transfer:poll()
         end
 
         FileUtil.removeFile(part_path)
-        local err = exit_code == 0 and _("download produced empty file") or CurlUtil.explainExitCode(exit_code)
+        local err = exit_code == 0 and _("download produced empty file") or self.site:explainDownloadFailure(exit_code)
         if http_status == 401 and self.site.library then
             -- a library that turned its login down (see OpdsSearch)
             err = Errors.LIBRARY_LOGIN

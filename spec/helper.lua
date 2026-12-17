@@ -503,6 +503,9 @@ local function createStubs(state)
             o.onShowKeyboard = function(self)
                 self.keyboard_shown = true
             end
+            o.onCloseKeyboard = function(self)
+                self.keyboard_closed = true
+            end
             return o
         end,
     }
@@ -640,6 +643,17 @@ local function createStubs(state)
         isWrapped = function(self)
             return self.wrapped
         end,
+        -- running the task here, as if in a process of its own
+        dismissableRunInSubprocess = function(_, task, trap_widget)
+            table.insert(state.trapped, {
+                task = task,
+                trap_widget = trap_widget,
+            })
+            if state.dismiss then
+                return false
+            end
+            return true, task()
+        end,
         dismissablePopen = function(_, cmd, trap_widget)
             table.insert(state.trapped, {
                 cmd = cmd,
@@ -699,6 +713,10 @@ local function createStubs(state)
     stubs.sha2 = {
         sha256 = function(message)
             return hash("sha256sum", message)
+        end,
+        -- for a torrent's info hash and its pieces' hashes
+        sha1 = function(message)
+            return hash("sha1sum", message)
         end,
         -- given the whole message, or, as KOReader's can be, a piece at a time, then nothing for the md5
         md5 = function(message)
@@ -812,6 +830,7 @@ local WIDGET_MODULES = {
     "ui/widget/buttontable",
     "ui/widget/focusmanager",
     "ui/widget/textviewer",
+    "ui/widget/pathchooser",
 }
 
 local CONSTANT_MODULES = {
