@@ -34,6 +34,7 @@ function FakePeer.new(torrent, content, opts)
         handshaken = false,
         choking = true,
         blocks_sent = 0,
+        pipelined = 0,
         requests = {},
         sent = {},
         closed = false,
@@ -158,6 +159,10 @@ function FakePeer:answer()
             self:queue(PeerWire.message(PeerWire.UNCHOKE))
         elseif message.id == PeerWire.REQUEST then
             table.insert(self.requests, message)
+            -- (asked for before what was asked for last has been read)
+            if #self.inbound > 0 then
+                self.pipelined = self.pipelined + 1
+            end
             self:answerRequest(message)
         elseif message.id == PeerWire.EXTENDED and message.extended_id == PeerWire.EXTENDED_HANDSHAKE then
             local handshake = Bencode.decode(message.payload)

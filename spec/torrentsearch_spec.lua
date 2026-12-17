@@ -121,6 +121,61 @@ describe("TorrentSearch", function()
         assert.matches("torrent is missing", err)
     end)
 
+    it("downloads each book over BitTorrent, from the computers seeding the library", function()
+        local FakePeer = require("fakepeer")
+        local TorrentMeta = require("util.torrentmeta")
+        local Request = require("util.request")
+        local CurlUtil = require("util.curlutil")
+        local torrent = TorrentMeta.parse(fixtures.torrent("calibre"))
+        local content = {}
+        for __, file in ipairs(torrent.files) do
+            table.insert(content, fixtures.torrentFile(TorrentMeta.pathText(file), file.length))
+        end
+        local peer = FakePeer.new(torrent, table.concat(content))
+        package.loaded["socket"] = { tcp = FakePeer.network({ ["192.168.1.10:6881"] = peer }) }
+
+        local pride = site:search("pride", 1)[1]
+        local found = { site:findDownloadLink(pride) }
+        local link = found[1]
+        assert.are.equal("torrent:" .. fixtures.TORRENTS.calibre .. "/4", link)
+        assert.are.same({ bytes = 50000 }, found[4])
+
+        local path = helper.state.data_dir .. "/pride.epub.part"
+        local headers_file = helper.state.data_dir .. "/headers"
+        local pid, exit_file = site:transport().startDownload(Request.new(link), path, {
+            headers_file = headers_file,
+            stall_time = 30,
+        })
+        assert.is_number(pid)
+        assert.are.equal(0, require("util.backgroundprocess").getExitCode(exit_file))
+        assert.are.equal(50000, CurlUtil.getDownloadSize(headers_file))
+        assert.are.equal(fixtures.torrentFile(pride.torrent_path, 50000), helper.readFile(path))
+        package.loaded["socket"] = nil
+    end)
+
+    it("says what went wrong for a download to end as it did, in words for a torrent", function()
+        local Errors = require("util.errors")
+        local TorrentDownload = require("util.torrentdownload")
+        assert.are.equal(Errors.TORRENT_UNREACHABLE, site:explainDownloadFailure(TorrentDownload.UNREACHABLE))
+        assert.are.equal(Errors.TORRENT_NOT_SEEDED, site:explainDownloadFailure(TorrentDownload.WRONG_TORRENT))
+        assert.are.equal(Errors.TORRENT_MISSING_PIECE, site:explainDownloadFailure(TorrentDownload.MISSING_PIECE))
+        -- and curl's words for the rest, e.g. the e-reader being out of space
+        assert.are.equal(
+            require("util.curlutil").explainExitCode(TorrentDownload.WRITE_FAILED),
+            site:explainDownloadFailure(TorrentDownload.WRITE_FAILED)
+        )
+    end)
+
+    it("says why a book can't be downloaded where the torrent has gone", function()
+        local pride = site:search("pride", 1)[1]
+        TorrentFiles.remove(fixtures.TORRENTS.calibre)
+        local Request = require("util.request")
+        local link = site:findDownloadLink(pride)
+        local pid, err = site:transport().startDownload(Request.new(link), helper.state.data_dir .. "/p.part", {})
+        assert.is_nil(pid)
+        assert.matches("torrent is missing", err)
+    end)
+
     -- as it's searched on the device, and its books change with each torrent
     it("doesn't save its searches", function()
         site:search("emma", 1)

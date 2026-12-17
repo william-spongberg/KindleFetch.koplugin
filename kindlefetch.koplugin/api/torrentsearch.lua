@@ -2,9 +2,11 @@ local util = require("util")
 local LogUtil = require("util.logutil")
 local TorrentMeta = require("util.torrentmeta")
 local TorrentFiles = require("util.torrentfiles")
+local TorrentDownload = require("util.torrentdownload")
+local TorrentTransport = require("util.torrenttransport")
+local Errors = require("util.errors")
 local Site = require("api.site")
 local Book = require("api.book")
-local _ = require("gettext")
 
 -- searches a torrent seeded from the user's own computer, added as a library (see Libraries): its files are its books,
 -- searched on the device from the torrent's metainfo, so without a connection
@@ -140,10 +142,33 @@ function TorrentSearch:fetchResults(search)
     return books, nil, next_page, #books
 end
 
--- the book can't be downloaded yet
+-- the book's link (see TorrentTransport.link), then nil, nil and its size, as Site says
 function TorrentSearch:findDownloadLink(book)
-    LogUtil.info(string.format("%q is in %s, which can't be downloaded from yet", book.title, self.NAME))
-    return nil, _("books can't be downloaded from torrents yet")
+    LogUtil.info(
+        string.format("downloading %q (%s) from %s, %d bytes", book.title, book.torrent_path, self.NAME, book.bytes)
+    )
+    return TorrentTransport.link(self.library.info_hash, book.file_index), nil, nil, { bytes = book.bytes }
+end
+
+-- its books are downloaded over BitTorrent, from the computers seeding it
+function TorrentSearch:transport()
+    return TorrentTransport.forLibrary(self.library)
+end
+
+-- what each of TorrentDownload's exit codes means, where it isn't what it means for curl
+local FAILURES = {
+    [TorrentDownload.UNREACHABLE] = Errors.TORRENT_UNREACHABLE,
+    [TorrentDownload.STALLED] = Errors.TORRENT_STALLED,
+    [TorrentDownload.DROPPED] = Errors.TORRENT_DROPPED,
+    [TorrentDownload.WRONG_TORRENT] = Errors.TORRENT_NOT_SEEDED,
+    [TorrentDownload.NOT_BITTORRENT] = Errors.TORRENT_NOT_BITTORRENT,
+    [TorrentDownload.MISSING_PIECE] = Errors.TORRENT_MISSING_PIECE,
+    [TorrentDownload.BAD_PIECES] = Errors.TORRENT_BAD_PIECES,
+}
+
+-- what went wrong for a download to end with the exit code (see TorrentDownload)
+function TorrentSearch:explainDownloadFailure(exit_code)
+    return FAILURES[exit_code] or Site.explainDownloadFailure(self, exit_code)
 end
 
 return TorrentSearch

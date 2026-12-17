@@ -73,6 +73,44 @@ define(
     _("the library can't be reached. Check it's running, and that this device is on its network"),
     "try_again"
 )
+-- a torrent library's computer (see TorrentSearch) couldn't be connected to, as when its torrent app isn't running
+define(
+    "TORRENT_UNREACHABLE",
+    _(
+        "your computer didn't answer. Check its torrent app is running, and that its port is allowed through the "
+            .. "firewall"
+    ),
+    "try_again"
+)
+-- it stopped sending the book, or never started, as when its torrent app has too many peers to send to already
+define(
+    "TORRENT_STALLED",
+    _("your computer stopped sending the book. Check its torrent app is still seeding the torrent, then try again"),
+    "try_again"
+)
+define("TORRENT_DROPPED", _("the connection to your computer dropped"), "try_again")
+-- it's seeding another torrent, as once books have been added to the folder, which makes a torrent of its own
+define(
+    "TORRENT_NOT_SEEDED",
+    _(
+        "your computer isn't seeding this library's torrent. Start it in its torrent app, or replace the library's "
+            .. "torrent with the one it's seeding"
+    ),
+    "libraries"
+)
+define(
+    "TORRENT_NOT_BITTORRENT",
+    _("something other than a torrent app answered at your computer's address, so check its port"),
+    "libraries"
+)
+define(
+    "TORRENT_MISSING_PIECE",
+    _("your computer doesn't have all of this book yet. Wait for its torrent app to finish downloading it")
+)
+define(
+    "TORRENT_BAD_PIECES",
+    _("the book kept arriving damaged. Have the torrent app on your computer check the torrent's files")
+)
 -- none of Library Genesis' mirrors' names could be looked up, though the page listing them could be (#55)
 define(
     "UNFOUND",
