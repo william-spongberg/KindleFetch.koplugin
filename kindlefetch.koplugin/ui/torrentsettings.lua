@@ -193,7 +193,25 @@ function TorrentSettings.add(on_added, fields)
     dialog:onShowKeyboard()
 end
 
--- change the torrent library's name or the addresses of the computers seeding it
+-- put the torrent in the .torrent file at path in place of the library's, saying so, then on_changed()
+local function replaceTorrent(library, path, on_changed)
+    local data, err = readTorrentFile(path)
+    local ok
+    if data then
+        ok, err = Libraries.replaceTorrent(library, data)
+    end
+    if not ok then
+        NotifyUtil.error(T(_("The torrent couldn't be replaced: %1"), err))
+        return
+    end
+    NotifyUtil.info(T(_("Replaced the torrent of %1"), library.name))
+    if on_changed then
+        on_changed()
+    end
+end
+
+-- change the torrent library's name or the addresses of the computers seeding it, or replace its torrent, as once
+-- books have been added to the folder it's of, which makes a torrent of its own
 function TorrentSettings.edit(library, on_changed)
     local dialog
     dialog = MultiInputDialog:new {
@@ -203,6 +221,18 @@ function TorrentSettings.edit(library, on_changed)
             { text = table.concat(library.peers, ", "), hint = ADDRESS_HINT },
         },
         buttons = {
+            {
+                {
+                    text = _("Replace the torrent…"),
+                    callback = function()
+                        dialog:onCloseKeyboard()
+                        chooseTorrentFile(function(path)
+                            UIManager:close(dialog)
+                            replaceTorrent(library, path, on_changed)
+                        end)
+                    end,
+                },
+            },
             {
                 {
                     text = _("Cancel"),

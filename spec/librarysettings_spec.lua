@@ -443,6 +443,31 @@ describe("LibrarySettings", function()
             assert.are.equal(library.info_hash, saved.info_hash)
         end)
 
+        it("has its torrent replaced with a .torrent file chosen, as once books are added to the folder", function()
+            local changed = 0
+            require("ui.torrentsettings").edit(library, function()
+                changed = changed + 1
+            end)
+            local dialog = inputDialog()
+            local path = helper.state.data_dir .. "/Books 2.torrent"
+            helper.writeFile(path, fixtures.torrent("single"))
+            button(dialog, "Replace the torrent…").callback()
+            helper.lastShown().onConfirm(path)
+            assert.is_true(helper.wasClosed(dialog))
+            assert.are.equal(1, changed)
+            assert.are.equal(fixtures.TORRENTS.single, Settings:getLibraries()[1].info_hash)
+            assert.are.equal("Replaced the torrent of Books", helper.lastNotification())
+            -- the old one forgotten
+            assert.is_nil(require("util.torrentfiles").read(fixtures.TORRENTS.calibre))
+
+            require("ui.torrentsettings").edit(library, function() end)
+            helper.writeFile(path, "not a torrent")
+            button(inputDialog(), "Replace the torrent…").callback()
+            helper.lastShown().onConfirm(path)
+            assert.are.equal("The torrent couldn't be replaced: it isn't a torrent", helper.lastError())
+            assert.are.equal(fixtures.TORRENTS.single, Settings:getLibraries()[1].info_hash)
+        end)
+
         it("isn't saved without an address", function()
             require("ui.torrentsettings").edit(library, function() end)
             typeAndTap({ "Home", "" }, "Save")
