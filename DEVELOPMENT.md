@@ -77,6 +77,15 @@ Z-Library's live tests are skipped unless `KINDLEFETCH_ZLIB_EMAIL` and `KINDLEFE
 
 The torrent tests use the `.torrent` files in `spec/fixtures/torrents/`, which `make.py` there made with Transmission's `transmission-create` (and itself, for the hybrid and v2-only ones), and talk to `spec/fakepeer.lua`, a peer seeding them with no network. Run `python3 spec/fixtures/torrents/make.py` to make them again, then update the info hashes in `spec/fixtures.lua`.
 
+Tests tagged `#torrent` connect to a real torrent app instead, handshaking, fetching the torrent's details and downloading every file. They're skipped unless the variables below say what to connect to. They reach it through `spec/ffisocket.lua`, as busted's LuaJIT has no luasocket. After running `e2e/run.sh` once, seed its torrent with Transmission and run them:
+
+```bash
+transmission-daemon -f -g e2e/.tmp/torrent/config -w e2e/.tmp/torrent/data -P 51499 -O -Y -M &
+transmission-remote -a e2e/.tmp/torrent/books.torrent -w e2e/.tmp/torrent/data
+KINDLEFETCH_TORRENT_FILE=e2e/.tmp/torrent/books.torrent KINDLEFETCH_TORRENT_PEER=127.0.0.1:51499 \
+    KINDLEFETCH_TORRENT_DATA=e2e/.tmp/torrent/data busted --tags=torrent
+```
+
 ### End-to-end tests
 
 The tests in `e2e/` run KindleFetch in the KOReader Flatpak with no window, tapping through menus and dialogs as a user would. They search each site, download and open *Pride and Prejudice*, manage downloads, change settings and check for updates. They run once per emulated device in `e2e/profiles.lua` (a basic Kindle, Kindle Paperwhite, Kobo Aura One and Android phone), and always use the repository's copy of the plugin.

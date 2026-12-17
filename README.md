@@ -154,6 +154,7 @@ Many networks and internet providers block Library Genesis. To check, try openin
 - If the login is rejected, check it in Calibre's **Preferences → Sharing over the net → User accounts** (or Calibre-Web's users). Calibre can lock a device out for a while after several wrong passwords.
 - HTTPS with a self-signed certificate isn't supported, so use the `http://` address on your home network.
 - For a torrent, check the torrent app is running and seeding it (not paused), and that its port is allowed through the firewall. **Diagnostics → Test connection** says whether each computer is seeding it.
+- A torrent app set to require encryption drops KindleFetch's connections, so allow unencrypted ones. qBittorrent's super seeding hides pieces, so turn it off for the library's torrent.
 
 ### Updating curl fails
 
