@@ -143,9 +143,9 @@ local function forgetTorrent(info_hash)
     TorrentFiles.remove(info_hash)
 end
 
--- add the torrent in data (a .torrent file's), seeded from peers (each host:port), named name or as the torrent is:
--- the library, or nil and why not
-function Libraries.addTorrent(data, peers, name)
+-- add the torrent in data (a .torrent file's), seeded from peers (each host:port), with more found with its trackers
+-- where trackers, named name or as the torrent is: the library, or nil and why not
+function Libraries.addTorrent(data, peers, name, trackers)
     local torrent, err = keepTorrent(data)
     if not torrent then
         return nil, err
@@ -156,6 +156,7 @@ function Libraries.addTorrent(data, peers, name)
         kind = SavedLibrary.TORRENT,
         info_hash = torrent.info_hash,
         peers = peers,
+        trackers = trackers or nil,
     })
     if not library then
         forgetTorrent(torrent.info_hash)

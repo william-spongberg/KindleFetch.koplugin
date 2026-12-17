@@ -331,7 +331,12 @@ end
 -- where a library is, for showing: its site, or the computers seeding its torrent
 local function whereIs(library)
     if library.kind == SavedLibrary.TORRENT then
-        return table.concat(library.peers, ", ")
+        local where = library.peers
+        if library.trackers then
+            where = { unpack(library.peers) }
+            table.insert(where, _("its trackers"))
+        end
+        return table.concat(where, ", ")
     end
     return LogUtil.site(library.url)
 end

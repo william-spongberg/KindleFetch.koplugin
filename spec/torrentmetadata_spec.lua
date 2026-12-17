@@ -80,6 +80,35 @@ describe("TorrentMetadata", function()
         assert.are.equal(TorrentMetadata.DAMAGED, err)
     end)
 
+    it("asks the magnet link's trackers for peers, where asked to and those given don't send them", function()
+        local announced = {}
+        local peers = { ["203.0.113.5:51413"] = FakePeer.new(torrent, "", { metadata = info }) }
+        local trackers = { "udp://tracker.example:1337", "http://tracker.example/announce" }
+        local data = TorrentMetadata.fetch(torrent.info_hash, { ADDRESS }, {
+            trackers = trackers,
+            ask_trackers = true,
+            tcp = FakePeer.network(peers),
+            announce = function(url)
+                table.insert(announced, url)
+                return url == trackers[2] and { "198.51.100.1:6881", "203.0.113.5:51413" } or nil
+            end,
+        })
+        assert.are.same(trackers, announced)
+        local fetched = assert(TorrentMeta.parse(data))
+        assert.are.equal(torrent.info_hash, fetched.info_hash)
+        -- with the trackers saved in it
+        assert.are.same(trackers, fetched.trackers)
+
+        local none, err = TorrentMetadata.fetch(torrent.info_hash, {}, {
+            trackers = trackers,
+            ask_trackers = true,
+            tcp = FakePeer.network({}),
+            announce = function() end,
+        })
+        assert.is_nil(none)
+        assert.are.equal(Errors.TORRENT_NO_PEERS, err)
+    end)
+
     it("says why none of the computers sent them", function()
         local data, err = fetch({ [ADDRESS] = { metadata = false } })
         assert.is_nil(data)

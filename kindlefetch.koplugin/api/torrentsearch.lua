@@ -166,9 +166,23 @@ local FAILURES = {
     [TorrentDownload.BAD_PIECES] = Errors.TORRENT_BAD_PIECES,
 }
 
+-- what each means where peers are found with the torrent's trackers too, so they aren't only the user's computer, and
+-- one turning the torrent down (as those that require encryption do) says nothing of the user's
+local PUBLIC_FAILURES = {
+    [TorrentDownload.UNREACHABLE] = Errors.TORRENT_NO_PEERS,
+    [TorrentDownload.WRONG_TORRENT] = Errors.TORRENT_NO_PEERS,
+    [TorrentDownload.NOT_BITTORRENT] = Errors.TORRENT_NO_PEERS,
+    [TorrentDownload.STALLED] = Errors.TORRENT_PEERS_BUSY,
+    [TorrentDownload.DROPPED] = Errors.TORRENT_PEERS_DROPPED,
+    [TorrentDownload.MISSING_PIECE] = Errors.TORRENT_NO_SEEDER,
+    [TorrentDownload.BAD_PIECES] = Errors.TORRENT_PEERS_BAD_PIECES,
+}
+
 -- what went wrong for a download to end with the exit code (see TorrentDownload)
 function TorrentSearch:explainDownloadFailure(exit_code)
-    return FAILURES[exit_code] or Site.explainDownloadFailure(self, exit_code)
+    return self.library.trackers and PUBLIC_FAILURES[exit_code]
+        or FAILURES[exit_code]
+        or Site.explainDownloadFailure(self, exit_code)
 end
 
 return TorrentSearch

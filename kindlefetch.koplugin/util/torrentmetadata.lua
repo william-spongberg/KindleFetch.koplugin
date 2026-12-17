@@ -4,6 +4,7 @@ local PeerWire = require("util.peerwire")
 local PeerConnection = require("util.peerconnection")
 local LogUtil = require("util.logutil")
 local Errors = require("util.errors")
+local Tracker = require("util.tracker")
 local sha2 = require("ffi/sha2")
 local _ = require("gettext")
 
@@ -129,28 +130,52 @@ local function fetchFrom(address, info_hash, peer_id, opts)
     return info, fetch_err
 end
 
+-- the most peers a tracker gives that are asked for the metadata, as most of a public torrent's can't be reached
+local MAX_TRACKER_PEERS = 20
+
 -- the .torrent file for the info hash, its metadata fetched from the first of the peers (each host:port) that sends
--- it, with opts as PeerConnection.connect takes, or nil and why not, as said to the user
+-- it, with opts as PeerConnection.connect takes, or nil and why not, as said to the user; with opts.trackers saved in
+-- it, and asked for more peers where opts.ask_trackers and none of those given sends it
 function TorrentMetadata.fetch(info_hash, peers, opts)
     local peer_id = PeerWire.peerId()
     local failures = {}
     opts = opts or {}
     opts.timeout = opts.timeout or TorrentMetadata.TIMEOUT
+    local tried, queue = {}, {}
     for __, address in ipairs(peers) do
-        local info, err = fetchFrom(address, info_hash, peer_id, opts)
-        if info then
-            LogUtil.info("fetched the metadata of", info_hash, "from", address, #info, "bytes")
-            return TorrentMeta.wrapInfo(info)
+        table.insert(queue, address)
+    end
+    local next_tracker = 1
+    local trackers = opts.ask_trackers and opts.trackers or {}
+    while #queue > 0 or next_tracker <= #trackers do
+        if #queue == 0 then
+            local announce = opts.announce or Tracker.announce
+            local found = announce(trackers[next_tracker], TorrentMeta.fromHex(info_hash), peer_id, 0, {
+                fetch = opts.fetch,
+            })
+            next_tracker = next_tracker + 1
+            for i = 1, math.min(#(found or {}), MAX_TRACKER_PEERS) do
+                table.insert(queue, found[i])
+            end
         end
-        LogUtil.info("couldn't fetch the metadata of", info_hash, "from", address .. ":", err)
-        failures[err] = true
+        local address = table.remove(queue, 1)
+        if address and not tried[address] then
+            tried[address] = true
+            local info, err = fetchFrom(address, info_hash, peer_id, opts)
+            if info then
+                LogUtil.info("fetched the metadata of", info_hash, "from", address, #info, "bytes")
+                return TorrentMeta.wrapInfo(info, opts.trackers)
+            end
+            LogUtil.info("couldn't fetch the metadata of", info_hash, "from", address .. ":", err)
+            failures[err] = true
+        end
     end
     for __, failure in ipairs(FAILURES) do
         if failures[failure] then
             return nil, SAID[failure] or failure
         end
     end
-    return nil, Errors.TORRENT_UNREACHABLE
+    return nil, #trackers > 0 and Errors.TORRENT_NO_PEERS or Errors.TORRENT_UNREACHABLE
 end
 
 return TorrentMetadata

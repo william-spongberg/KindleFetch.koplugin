@@ -394,6 +394,33 @@ describe("LibrarySettings", function()
             assert.are.equal(0, added)
         end)
 
+        it(
+            "uses the torrent's trackers where turned on, saying others will see the e-reader, needing no address",
+            function()
+                require("ui.torrentsettings").add(onAdded)
+                typeAndTap({ torrent_path, "", "Public" }, "Use the torrent's trackers: off")
+                -- (in a message that stays until it's dismissed, over the dialog)
+                assert.matches("will see this e%-reader's internet address", helper.lastShown().text)
+                local dialog = inputDialog()
+                assert.are.same({ torrent_path, "", "Public" }, dialog:getFields())
+                assert.is_truthy(button(dialog, "Use the torrent's trackers: on"))
+
+                typeAndTap({}, "Add")
+                assert.are.equal(1, added)
+                local library = Settings:getLibraries()[1]
+                assert.is_true(library.trackers)
+                assert.are.same({}, library.peers)
+
+                -- and edited to be off, which needs an address again
+                require("ui.torrentsettings").edit(library, function() end)
+                typeAndTap({}, "Use the torrent's trackers: on")
+                typeAndTap({}, "Save")
+                assert.matches("^Enter your computer's address", helper.lastNotification())
+                typeAndTap({ [2] = "192.168.1.10:6881" }, "Save")
+                assert.is_nil(Settings:getLibraries()[1].trackers)
+            end
+        )
+
         it("reads the computers' addresses typed in", function()
             local TorrentSettings = require("ui.torrentsettings")
             assert.are.same({ "a:1", "b:2", "[::1]:3" }, TorrentSettings.parsePeers(" a:1, b:2  [::1]:3 "))

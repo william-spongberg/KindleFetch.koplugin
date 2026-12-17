@@ -204,9 +204,16 @@ function TorrentMeta.parseInfo(info_bytes)
     return fromInfo(Bencode.decode(info_bytes), info_bytes)
 end
 
--- the metainfo for a torrent's info dictionary's bytes alone, to save as a .torrent file
-function TorrentMeta.wrapInfo(info_bytes)
-    return "d4:info" .. info_bytes .. "e"
+-- the metainfo for a torrent's info dictionary's bytes, to save as a .torrent file, with its trackers where given
+function TorrentMeta.wrapInfo(info_bytes, trackers)
+    if not trackers or #trackers == 0 then
+        return "d4:info" .. info_bytes .. "e"
+    end
+    local tiers = {}
+    for __, url in ipairs(trackers) do
+        table.insert(tiers, Bencode.list({ url }))
+    end
+    return "d13:announce-list" .. Bencode.encode(Bencode.list(tiers)) .. "4:info" .. info_bytes .. "e"
 end
 
 -- the first and last pieces holding the file's bytes, or nil for a file with none

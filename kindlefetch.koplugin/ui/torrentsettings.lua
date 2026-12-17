@@ -23,6 +23,25 @@ local TorrentSettings = {}
 local ADDRESS_HINT = _("Your computer's address and port, e.g. 192.168.1.10:6881")
 local ADDRESS_NEEDED =
     _("Enter your computer's address, and the port its torrent app listens on, e.g. 192.168.1.10:6881")
+-- said when the torrent's trackers are turned on, as others in the torrent then see the device
+local TRACKERS_ON = _(
+    "Peers will also be found with the torrent's trackers, where your computer can't be downloaded from. "
+        .. "Others in the torrent, and its trackers, will see this e-reader's internet address."
+)
+
+-- the button turning the torrent's trackers on or off (see SavedLibrary), saying which they are
+local function trackersText(on)
+    return on and _("Use the torrent's trackers: on") or _("Use the torrent's trackers: off")
+end
+
+-- the addresses typed in, or none where there are none and the trackers find peers: the peers, or nil where they
+-- need saying again
+local function typedPeers(text, trackers)
+    if trackers and StringUtil.trim(text or "") == "" then
+        return {}
+    end
+    return TorrentSettings.parsePeers(text)
+end
 
 -- the addresses typed in, each host:port, separated by commas or spaces, or nil where any isn't one or there are none
 function TorrentSettings.parsePeers(text)
@@ -62,11 +81,13 @@ local function chooseTorrentFile(on_chosen)
     })
 end
 
--- fetch the .torrent file for the info hash from peers in a process of its own, so KOReader isn't held up, called off
--- with the message shown (see BackgroundTask.withMessage): the .torrent file, or nil and why not
-local function fetchTorrent(info_hash, peers)
+-- fetch the .torrent file for the magnet link from peers in a process of its own, so KOReader isn't held up, called off
+-- with the message shown (see BackgroundTask.withMessage), asking its trackers for more peers where trackers: the
+-- .torrent file, or nil and why not
+local function fetchTorrent(magnet, peers, trackers)
+    local info_hash = magnet.info_hash
     local completed, data, err = Trapper:dismissableRunInSubprocess(function()
-        return TorrentMetadata.fetch(info_hash, peers)
+        return TorrentMetadata.fetch(info_hash, peers, { trackers = magnet.trackers, ask_trackers = trackers })
     end, HttpUtil.getTrapWidget())
     if not completed then
         return nil, Errors.CANCELLED
@@ -79,7 +100,7 @@ end
 
 -- add the torrent in data, seeded from peers, as name, saying so, then on_added(); or say why not and ask again
 local function addTorrent(data, peers, name, on_added, typed)
-    local library, err = Libraries.addTorrent(data, peers, name)
+    local library, err = Libraries.addTorrent(data, peers, name, typed.trackers)
     if not library then
         NotifyUtil.error(T(_("The library couldn't be added: %1"), err))
         TorrentSettings.add(on_added, typed)
@@ -105,7 +126,7 @@ local function addMagnet(link, peers, name, on_added, typed)
             "fetching a torrent's details",
             _("Fetching the torrent's details from your computer..."),
             function()
-                return fetchTorrent(magnet.info_hash, peers)
+                return fetchTorrent(magnet, peers, typed.trackers)
             end,
             function(data, fetch_err)
                 if fetch_err == Errors.CANCELLED then
@@ -124,10 +145,16 @@ local function addMagnet(link, peers, name, on_added, typed)
 end
 
 -- ask for the torrent (a magnet link, or a .torrent file chosen) and the computer seeding it, then add it (see
--- Libraries.addTorrent); fields are what was typed before
+-- Libraries.addTorrent); fields are what was typed before, and fields.trackers whether its trackers are to be used
 function TorrentSettings.add(on_added, fields)
     fields = fields or {}
     local dialog
+    -- what was typed, with whether the trackers are to be used
+    local function typedFields()
+        local typed = dialog:getFields()
+        typed.trackers = fields.trackers
+        return typed
+    end
     dialog = MultiInputDialog:new {
         title = _("Add a torrent"),
         fields = {
@@ -140,13 +167,28 @@ function TorrentSettings.add(on_added, fields)
                 {
                     text = _("Choose .torrent file…"),
                     callback = function()
-                        local typed = dialog:getFields()
+                        local typed = typedFields()
                         dialog:onCloseKeyboard()
                         chooseTorrentFile(function(path)
                             -- (asked again with the file in place of what was typed)
                             UIManager:close(dialog)
-                            TorrentSettings.add(on_added, { path, typed[2], typed[3] })
+                            TorrentSettings.add(on_added, { path, typed[2], typed[3], trackers = typed.trackers })
                         end)
+                    end,
+                },
+            },
+            {
+                {
+                    text = trackersText(fields.trackers),
+                    callback = function()
+                        local typed = typedFields()
+                        typed.trackers = not fields.trackers or nil
+                        UIManager:close(dialog)
+                        TorrentSettings.add(on_added, typed)
+                        -- (over the dialog, until it's dismissed, as it mustn't be missed)
+                        if typed.trackers then
+                            NotifyUtil.message(TRACKERS_ON)
+                        end
                     end,
                 },
             },
@@ -162,9 +204,9 @@ function TorrentSettings.add(on_added, fields)
                     text = _("Add"),
                     is_enter_default = true,
                     callback = function()
-                        local typed = dialog:getFields()
+                        local typed = typedFields()
                         local source = StringUtil.trim(typed[1])
-                        local peers = TorrentSettings.parsePeers(typed[2])
+                        local peers = typedPeers(typed[2], typed.trackers)
                         if source == "" then
                             NotifyUtil.info(_("Enter the torrent's magnet link, or choose its .torrent file"))
                             return
@@ -210,15 +252,17 @@ local function replaceTorrent(library, path, on_changed)
     end
 end
 
--- change the torrent library's name or the addresses of the computers seeding it, or replace its torrent, as once
--- books have been added to the folder it's of, which makes a torrent of its own
-function TorrentSettings.edit(library, on_changed)
+-- change the torrent library's name or the addresses of the computers seeding it, or whether its trackers are used, or
+-- replace its torrent, as once books have been added to the folder it's of, which makes a torrent of its own; fields
+-- are what was typed before, and fields.trackers whether the trackers are to be used
+function TorrentSettings.edit(library, on_changed, fields)
+    fields = fields or { library.name, table.concat(library.peers, ", "), trackers = library.trackers }
     local dialog
     dialog = MultiInputDialog:new {
         title = T(_("Edit %1"), library.name),
         fields = {
-            { text = library.name, hint = _("Name") },
-            { text = table.concat(library.peers, ", "), hint = ADDRESS_HINT },
+            { text = fields[1], hint = _("Name") },
+            { text = fields[2], hint = ADDRESS_HINT },
         },
         buttons = {
             {
@@ -235,6 +279,20 @@ function TorrentSettings.edit(library, on_changed)
             },
             {
                 {
+                    text = trackersText(fields.trackers),
+                    callback = function()
+                        local typed = dialog:getFields()
+                        typed.trackers = not fields.trackers or nil
+                        UIManager:close(dialog)
+                        TorrentSettings.edit(library, on_changed, typed)
+                        if typed.trackers then
+                            NotifyUtil.message(TRACKERS_ON)
+                        end
+                    end,
+                },
+            },
+            {
+                {
                     text = _("Cancel"),
                     id = "close",
                     callback = function()
@@ -246,7 +304,7 @@ function TorrentSettings.edit(library, on_changed)
                     is_enter_default = true,
                     callback = function()
                         local typed = dialog:getFields()
-                        local peers = TorrentSettings.parsePeers(typed[2])
+                        local peers = typedPeers(typed[2], fields.trackers)
                         if not peers then
                             NotifyUtil.info(ADDRESS_NEEDED)
                             return
@@ -259,6 +317,7 @@ function TorrentSettings.edit(library, on_changed)
                         local name = StringUtil.trim(typed[1])
                         changed.name = name ~= "" and name or library.name
                         changed.peers = peers
+                        changed.trackers = fields.trackers or nil
                         local ok, err = Libraries.update(changed)
                         if not ok then
                             NotifyUtil.error(err)

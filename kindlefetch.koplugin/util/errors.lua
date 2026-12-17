@@ -107,6 +107,28 @@ define(
     "TORRENT_MISSING_PIECE",
     _("your computer doesn't have all of this book yet. Wait for its torrent app to finish downloading it")
 )
+-- where the torrent's trackers were asked for peers too (see SavedLibrary), so it isn't only the user's computer
+define(
+    "TORRENT_NO_PEERS",
+    _("none of the torrent's peers could be downloaded from. Few may be seeding it, so try again later"),
+    "try_again"
+)
+define(
+    "TORRENT_PEERS_BUSY",
+    _("the torrent's peers didn't send anything, as they may be busy sending to others. Try again later"),
+    "try_again"
+)
+define("TORRENT_PEERS_DROPPED", _("the connections to the torrent's peers dropped"), "try_again")
+define(
+    "TORRENT_PEERS_BAD_PIECES",
+    _("the book kept arriving damaged from the torrent's peers. Try again later"),
+    "try_again"
+)
+define(
+    "TORRENT_NO_SEEDER",
+    _("none of the torrent's peers that could be reached has all of this book. Try again later"),
+    "try_again"
+)
 define(
     "TORRENT_BAD_PIECES",
     _("the book kept arriving damaged. Have the torrent app on your computer check the torrent's files")

@@ -166,6 +166,42 @@ describe("TorrentSearch", function()
         )
     end)
 
+    -- as others in the torrent then see the device, so only where its library says to
+    it(
+        "finds peers with the torrent's trackers only where the library says to, saying so when none can be reached",
+        function()
+            local Request = require("util.request")
+            local Errors = require("util.errors")
+            local TorrentDownload = require("util.torrentdownload")
+            local TorrentMeta = require("util.torrentmeta")
+            local started = {}
+            TorrentDownload.start = function(...)
+                table.insert(started, (select(4, ...)))
+                return 1, "exit"
+            end
+            local Bencode = require("util.bencode")
+            local spans = {}
+            local data = fixtures.torrent("calibre")
+            local metainfo = Bencode.decode(data, { spans = spans })
+            local info = data:sub(spans[metainfo.info][1], spans[metainfo.info][2])
+            assert(TorrentFiles.save(fixtures.TORRENTS.calibre, TorrentMeta.wrapInfo(info, { "udp://t.example:1" })))
+            local link = site:findDownloadLink(site:search("pride", 1)[1])
+            site:transport().startDownload(Request.new(link), helper.state.data_dir .. "/p.part", {})
+            assert.are.same({}, started[1].trackers)
+            assert.are.equal(Errors.TORRENT_UNREACHABLE, site:explainDownloadFailure(TorrentDownload.UNREACHABLE))
+
+            site.library.trackers = true
+            site:transport().startDownload(Request.new(link), helper.state.data_dir .. "/p.part", {})
+            assert.are.same({ "udp://t.example:1" }, started[2].trackers)
+            assert.are.equal(Errors.TORRENT_NO_PEERS, site:explainDownloadFailure(TorrentDownload.UNREACHABLE))
+            assert.are.equal(Errors.TORRENT_NO_SEEDER, site:explainDownloadFailure(TorrentDownload.MISSING_PIECE))
+            -- and not of the user's computer, where one of the torrent's peers turned it down
+            assert.are.equal(Errors.TORRENT_NO_PEERS, site:explainDownloadFailure(TorrentDownload.WRONG_TORRENT))
+            assert.are.equal(Errors.TORRENT_PEERS_BUSY, site:explainDownloadFailure(TorrentDownload.STALLED))
+            assert.are.equal(Errors.TORRENT_PEERS_DROPPED, site:explainDownloadFailure(TorrentDownload.DROPPED))
+        end
+    )
+
     it("says why a book can't be downloaded where the torrent has gone", function()
         local pride = site:search("pride", 1)[1]
         TorrentFiles.remove(fixtures.TORRENTS.calibre)

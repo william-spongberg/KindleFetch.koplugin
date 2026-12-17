@@ -92,13 +92,15 @@ if command -v calibre-server >/dev/null 2>&1 && command -v calibredb >/dev/null 
 fi
 
 # seed a torrent of a Calibre-like folder holding Pride and Prejudice for e2e/torrent_e2e.lua, where Transmission's
-# installed, listening on this computer alone, with nothing that finds other peers or makes it seen
+# installed, listening on this computer alone, with nothing that finds other peers or makes it seen; its tracker is
+# e2e/tracker.py, on this computer too, giving only the seeder
 torrent_vars=()
 if command -v transmission-daemon >/dev/null 2>&1 && command -v transmission-create >/dev/null 2>&1 \
     && command -v transmission-remote >/dev/null 2>&1 && command -v transmission-show >/dev/null 2>&1; then
     seed="${repo}/e2e/.tmp/torrent"
     seed_port=51499
     seed_rpc_port=9399
+    tracker_port=6979
     rm -rf "${seed}"
     book_dir="${seed}/data/Books/Jane Austen/Pride and Prejudice (1)"
     # (with Calibre's own file before it, which isn't a book, so the book starts partway through a piece)
@@ -108,7 +110,8 @@ if command -v transmission-daemon >/dev/null 2>&1 && command -v transmission-cre
         && head -c 3000 /dev/zero | tr '\0' 'x' >"${notes_dir}/metadata.opf" \
         && printf '%s' '{"bind-address-ipv4": "127.0.0.1", "bind-address-ipv6": "::1", "rpc-bind-address": "127.0.0.1"}' \
             >"${seed}/config/settings.json" \
-        && transmission-create -o "${seed}/books.torrent" -s 64 "${seed}/data/Books" >"${seed}/create.log" 2>&1; then
+        && transmission-create -o "${seed}/books.torrent" -s 64 -t "http://127.0.0.1:${tracker_port}/announce" \
+            "${seed}/data/Books" >"${seed}/create.log" 2>&1; then
         transmission-daemon -f -g "${seed}/config" -w "${seed}/data" -p "${seed_rpc_port}" -P "${seed_port}" \
             -T -O -Y -M -B -C >"${seed}/daemon.log" 2>&1 &
         servers+=($!)
@@ -126,6 +129,11 @@ if command -v transmission-daemon >/dev/null 2>&1 && command -v transmission-cre
                     "E2E_TORRENT_PEER=127.0.0.1:${seed_port}"
                     "E2E_TORRENT_BOOK=${book_dir}/Pride and Prejudice - Jane Austen.epub"
                 )
+                if command -v python3 >/dev/null 2>&1; then
+                    python3 "${repo}/e2e/tracker.py" "${tracker_port}" "127.0.0.1:${seed_port}" >"${seed}/tracker.log" 2>&1 &
+                    servers+=($!)
+                    torrent_vars+=("E2E_TORRENT_TRACKER=http://127.0.0.1:${tracker_port}/announce")
+                fi
                 break
             fi
             sleep 1

@@ -110,6 +110,15 @@ describe("SavedLibrary", function()
             end
         end)
 
+        -- where it's a public torrent, as one from Anna's Archive, which only its trackers can find peers for
+        it("needs no address where its trackers are used", function()
+            local library = torrent()
+            library.peers, library.trackers = {}, true
+            assert.are.same(library, SavedLibrary.fromTable(library):toTable())
+            library.trackers = "yes"
+            assert.is_nil(SavedLibrary.fromTable(library))
+        end)
+
         it("gives its addresses as a list of its own", function()
             local record = SavedLibrary.fromTable(torrent())
             local plain = record:toTable()

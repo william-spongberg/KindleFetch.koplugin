@@ -33,12 +33,15 @@ function TorrentTransport.startDownload(library, request, path, opts)
         LogUtil.warn("the torrent", info_hash, "has no file", index)
         return nil, Errors.UNEXPECTED
     end
-    LogUtil.info("downloading over BitTorrent from", table.concat(library.peers, ", "))
+    -- (the torrent's trackers only where the library says to use them, as others in the torrent then see the device)
+    local trackers = library.trackers and torrent.trackers or {}
+    LogUtil.info("downloading over BitTorrent from", table.concat(library.peers, ", "), "and", #trackers, "trackers")
     return TorrentDownload.start(torrent, index, path, {
         headers_file = opts.headers_file,
         stall_time = opts.stall_time,
         resume = opts.resume,
         peers = library.peers,
+        trackers = trackers,
     })
 end
 

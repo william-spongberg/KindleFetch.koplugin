@@ -93,7 +93,7 @@ function Diagnostics.report(tested)
         local is_local, logged_in = StringUtil.isLocalUrl(library.url), library.username ~= ""
         -- (a torrent's by its computers', which it doesn't log into)
         if library.kind == SavedLibrary.TORRENT then
-            is_local, logged_in = true, false
+            is_local, logged_in = not library.trackers, false
             for __, address in ipairs(library.peers) do
                 is_local = is_local and StringUtil.isLocalUrl("http://" .. address)
             end
@@ -280,6 +280,9 @@ local function testTorrent(library)
             return nil
         end
         table.insert(lines, line or string.format("%s at %s couldn't be tested", library.name, address))
+    end
+    if library.trackers then
+        table.insert(lines, library.name .. " also finds peers with the torrent's trackers, which aren't tested")
     end
     return lines
 end

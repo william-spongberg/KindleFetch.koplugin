@@ -3,7 +3,8 @@ local TorrentMeta = require("util.torrentmeta")
 local Magnet = require("util.magnet")
 
 -- a library added (see Libraries) as it's saved in the settings: an OPDS catalogue, how it's searched and its login,
--- or a torrent (see TorrentSearch), by its info hash, and the addresses of the computers seeding it
+-- or a torrent (see TorrentSearch), by its info hash, the addresses of the computers seeding it, and whether peers are
+-- also found with its trackers, where they can't be downloaded from (or there are none)
 local SavedLibrary = {}
 SavedLibrary.__index = SavedLibrary
 
@@ -24,10 +25,11 @@ local function peersOf(saved)
     return #peers > 0 and peers or nil
 end
 
--- the torrent library as it was saved, or nil where it isn't one
+-- the torrent library as it was saved, or nil where it isn't one: one with no peers needs its trackers
 local function torrentFromTable(saved)
     local peers = peersOf(saved.peers)
-    if not (TorrentMeta.isInfoHash(saved.info_hash) and peers) then
+    local trackers = saved.trackers == true or nil
+    if not (TorrentMeta.isInfoHash(saved.info_hash) and (peers or trackers)) then
         return nil
     end
     return setmetatable({
@@ -35,7 +37,8 @@ local function torrentFromTable(saved)
         name = saved.name,
         kind = saved.kind,
         info_hash = saved.info_hash,
-        peers = peers,
+        peers = peers or {},
+        trackers = trackers,
     }, SavedLibrary)
 end
 
@@ -76,6 +79,7 @@ function SavedLibrary:toTable()
             kind = self.kind,
             info_hash = self.info_hash,
             peers = { unpack(self.peers) },
+            trackers = self.trackers,
         }
     end
     return {
