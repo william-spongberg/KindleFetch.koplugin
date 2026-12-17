@@ -215,23 +215,79 @@ function FakePeer:socket()
     function sock.close()
         peer.disconnected = true
     end
+    -- whether there's anything to read, as select would say
+    function sock.readable()
+        return #peer.inbound > 0 or #peer.later > 0 or peer.closed or (peer.choked_once and peer.choking)
+    end
     return sock
 end
 
--- what makes sockets for PeerConnection.connect (as luasocket's socket.tcp), reaching these peers by their addresses,
--- and refusing connections to any other
-function FakePeer.network(peers)
+-- what reads sockets of these peers, as luasocket's socket.select does, the clock ({ now }) moved on by the time it
+-- would have waited where none can be read
+function FakePeer.select(clock)
+    return function(reading, writing, timeout)
+        local readable = {}
+        for __, sock in ipairs(reading or {}) do
+            if sock.readable() then
+                table.insert(readable, sock)
+            end
+        end
+        local writable = {}
+        for __, sock in ipairs(writing or {}) do
+            if not sock.writable or sock.writable() then
+                table.insert(writable, sock)
+            end
+        end
+        if #readable == 0 and #writable == 0 then
+            clock.now = clock.now + (timeout or 0)
+        end
+        return readable, writable
+    end
+end
+
+-- luasocket's socket module, as far as TorrentDownload uses it, reaching these peers (see network, which takes opts),
+-- with a clock
+function FakePeer.socketModule(peers, opts)
+    local clock = { now = 0 }
+    return {
+        tcp = FakePeer.network(peers, opts),
+        select = FakePeer.select(clock),
+        gettime = function()
+            return clock.now
+        end,
+        clock = clock,
+    }
+end
+
+-- a peer that's there, but never answers, as most of a public torrent's are (see network)
+FakePeer.SILENT = "silent"
+
+-- what makes sockets for PeerConnection.connect (as luasocket's socket.tcp), reaching these peers by their addresses
+-- (and never connecting to those SILENT), and refusing connections to any other; opts.on_connect(address, sock) is
+-- told of each tried
+function FakePeer.network(peers, opts)
+    opts = opts or {}
     return function()
-        local socket
+        local socket, silent
         local sock = {}
         function sock.settimeout() end
         function sock.connect(_, host, port)
             local address = (host:find(":", 1, true) and "[" .. host .. "]" or host) .. ":" .. port
-            if not peers[address] then
+            if opts.on_connect then
+                opts.on_connect(address, sock)
+            end
+            if peers[address] == FakePeer.SILENT then
+                silent = true
+                return nil, "timeout"
+            elseif not peers[address] then
                 return nil, "connection refused"
             end
             socket = peers[address]:socket()
             return socket.connect()
+        end
+        -- whether it's connected, so can be written to, as select would say
+        function sock.writable()
+            return not silent
         end
         function sock.send(...)
             return socket.send(...)
@@ -240,9 +296,13 @@ function FakePeer.network(peers)
             return socket.receive(...)
         end
         function sock.close()
+            sock.closed = true
             if socket then
                 socket.close()
             end
+        end
+        function sock.readable()
+            return socket ~= nil and socket.readable()
         end
         return sock
     end

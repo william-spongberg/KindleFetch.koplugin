@@ -2,11 +2,16 @@ local helper = require("helper")
 
 -- against a real torrent app seeding a torrent, as the fake peer can't show what a real one does differently: tagged
 -- #torrent, and skipped unless KINDLEFETCH_TORRENT_FILE is the .torrent file and KINDLEFETCH_TORRENT_PEER the
--- host:port of the app seeding it, with KINDLEFETCH_TORRENT_DATA the folder its files are in, to check them against;
+-- host:port of the app seeding it (or of several, separated by commas, each file then downloaded from all of them),
+-- with KINDLEFETCH_TORRENT_DATA the folder its files are in, to check them against;
 -- e.g. e2e/.tmp/torrent, once e2e/run.sh has made it, seeded with transmission-daemon (see DEVELOPMENT.md)
 describe("A torrent app seeding a torrent #torrent", function()
     local torrent_path = os.getenv("KINDLEFETCH_TORRENT_FILE")
-    local peer = os.getenv("KINDLEFETCH_TORRENT_PEER")
+    local peers = {}
+    for address in (os.getenv("KINDLEFETCH_TORRENT_PEER") or ""):gmatch("[^,%s]+") do
+        table.insert(peers, address)
+    end
+    local peer = peers[1]
     local data_dir = os.getenv("KINDLEFETCH_TORRENT_DATA")
     if not (torrent_path and peer) then
         pending("needs KINDLEFETCH_TORRENT_FILE and KINDLEFETCH_TORRENT_PEER")
@@ -17,7 +22,8 @@ describe("A torrent app seeding a torrent #torrent", function()
 
     before_each(function()
         helper.reset()
-        package.loaded["socket"] = { tcp = require("ffisocket").tcp }
+        local FFISocket = require("ffisocket")
+        package.loaded["socket"] = { tcp = FFISocket.tcp, select = FFISocket.select, gettime = FFISocket.gettime }
         TorrentMeta = require("util.torrentmeta")
         PeerWire = require("util.peerwire")
         PeerConnection = require("util.peerconnection")
@@ -68,7 +74,7 @@ describe("A torrent app seeding a torrent #torrent", function()
             if not file.pad and file.length > 0 then
                 local path = tmp_dir .. "/" .. file.index .. ".part"
                 local code = TorrentDownload.download(torrent, file, path, {
-                    peers = { peer },
+                    peers = peers,
                     peer_id = PeerWire.peerId(),
                     stall_time = 30,
                 })

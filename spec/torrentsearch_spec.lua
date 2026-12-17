@@ -132,7 +132,7 @@ describe("TorrentSearch", function()
             table.insert(content, fixtures.torrentFile(TorrentMeta.pathText(file), file.length))
         end
         local peer = FakePeer.new(torrent, table.concat(content))
-        package.loaded["socket"] = { tcp = FakePeer.network({ ["192.168.1.10:6881"] = peer }) }
+        package.loaded["socket"] = FakePeer.socketModule({ ["192.168.1.10:6881"] = peer })
 
         local pride = site:search("pride", 1)[1]
         local found = { site:findDownloadLink(pride) }

@@ -4,7 +4,7 @@ local FakePeer = require("fakepeer")
 
 -- downloading a file of a torrent from a fake peer seeding the Calibre-like fixture, whose files share pieces
 describe("TorrentDownload", function()
-    local TorrentDownload, TorrentMeta, PeerWire, CurlUtil, torrent, content, data_dir, part_path, headers_file
+    local TorrentDownload, TorrentMeta, PeerWire, CurlUtil, torrent, content, data_dir, part_path, headers_file, clock
     local ADDRESS = "192.168.1.10:6881"
 
     -- the file in the torrent at path, and its bytes
@@ -24,7 +24,10 @@ describe("TorrentDownload", function()
         opts.peer_id = PeerWire.peerId()
         opts.stall_time = 30
         opts.headers_file = headers_file
-        opts.tcp = FakePeer.network(peers)
+        local socket = FakePeer.socketModule(peers, opts.network)
+        opts.network = nil
+        clock = socket.clock
+        opts.tcp, opts.select, opts.clock = socket.tcp, socket.select, socket.gettime
         return TorrentDownload.download(torrent, (fileAt(path)), part_path, opts)
     end
 
@@ -169,6 +172,138 @@ describe("TorrentDownload", function()
         assert.are.equal(TorrentDownload.STALLED, download(PRIDE, { [ADDRESS] = seeder({ never_unchoke = true }) }))
     end)
 
+    describe("from several peers", function()
+        local OTHER = "203.0.113.5:51413"
+
+        it("downloads from each at once, asking each for the pieces it has", function()
+            local first = seeder({ missing = { [3] = true, [4] = true } })
+            local second = seeder({ missing = { [1] = true, [2] = true } })
+            local peers = { [ADDRESS] = first, [OTHER] = second }
+            assert.are.equal(TorrentDownload.OK, download(PRIDE, peers, { peers = { ADDRESS, OTHER } }))
+            assert.are.equal(select(2, fileAt(PRIDE)), helper.readFile(part_path))
+            assert.are.same({ 1, 2 }, piecesAsked(first))
+            assert.are.same({ 3, 4 }, piecesAsked(second))
+        end)
+
+        it("drops one that keeps sending damaged pieces, downloading them from the others", function()
+            local damaging = seeder({ corrupt = { [2] = 10 } })
+            local peers = { [ADDRESS] = damaging, [OTHER] = seeder() }
+            assert.are.equal(TorrentDownload.OK, download(PRIDE, peers, { peers = { ADDRESS, OTHER } }))
+            assert.are.equal(select(2, fileAt(PRIDE)), helper.readFile(part_path))
+            assert.is_true(damaging.disconnected)
+        end)
+
+        it("asks the trackers for peers, once those given can't be downloaded from", function()
+            local announced = {}
+            local function announce(url, info_hash, peer_id, left)
+                table.insert(announced, { url = url, info_hash = info_hash, peer_id = peer_id, left = left })
+                return url == "udp://second.example:1337" and { OTHER, ADDRESS } or nil, "timeout"
+            end
+            local trackers = { "http://first.example/announce", "udp://second.example:1337" }
+            assert.are.equal(
+                TorrentDownload.OK,
+                download(PRIDE, { [OTHER] = seeder() }, { trackers = trackers, announce = announce })
+            )
+            assert.are.equal(select(2, fileAt(PRIDE)), helper.readFile(part_path))
+            assert.are.equal(2, #announced)
+            assert.are.equal(require("util.torrentmeta").fromHex(torrent.info_hash), announced[1].info_hash)
+            assert.are.equal(50000, announced[1].left)
+
+            -- not while the peer given is sending, as the trackers would then see the e-reader
+            announced = {}
+            assert.are.equal(
+                TorrentDownload.OK,
+                download(PRIDE, { [ADDRESS] = seeder() }, { trackers = trackers, announce = announce })
+            )
+            assert.are.same({}, announced)
+
+            -- and with none given, straight away
+            assert.are.equal(
+                TorrentDownload.OK,
+                download(PRIDE, { [OTHER] = seeder() }, { peers = {}, trackers = trackers, announce = announce })
+            )
+            assert.are.equal(2, #announced)
+        end)
+
+        -- as most of a public torrent's peers can't be reached, each taking a while to give up on
+        it("tries several peers at once, asking the next tracker only once none is being waited for", function()
+            local peers = { [OTHER] = seeder() }
+            local silent = {}
+            for i = 1, 12 do
+                silent[i] = "198.51.100." .. i .. ":6881"
+                peers[silent[i]] = FakePeer.SILENT
+            end
+            local announced_at = {}
+            local function announce(url)
+                table.insert(announced_at, clock.now)
+                return url == "udp://first.example:1" and silent or { OTHER }
+            end
+            -- how many are connecting at once, at the most
+            local open, most = {}, 0
+            local function onConnect(address, sock)
+                if peers[address] ~= FakePeer.SILENT then
+                    return
+                end
+                open[sock] = true
+                local count = 0
+                for each in pairs(open) do
+                    count = count + (each.closed and 0 or 1)
+                end
+                most = math.max(most, count)
+            end
+            local code = download(PRIDE, peers, {
+                peers = {},
+                trackers = { "udp://first.example:1", "http://second.example/announce" },
+                announce = announce,
+                network = { on_connect = onConnect },
+            })
+            assert.are.equal(TorrentDownload.OK, code)
+            assert.are.equal(select(2, fileAt(PRIDE)), helper.readFile(part_path))
+            assert.are.equal(TorrentDownload.MAX_CONNECTING, most)
+            -- the second asked once the first's peers had all been given up on, ten then two, as they'd time out while
+            -- it was waited for
+            assert.are.equal(0, announced_at[1])
+            assert.is_true(announced_at[2] >= 2 * require("util.peerconnection").CONNECT_TIMEOUT, announced_at[2])
+        end)
+
+        -- as a busy one only sends to a peer that never uploads in turns
+        it("waits longer for a peer a tracker gave to unchoke, asking the next tracker meanwhile", function()
+            local busy = seeder({ never_unchoke = true })
+            local function announce()
+                return { OTHER }
+            end
+            local code = download(PRIDE, { [OTHER] = busy }, {
+                peers = {},
+                trackers = { "http://t.example/a" },
+                announce = announce,
+            })
+            assert.are.equal(TorrentDownload.STALLED, code)
+            assert.is_true(clock.now >= TorrentDownload.PUBLIC_UNCHOKE_TIME, clock.now)
+            -- (and the user's own computer not as long)
+            assert.are.equal(TorrentDownload.STALLED, download(PRIDE, { [ADDRESS] = seeder({ never_unchoke = true }) }))
+            assert.is_true(clock.now < TorrentDownload.PUBLIC_UNCHOKE_TIME, clock.now)
+
+            local function announceBoth(url)
+                return url == "http://t.example/a" and { ADDRESS } or { OTHER }
+            end
+            code = download(PRIDE, { [ADDRESS] = seeder({ never_unchoke = true }), [OTHER] = seeder() }, {
+                peers = {},
+                trackers = { "http://t.example/a", "udp://t.example:1" },
+                announce = announceBoth,
+            })
+            assert.are.equal(TorrentDownload.OK, code)
+            assert.is_true(clock.now < TorrentDownload.PUBLIC_UNCHOKE_TIME, clock.now)
+        end)
+
+        it("says none could be reached once the trackers have given none that can be", function()
+            local function announce()
+                return { "198.51.100.1:6881", "198.51.100.2:6881" }
+            end
+            local code = download(PRIDE, {}, { peers = {}, trackers = { "http://t.example/a" }, announce = announce })
+            assert.are.equal(TorrentDownload.UNREACHABLE, code)
+        end)
+    end)
+
     it("says when the book can't be written", function()
         part_path = data_dir .. "/missing/book.epub.part"
         assert.are.equal(TorrentDownload.WRITE_FAILED, download(PRIDE, { [ADDRESS] = seeder() }))
@@ -177,11 +312,14 @@ describe("TorrentDownload", function()
     it("downloads in a process of its own, followed as curl's downloads are", function()
         local peer = seeder()
         local file = fileAt(PRIDE)
+        local socket = FakePeer.socketModule({ [ADDRESS] = peer })
         local pid, exit_file = TorrentDownload.start(torrent, file.index, part_path, {
             peers = { ADDRESS },
             stall_time = 30,
             headers_file = headers_file,
-            tcp = FakePeer.network({ [ADDRESS] = peer }),
+            tcp = socket.tcp,
+            select = socket.select,
+            clock = socket.gettime,
         })
         assert.are.equal(helper.state.subprocesses[1], pid)
         assert.are.equal(0, require("util.backgroundprocess").getExitCode(exit_file))

@@ -1,12 +1,17 @@
--- a TCP socket over libc with LuaJIT's FFI, with what luasocket's socket.tcp() has that PeerConnection uses
--- (settimeout, connect, send, receive and close), for the #torrent spec to reach a real seeder, as busted's LuaJIT has
--- no luasocket; Linux only, as the constants are Linux's
+-- TCP sockets over libc with LuaJIT's FFI, with what luasocket's socket.tcp() has that PeerConnection uses
+-- (settimeout, connect, send, receive and close), and socket.select and socket.gettime as TorrentDownload uses them,
+-- for the #torrent spec to reach a real seeder, as busted's LuaJIT has no luasocket; Linux only, as the constants
+-- are Linux's; a socket that never waits (settimeout(0)) still waits to connect, as the seeders it's for are near
 
 local ffi = require("ffi")
 
 ffi.cdef([[
 typedef unsigned int socklen_t;
 struct ffisocket_timeval { long tv_sec; long tv_usec; };
+struct ffisocket_timespec { long tv_sec; long tv_nsec; };
+struct ffisocket_pollfd { int fd; short events; short revents; };
+int poll(struct ffisocket_pollfd *fds, unsigned long nfds, int timeout);
+int clock_gettime(int clock, struct ffisocket_timespec *ts);
 struct ffisocket_addrinfo {
     int ai_flags; int ai_family; int ai_socktype; int ai_protocol;
     socklen_t ai_addrlen; void *ai_addr; char *ai_canonname; struct ffisocket_addrinfo *ai_next;
@@ -24,7 +29,10 @@ char *strerror(int errnum);
 ]])
 
 local SOCK_STREAM, SOL_SOCKET, SO_RCVTIMEO, SO_SNDTIMEO = 1, 1, 20, 21
-local MSG_NOSIGNAL = 0x4000
+local MSG_NOSIGNAL, MSG_DONTWAIT = 0x4000, 0x40
+local POLLIN, POLLOUT, CLOCK_MONOTONIC = 1, 4, 1
+-- how long a socket that never waits waits to connect
+local CONNECT_TIMEOUT = 5
 local EAGAIN, EINTR, ECONNREFUSED = 11, 4, 111
 
 local FFISocket = {}
@@ -38,7 +46,8 @@ end
 function FFISocket:settimeout(seconds)
     self.timeout = seconds or 30
     if self.fd >= 0 then
-        local timeval = ffi.new("struct ffisocket_timeval", math.floor(self.timeout), (self.timeout % 1) * 1000000)
+        local wait = self.timeout > 0 and self.timeout or CONNECT_TIMEOUT
+        local timeval = ffi.new("struct ffisocket_timeval", math.floor(wait), (wait % 1) * 1000000)
         ffi.C.setsockopt(self.fd, SOL_SOCKET, SO_RCVTIMEO, timeval, ffi.sizeof(timeval))
         ffi.C.setsockopt(self.fd, SOL_SOCKET, SO_SNDTIMEO, timeval, ffi.sizeof(timeval))
     end
@@ -71,7 +80,8 @@ end
 function FFISocket:send(data, i)
     i = i or 1
     while i <= #data do
-        local sent = tonumber(ffi.C.send(self.fd, ffi.cast("const char *", data) + i - 1, #data - i + 1, MSG_NOSIGNAL))
+        local flags = MSG_NOSIGNAL + (self.timeout == 0 and MSG_DONTWAIT or 0)
+        local sent = tonumber(ffi.C.send(self.fd, ffi.cast("const char *", data) + i - 1, #data - i + 1, flags))
         if sent < 0 then
             local errno = ffi.errno()
             if errno ~= EINTR then
@@ -89,7 +99,7 @@ function FFISocket:receive(n)
     local buffer = ffi.new("char[?]", n)
     local got = 0
     while got < n do
-        local read = tonumber(ffi.C.recv(self.fd, buffer + got, n - got, 0))
+        local read = tonumber(ffi.C.recv(self.fd, buffer + got, n - got, self.timeout == 0 and MSG_DONTWAIT or 0))
         if read == 0 then
             return nil, "closed", ffi.string(buffer, got)
         elseif read < 0 then
@@ -109,6 +119,39 @@ function FFISocket:close()
         ffi.C.close(self.fd)
         self.fd = -1
     end
+end
+
+-- the sockets of reading that can be read, and of writing that can be written to, waiting at most timeout seconds
+function FFISocket.select(reading, writing, timeout)
+    reading, writing = reading or {}, writing or {}
+    local all = #reading + #writing
+    local fds = ffi.new("struct ffisocket_pollfd[?]", math.max(all, 1))
+    for i, sock in ipairs(reading) do
+        fds[i - 1].fd, fds[i - 1].events = sock.fd, POLLIN
+    end
+    for i, sock in ipairs(writing) do
+        fds[#reading + i - 1].fd, fds[#reading + i - 1].events = sock.fd, POLLOUT
+    end
+    ffi.C.poll(fds, all, math.floor((timeout or 0) * 1000))
+    local readable, writable = {}, {}
+    for i, sock in ipairs(reading) do
+        if fds[i - 1].revents ~= 0 then
+            table.insert(readable, sock)
+        end
+    end
+    for i, sock in ipairs(writing) do
+        if fds[#reading + i - 1].revents ~= 0 then
+            table.insert(writable, sock)
+        end
+    end
+    return readable, writable
+end
+
+-- seconds since some time, as luasocket's socket.gettime gives, though not since 1970
+function FFISocket.gettime()
+    local now = ffi.new("struct ffisocket_timespec")
+    ffi.C.clock_gettime(CLOCK_MONOTONIC, now)
+    return tonumber(now.tv_sec) + tonumber(now.tv_nsec) / 1e9
 end
 
 return FFISocket
