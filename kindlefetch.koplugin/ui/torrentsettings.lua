@@ -1,10 +1,16 @@
 local MultiInputDialog = require("ui/widget/multiinputdialog")
 local PathChooser = require("ui/widget/pathchooser")
 local UIManager = require("ui/uimanager")
+local NetworkMgr = require("ui/network/manager")
+local Trapper = require("ui/trapper")
 local KindleFetchSettings = require("settings.settings")
 local Libraries = require("api.libraries")
+local BackgroundTask = require("ui.backgroundtask")
 local TorrentMeta = require("util.torrentmeta")
+local TorrentMetadata = require("util.torrentmetadata")
 local Magnet = require("util.magnet")
+local HttpUtil = require("util.httputil")
+local Errors = require("util.errors")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
 local StringUtil = require("util.stringutil")
@@ -56,6 +62,21 @@ local function chooseTorrentFile(on_chosen)
     })
 end
 
+-- fetch the .torrent file for the info hash from peers in a process of its own, so KOReader isn't held up, called off
+-- with the message shown (see BackgroundTask.withMessage): the .torrent file, or nil and why not
+local function fetchTorrent(info_hash, peers)
+    local completed, data, err = Trapper:dismissableRunInSubprocess(function()
+        return TorrentMetadata.fetch(info_hash, peers)
+    end, HttpUtil.getTrapWidget())
+    if not completed then
+        return nil, Errors.CANCELLED
+    elseif not data and not err then
+        LogUtil.warn("fetching the metadata of", info_hash, "stopped without saying why")
+        return nil, Errors.UNEXPECTED
+    end
+    return data, err
+end
+
 -- add the torrent in data, seeded from peers, as name, saying so, then on_added(); or say why not and ask again
 local function addTorrent(data, peers, name, on_added, typed)
     local library, err = Libraries.addTorrent(data, peers, name)
@@ -70,15 +91,47 @@ local function addTorrent(data, peers, name, on_added, typed)
     end
 end
 
--- ask for the torrent (a .torrent file chosen) and the computer seeding it, then add it (see Libraries.addTorrent);
--- fields are what was typed before
+-- add the torrent of the magnet link, its details fetched from the computers seeding it (see TorrentMetadata), as
+-- addTorrent does
+local function addMagnet(link, peers, name, on_added, typed)
+    local magnet, err = Magnet.parse(link)
+    if not magnet then
+        NotifyUtil.error(T(_("The library couldn't be added: %1"), err))
+        TorrentSettings.add(on_added, typed)
+        return
+    end
+    NetworkMgr:runWhenConnected(function()
+        BackgroundTask.withMessage(
+            "fetching a torrent's details",
+            _("Fetching the torrent's details from your computer..."),
+            function()
+                return fetchTorrent(magnet.info_hash, peers)
+            end,
+            function(data, fetch_err)
+                if fetch_err == Errors.CANCELLED then
+                    LogUtil.info("fetching a torrent's details was called off")
+                    TorrentSettings.add(on_added, typed)
+                    return
+                elseif not data then
+                    NotifyUtil.error(T(_("The library couldn't be added: %1"), fetch_err))
+                    TorrentSettings.add(on_added, typed)
+                    return
+                end
+                addTorrent(data, peers, name ~= "" and name or magnet.name, on_added, typed)
+            end
+        )
+    end)
+end
+
+-- ask for the torrent (a magnet link, or a .torrent file chosen) and the computer seeding it, then add it (see
+-- Libraries.addTorrent); fields are what was typed before
 function TorrentSettings.add(on_added, fields)
     fields = fields or {}
     local dialog
     dialog = MultiInputDialog:new {
         title = _("Add a torrent"),
         fields = {
-            { text = fields[1] or "", hint = _("The .torrent file, chosen below") },
+            { text = fields[1] or "", hint = _("A magnet link, or the .torrent file chosen below") },
             { text = fields[2] or "", hint = ADDRESS_HINT },
             { text = fields[3] or "", hint = _("Name, or leave it empty for the torrent's") },
         },
@@ -113,13 +166,17 @@ function TorrentSettings.add(on_added, fields)
                         local source = StringUtil.trim(typed[1])
                         local peers = TorrentSettings.parsePeers(typed[2])
                         if source == "" then
-                            NotifyUtil.info(_("Choose the torrent's .torrent file"))
+                            NotifyUtil.info(_("Enter the torrent's magnet link, or choose its .torrent file"))
                             return
                         elseif not peers then
                             NotifyUtil.info(ADDRESS_NEEDED)
                             return
                         end
                         UIManager:close(dialog)
+                        if source:lower():find("^magnet:") then
+                            addMagnet(source, peers, StringUtil.trim(typed[3]), on_added, typed)
+                            return
+                        end
                         local data, err = readTorrentFile(source)
                         if not data then
                             NotifyUtil.error(T(_("The library couldn't be added: %1"), err))

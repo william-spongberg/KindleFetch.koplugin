@@ -328,7 +328,7 @@ describe("LibrarySettings", function()
             require("ui.torrentsettings").add(onAdded)
             local dialog = inputDialog()
             typeAndTap({ "", "192.168.1.10:6881" }, "Add")
-            assert.are.equal("Choose the torrent's .torrent file", helper.lastNotification())
+            assert.are.equal("Enter the torrent's magnet link, or choose its .torrent file", helper.lastNotification())
             typeAndTap({ torrent_path, "192.168.1.10" }, "Add")
             assert.matches("^Enter your computer's address", helper.lastNotification())
             assert.is_false(helper.wasClosed(dialog))
@@ -344,6 +344,53 @@ describe("LibrarySettings", function()
 
             typeAndTap({ helper.state.data_dir .. "/missing.torrent" }, "Add")
             assert.are.equal("The library couldn't be added: the .torrent file couldn't be read", helper.lastError())
+            assert.are.equal(0, added)
+        end)
+
+        -- fetching its details from the computer, as a magnet link has only its info hash (see TorrentMetadata)
+        it("adds the torrent of a magnet link, its details fetched from the computer", function()
+            local FakePeer = require("fakepeer")
+            local TorrentMeta = require("util.torrentmeta")
+            local data = fixtures.torrent("calibre")
+            local spans = {}
+            local metainfo = require("util.bencode").decode(data, { spans = spans })
+            local peer = FakePeer.new(TorrentMeta.parse(data), "", {
+                metadata = data:sub(spans[metainfo.info][1], spans[metainfo.info][2]),
+            })
+            package.loaded["socket"] = { tcp = FakePeer.network({ ["192.168.1.10:6881"] = peer }) }
+            local link = "magnet:?xt=urn:btih:" .. fixtures.TORRENTS.calibre .. "&dn=Home+Books"
+
+            require("ui.torrentsettings").add(onAdded)
+            typeAndTap({ link, "192.168.1.10:6881", "" }, "Add")
+            package.loaded["socket"] = nil
+            assert.are.equal(1, added)
+            local library = Settings:getLibraries()[1]
+            -- named as the link names it
+            assert.are.equal("Home Books", library.name)
+            assert.are.equal(fixtures.TORRENTS.calibre, library.info_hash)
+            assert.matches("^Added Home Books", helper.lastNotification())
+            -- having said what it was waiting for, while it waited
+            local message = helper.state.trapped[1].trap_widget
+            assert.are.equal("Fetching the torrent's details from your computer...", message.title or message.text)
+            assert.is_true(helper.wasClosed(message))
+        end)
+
+        it("asks again, with what was typed, when the details can't be fetched or it's called off", function()
+            local FakePeer = require("fakepeer")
+            package.loaded["socket"] = { tcp = FakePeer.network({}) }
+            local link = "magnet:?xt=urn:btih:" .. fixtures.TORRENTS.calibre
+            require("ui.torrentsettings").add(onAdded)
+            typeAndTap({ link, "192.168.1.10:6881", "Home" }, "Add")
+            assert.matches("^The library couldn't be added: your computer didn't answer", helper.lastError())
+            assert.are.same({ link, "192.168.1.10:6881", "Home" }, inputDialog():getFields())
+
+            helper.state.dismiss = true
+            typeAndTap({ link, "192.168.1.10:6881", "Home" }, "Add")
+            assert.are.same({ link, "192.168.1.10:6881", "Home" }, inputDialog():getFields())
+
+            typeAndTap({ "magnet:?dn=nothing", "192.168.1.10:6881", "Home" }, "Add")
+            assert.matches("^The library couldn't be added", helper.lastError())
+            package.loaded["socket"] = nil
             assert.are.equal(0, added)
         end)
 

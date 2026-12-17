@@ -643,6 +643,17 @@ local function createStubs(state)
         isWrapped = function(self)
             return self.wrapped
         end,
+        -- running the task here, as if in a process of its own
+        dismissableRunInSubprocess = function(_, task, trap_widget)
+            table.insert(state.trapped, {
+                task = task,
+                trap_widget = trap_widget,
+            })
+            if state.dismiss then
+                return false
+            end
+            return true, task()
+        end,
         dismissablePopen = function(_, cmd, trap_widget)
             table.insert(state.trapped, {
                 cmd = cmd,
