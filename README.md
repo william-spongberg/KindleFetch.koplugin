@@ -101,6 +101,8 @@ Books that arrive later, from a slower site or from **Load more**, follow the sa
 
 - Calibre's library folder works as it is: books are named by its `Author/Title (id)/` folders. In any other folder, a book is named by its file.
 - KindleFetch only connects to the computers you enter, never uploads, and doesn't use trackers or DHT, so nobody else sees the e-reader in the torrent.
+- **Use the torrent's trackers** also finds peers with the torrent's trackers, where your computer can't be downloaded from. It needs no address, so it works for a public torrent too. Others in the torrent, and its trackers, then see the e-reader's internet address.
+- A torrent whose files are named by their md5 or AACID, as Library Genesis' and Anna's Archive's are, can be given titles. Edit the library, choose **Import titles…**, and pick a metadata file of JSON lines (`.jsonl`, or `.jsonl.zst` as Anna's Archive's are). Its records are matched to the torrent's files by AACID or md5. A big file takes a long time on an e-reader, so a smaller one with only the torrent's records is quicker.
 - Only the pieces holding the book you chose are downloaded, and each is checked against the torrent.
 - Torrent apps take turns sending to their peers, so a download can take a few seconds to start (up to 10 with Transmission).
 - The torrent changes when you add books to the folder. Make it again, then edit the library and choose **Replace the torrent…**.
