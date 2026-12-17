@@ -273,6 +273,137 @@ describe("LibrarySettings", function()
         end)
     end)
 
+    describe("adding a torrent", function()
+        local torrent_path
+
+        before_each(function()
+            helper.run("mkdir -p " .. helper.quote(helper.state.data_dir .. "/settings"))
+            torrent_path = helper.state.data_dir .. "/Books.torrent"
+            helper.writeFile(torrent_path, fixtures.torrent("calibre"))
+        end)
+
+        it("is offered beside a Calibre or OPDS server", function()
+            LibrarySettings.chooseKind(onAdded)
+            local chooser = helper.lastShown()
+            assert.are.equal("What would you like to add?", chooser.title)
+            assert.are.equal("A Calibre or OPDS server", chooser.buttons[1][1].text)
+            assert.are.equal("A torrent from your computer", chooser.buttons[2][1].text)
+
+            chooser.buttons[2][1].callback()
+            local dialog = inputDialog()
+            assert.are.equal("Add a torrent", dialog.title)
+            assert.are.equal("Your computer's address and port, e.g. 192.168.1.10:6881", dialog.fields[2].hint)
+            assert.is_true(dialog.keyboard_shown)
+        end)
+
+        it("chooses the .torrent file on the device, keeping what was typed", function()
+            require("ui.torrentsettings").add(onAdded)
+            typeAndTap({ [2] = "192.168.1.10:6881", [3] = "Home" }, "Choose .torrent file…")
+            local chooser = helper.lastShown()
+            assert.is_true(chooser.select_file)
+            assert.is_false(chooser.select_directory)
+            assert.is_true(chooser.file_filter("Books.TORRENT"))
+            assert.is_false(chooser.file_filter("Books.epub"))
+
+            local dialog = inputDialog()
+            chooser.onConfirm(torrent_path)
+            assert.is_true(helper.wasClosed(dialog))
+            assert.are.same({ torrent_path, "192.168.1.10:6881", "Home" }, inputDialog():getFields())
+        end)
+
+        it("adds the torrent, to search from then on", function()
+            require("ui.torrentsettings").add(onAdded)
+            typeAndTap({ torrent_path, "192.168.1.10:6881, nas.local:51413", "" }, "Add")
+
+            assert.are.equal(1, added)
+            local library = Settings:getLibraries()[1]
+            assert.are.equal("Books", library.name)
+            assert.are.equal("torrent", library.kind)
+            assert.are.same({ "192.168.1.10:6881", "nas.local:51413" }, library.peers)
+            assert.are.equal("library_" .. library.id, MultiSearch.sources()[1])
+            assert.matches("^Added Books", helper.lastNotification())
+        end)
+
+        it("asks for the file and the computer's address first", function()
+            require("ui.torrentsettings").add(onAdded)
+            local dialog = inputDialog()
+            typeAndTap({ "", "192.168.1.10:6881" }, "Add")
+            assert.are.equal("Choose the torrent's .torrent file", helper.lastNotification())
+            typeAndTap({ torrent_path, "192.168.1.10" }, "Add")
+            assert.matches("^Enter your computer's address", helper.lastNotification())
+            assert.is_false(helper.wasClosed(dialog))
+            assert.are.equal(0, added)
+        end)
+
+        it("asks again, with what was typed, when it isn't a torrent", function()
+            helper.writeFile(torrent_path, "<html>not a torrent</html>")
+            require("ui.torrentsettings").add(onAdded)
+            typeAndTap({ torrent_path, "192.168.1.10:6881", "Home" }, "Add")
+            assert.are.equal("The library couldn't be added: it isn't a torrent", helper.lastError())
+            assert.are.same({ torrent_path, "192.168.1.10:6881", "Home" }, inputDialog():getFields())
+
+            typeAndTap({ helper.state.data_dir .. "/missing.torrent" }, "Add")
+            assert.are.equal("The library couldn't be added: the .torrent file couldn't be read", helper.lastError())
+            assert.are.equal(0, added)
+        end)
+
+        it("reads the computers' addresses typed in", function()
+            local TorrentSettings = require("ui.torrentsettings")
+            assert.are.same({ "a:1", "b:2", "[::1]:3" }, TorrentSettings.parsePeers(" a:1, b:2  [::1]:3 "))
+            assert.is_nil(TorrentSettings.parsePeers("a:1, b"))
+            assert.is_nil(TorrentSettings.parsePeers("  "))
+        end)
+    end)
+
+    describe("a torrent added", function()
+        local library
+
+        before_each(function()
+            helper.run("mkdir -p " .. helper.quote(helper.state.data_dir .. "/settings"))
+            library = require("api.libraries").addTorrent(fixtures.torrent("calibre"), { "192.168.1.10:6881" })
+        end)
+
+        it("is listed by its computer's address, to edit or remove", function()
+            local menus = {}
+            LibrarySettings.show(function(title, items)
+                local menu = { title = title, item_table = items }
+                function menu:switchItemTable(_, new_items)
+                    self.item_table = new_items
+                end
+                table.insert(menus, menu)
+                return menu
+            end)
+            assert.are.equal("Books · Torrent", menus[1].item_table[2].text)
+            menus[1].item_table[2].callback()
+            local dialog = helper.lastShown()
+            assert.are.equal("Books · 192.168.1.10:6881", dialog.title)
+
+            dialog.buttons[1][1].callback()
+            assert.are.equal("Edit Books", inputDialog().title)
+            assert.are.equal("192.168.1.10:6881", inputDialog().fields[2].text)
+        end)
+
+        it("is renamed, and given other addresses", function()
+            local changed = 0
+            require("ui.torrentsettings").edit(library, function()
+                changed = changed + 1
+            end)
+            typeAndTap({ "Home", "192.168.1.11:6881 192.168.1.12:6881" }, "Save")
+            assert.are.equal(1, changed)
+            local saved = Settings:getLibraries()[1]
+            assert.are.equal("Home", saved.name)
+            assert.are.same({ "192.168.1.11:6881", "192.168.1.12:6881" }, saved.peers)
+            assert.are.equal(library.info_hash, saved.info_hash)
+        end)
+
+        it("isn't saved without an address", function()
+            require("ui.torrentsettings").edit(library, function() end)
+            typeAndTap({ "Home", "" }, "Save")
+            assert.matches("^Enter your computer's address", helper.lastNotification())
+            assert.are.equal("Books", Settings:getLibraries()[1].name)
+        end)
+    end)
+
     it("names none in the settings, where none have been added", function()
         assert.are.equal("None", LibrarySettings.describe())
     end)

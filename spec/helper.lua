@@ -503,6 +503,9 @@ local function createStubs(state)
             o.onShowKeyboard = function(self)
                 self.keyboard_shown = true
             end
+            o.onCloseKeyboard = function(self)
+                self.keyboard_closed = true
+            end
             return o
         end,
     }
@@ -816,6 +819,7 @@ local WIDGET_MODULES = {
     "ui/widget/buttontable",
     "ui/widget/focusmanager",
     "ui/widget/textviewer",
+    "ui/widget/pathchooser",
 }
 
 local CONSTANT_MODULES = {

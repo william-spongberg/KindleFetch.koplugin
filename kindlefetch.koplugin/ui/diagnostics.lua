@@ -3,6 +3,7 @@ local DataStorage = require("datastorage")
 local UIManager = require("ui/uimanager")
 local TextViewer = require("ui/widget/textviewer")
 local KindleFetchSettings = require("settings.settings")
+local SavedLibrary = require("settings.savedlibrary")
 local UrlApi = require("api.urlapi")
 local ZlibAccount = require("api.zlibaccount")
 local BackgroundTask = require("ui.backgroundtask")
@@ -84,14 +85,22 @@ function Diagnostics.report(tested)
     -- by their names and kinds, rather than their addresses, and whether they're logged into, but never how
     local libraries = {}
     for __, library in ipairs(KindleFetchSettings:getLibraries()) do
+        local is_local, logged_in = StringUtil.isLocalUrl(library.url), library.username ~= ""
+        -- (a torrent's by its computers', which it doesn't log into)
+        if library.kind == SavedLibrary.TORRENT then
+            is_local, logged_in = true, false
+            for __, address in ipairs(library.peers) do
+                is_local = is_local and StringUtil.isLocalUrl("http://" .. address)
+            end
+        end
         table.insert(
             libraries,
             string.format(
                 "%s (%s, %s%s)",
                 library.name,
                 library.kind,
-                StringUtil.isLocalUrl(library.url) and "on the local network" or "on the internet",
-                library.username ~= "" and ", logged into" or ""
+                is_local and "on the local network" or "on the internet",
+                logged_in and ", logged into" or ""
             )
         )
     end
@@ -191,11 +200,14 @@ local function testUrls()
     for __, url in ipairs(UrlApi:peekZlibUrls()) do
         table.insert(urls, url .. "/eapi/info/languages")
     end
-    -- and each library's catalogue, said by the library's name rather than its address (see result)
+    -- and each library's catalogue, said by the library's name rather than its address (see result), but not a
+    -- torrent's, which has none
     library_names = {}
     for __, library in ipairs(KindleFetchSettings:getLibraries()) do
-        table.insert(urls, library.url)
-        library_names[library.url] = library.name
+        if library.kind ~= SavedLibrary.TORRENT then
+            table.insert(urls, library.url)
+            library_names[library.url] = library.name
+        end
     end
     return urls
 end

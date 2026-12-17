@@ -225,6 +225,21 @@ describe("Diagnostics", function()
             assert.matches("\n  Books answered %(HTTP 200%)$", tested)
         end)
 
+        it("leaves out torrent libraries, which have no catalogue, saying where they are in the report", function()
+            Settings:setLibraries({
+                {
+                    id = "t1",
+                    name = "Home Books",
+                    kind = "torrent",
+                    info_hash = string.rep("ab", 20),
+                    peers = { "192.168.1.10:6881", "nas.local:51413" },
+                },
+            })
+            Diagnostics.testConnection()
+            assert.are.equal("https://z-lib.sk/eapi/info/languages", asked[#asked])
+            assert.matches("Libraries: Home Books %(torrent, on the local network%)", viewer().text)
+        end)
+
         -- rather than looking them up again, or changing them
         it("asks the mirrors as they are", function()
             local UrlCache = require("cache.urlcache")
