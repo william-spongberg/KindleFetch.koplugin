@@ -75,6 +75,8 @@ Tests tagged `#live` use the real sites: mirror lookup on Open Slum and Wikipedi
 
 Z-Library's live tests are skipped unless `KINDLEFETCH_ZLIB_EMAIL` and `KINDLEFETCH_ZLIB_PASSWORD` are set. The workflow takes them from repository secrets of the same names.
 
+The torrent tests use the `.torrent` files in `spec/fixtures/torrents/`, which `make.py` there made with Transmission's `transmission-create` (and itself, for the hybrid and v2-only ones), and talk to `spec/fakepeer.lua`, a peer seeding them with no network. Run `python3 spec/fixtures/torrents/make.py` to make them again, then update the info hashes in `spec/fixtures.lua`.
+
 ### End-to-end tests
 
 The tests in `e2e/` run KindleFetch in the KOReader Flatpak with no window, tapping through menus and dialogs as a user would. They search each site, download and open *Pride and Prejudice*, manage downloads, change settings and check for updates. They run once per emulated device in `e2e/profiles.lua` (a basic Kindle, Kindle Paperwhite, Kobo Aura One and Android phone), and always use the repository's copy of the plugin.
@@ -90,6 +92,7 @@ e2e/run.sh -k koreader/koreader-emulator-x86_64-linux-gnu-debug/koreader   # KOR
 
 - **Z-Library** tests need the same environment variables as above. Only the Kindle Paperwhite downloads from it, as each download counts against the account's daily limit.
 - **Library** tests (`e2e/library_e2e.lua`) need Calibre installed (e.g. `sudo dnf install calibre`) and not open. `run.sh` starts Calibre's content server on a test library in `e2e/.tmp/calibre`, with a login, so that Digest authentication is covered.
+- **Torrent library** tests (`e2e/torrent_e2e.lua`) need Transmission's `transmission-daemon`, `-create`, `-remote` and `-show` (e.g. `sudo dnf install transmission-daemon transmission-cli`). `run.sh` seeds a torrent of a Calibre-like folder in `e2e/.tmp/torrent` from `127.0.0.1:51499` only, without DHT, local peer discovery or port mapping.
 
 Screenshots of each step, downloaded books and KOReader's log go in `e2e/.tmp/<device>/`, along with a screenshot of any failure.
 
@@ -132,7 +135,7 @@ kindlefetch.koplugin/
 ├── settings/
 │   ├── settings.lua          # Persistent preferences
 │   ├── settingspage.lua      # Settings UI and clearing caches
-│   ├── savedlibrary.lua      # A saved library: catalogue, search method and login
+│   ├── savedlibrary.lua      # A saved library: catalogue, search method and login, or torrent and computers
 │   └── savedzlibaccount.lua  # The saved Z-Library account: email, user id and key
 ├── api/
 │   ├── site.lua              # Base for every site: paging, caching and explaining failures
@@ -143,6 +146,7 @@ kindlefetch.koplugin/
 │   ├── iasearch.lua          # Internet Archive: its search API
 │   ├── gutenbergsearch.lua   # Project Gutenberg: its OPDS catalogue
 │   ├── opdssearch.lua        # Your libraries: finding and searching OPDS catalogues
+│   ├── torrentsearch.lua     # Your libraries: searching a torrent's files on the device
 │   ├── libraries.lua         # Your libraries as sites
 │   ├── urlapi.lua            # Looks up Library Genesis mirrors and Z-Library addresses
 │   ├── multisearch.lua       # Searches several sites at once, one coroutine each
@@ -163,6 +167,7 @@ kindlefetch.koplugin/
 │   ├── errorfixes.lua        # The fix buttons offered with errors
 │   ├── zliblogin.lua         # Z-Library login dialog
 │   ├── librarysettings.lua   # Adding, editing and removing libraries
+│   ├── torrentsettings.lua   # Adding and editing torrent libraries
 │   └── diagnostics.lua       # Diagnostics report and connection test
 ├── cache/
 │   ├── cache.lua             # Generic cache with expiry and size limits
@@ -182,6 +187,15 @@ kindlefetch.koplugin/
     ├── httplogin.lua         # Basic and Digest login for KOReader's HTTP
     ├── librarysites.lua      # Library logins, sent only to their own host and never logged
     ├── opdsfeed.lua          # OPDS feed parsing
+    ├── bencode.lua           # Bencode, the format of torrents
+    ├── torrentmeta.lua       # Torrents' metainfo: files, pieces and which pieces hold each file
+    ├── magnet.lua            # Magnet links
+    ├── torrentfiles.lua      # Libraries' .torrent files, kept in the settings folder
+    ├── peerwire.lua          # BitTorrent's messages, as bytes and back
+    ├── peerconnection.lua    # A connection to a peer: handshake, messages and what it has
+    ├── torrentdownload.lua   # Downloads a torrent's file from its peers in a child process
+    ├── torrenttransport.lua  # Transport: BitTorrent, for torrent libraries
+    ├── torrentmetadata.lua   # Fetches a magnet link's torrent from a peer (BEP 9 and 10)
     ├── curlutil.lua          # Builds curl commands and explains exit codes
     ├── curlversion.lua       # Detects curl's version and features
     ├── backgroundprocess.lua # Tracks background processes
@@ -236,13 +250,24 @@ Covers for the visible page download in parallel with curl's `--parallel`, with 
    - **Library Genesis**: the mirror's ads page, found by the book's MD5.
    - **Z-Library**: the API, after checking the daily limit. Links point to random servers, so a failing one is retried with a fresh link, which doesn't count again.
    - **Internet Archive**: the best file for the format, e.g. a text PDF over an image-only one.
-   - **Your libraries**: the catalogue's link, logging in where needed.
+   - **Your libraries**: the catalogue's link, logging in where needed. A torrent library's is `torrent:<info hash>/<file>`, which its own transport downloads (see Torrents).
 3. The file downloads to a `.part` file next to its destination, so half a book never appears in your library. Progress comes from the response headers and updates every 0.5 seconds, reporting a stall after 10 seconds without data. After 30 seconds without data, the download resumes from where it stopped, up to two more times.
 4. While downloading, standby, AutoSuspend and the Kindle screensaver are held off. If Wi-Fi drops anyway, the download pauses and resumes with the same link.
 5. The finished file is checked against its expected type (catching HTML error pages), its size, and its MD5 where the site gives one (Library Genesis and Internet Archive). Z-Library downloads that fail the check are retried with a new link.
 6. The `.part` file is renamed into place.
 
 Downloads are cancelled when KOReader closes, including when USB storage is shared, so curl doesn't keep writing to storage the computer is using.
+
+### Torrents
+
+A torrent library is a torrent the user seeds from their own computer. Its `.torrent` file is kept in the settings folder (`kindlefetch/torrents/`), and its files are searched on the device, so nothing is sent to search it.
+
+- `Site:transport()` says how a site's books download. Other sites use curl or KOReader's HTTP. A torrent library uses `TorrentTransport`, whose `TorrentDownload` runs in a child process and leaves what curl would: the book's bytes in the `.part` file, a headers file with its size, and an exit code. `Transfer` therefore follows it as it does any download, including pausing when Wi-Fi drops and carrying on from the `.part` file. `Site:explainDownloadFailure` turns its exit codes into errors with their fixes.
+- The download connects to the first of the library's computers that answers, swaps handshakes, says it's interested and waits to be unchoked. Torrent apps unchoke in turns, Transmission every 10 seconds. It then asks for 16 KiB blocks, 8 at a time, running on into the next pieces. Only the piece being waited on and a few blocks after it are held in memory. Each piece is checked against its SHA-1, and asked for again up to 3 times if it doesn't match. The book's bytes in each piece are appended to the `.part` file. A dropped connection is made again up to 3 times.
+- It only ever downloads: it never says it has pieces, and never answers requests. It only connects to the addresses the user entered, with no trackers, DHT or peer exchange.
+- A magnet link has only the info hash, so `TorrentMetadata` fetches the info dictionary from the computer with the extension protocol (BEP 10) and `ut_metadata` (BEP 9). It checks the dictionary against the info hash, and saves it as a `.torrent` file.
+- Torrent apps close the connection, without saying why, to a peer asking for a torrent they aren't seeding. This is taken to mean the torrent isn't seeded.
+- v1 and hybrid torrents are read, including the pad files of BEP 47. v2-only torrents are turned down, as are pieces over 16 MiB, since each piece is held whole until it's checked.
 
 ### Library logins
 

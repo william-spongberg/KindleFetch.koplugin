@@ -4,7 +4,7 @@
 
 <a href="https://github.com/william-spongberg/KindleFetch.koplugin/actions/workflows/site-status.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwilliam-spongberg%2FKindleFetch.koplugin%2Fbadges%2Flibgen.json&cacheSeconds=3600" height="25px" alt="Whether Library Genesis is up"></a> <a href="https://github.com/william-spongberg/KindleFetch.koplugin/actions/workflows/site-status.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwilliam-spongberg%2FKindleFetch.koplugin%2Fbadges%2Fzlib.json&cacheSeconds=3600" height="25px" alt="Whether Z-Library is up"></a> <a href="https://github.com/william-spongberg/KindleFetch.koplugin/actions/workflows/site-status.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwilliam-spongberg%2FKindleFetch.koplugin%2Fbadges%2Farchive.json&cacheSeconds=3600" height="25px" alt="Whether Internet Archive is up"></a> <a href="https://github.com/william-spongberg/KindleFetch.koplugin/actions/workflows/site-status.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwilliam-spongberg%2FKindleFetch.koplugin%2Fbadges%2Fgutenberg.json&cacheSeconds=3600" height="25px" alt="Whether Project Gutenberg is up"></a>
 
-A KOReader plugin for searching and downloading books straight to your Kindle, Kobo or any other e-reader running KOReader. It searches Library Genesis, Z-Library, Internet Archive, Project Gutenberg and your own Calibre or OPDS libraries, all at once.
+A KOReader plugin for searching and downloading books straight to your Kindle, Kobo or any other e-reader running KOReader. It searches Library Genesis, Z-Library, Internet Archive, Project Gutenberg and your own Calibre, OPDS or torrent libraries, all at once.
 
 Want to contribute or see how it works? Read [DEVELOPMENT.md](DEVELOPMENT.md).
 
@@ -21,7 +21,7 @@ KindleFetch then appears under **Search → Kindle Fetch**. You can also bind it
 ## Features
 
 - **Search several sites at once**, with each site's results shown as soon as they arrive
-- **Your own libraries**: Calibre's content server, Calibre-Web and other OPDS catalogues
+- **Your own libraries**: Calibre's content server, Calibre-Web, other OPDS catalogues, or a torrent your computer seeds
 - **Filter** by language, file type and book type, then narrow the results down further by site, decade, size and more without searching again
 - **Search from a book**: find more by its author, or search for highlighted text
 - **Background downloads** that survive the device sleeping or Wi-Fi dropping out, and are checked so a broken file or web page is never saved as the book
@@ -95,6 +95,18 @@ Books that arrive later, from a slower site or from **Load more**, follow the sa
 - **Calibre-Web** uses port 8083 by default.
 - A library on your home network can't be reached away from home. KindleFetch only mentions this the first time per session.
 
+### Torrent libraries
+
+**Settings → Your Libraries → Add a library… → A torrent from your computer** adds a torrent your computer seeds, such as one you made of your Calibre library folder in your torrent app. Paste its magnet link or choose its `.torrent` file, and enter your computer's address and the port its torrent app listens on (e.g. `192.168.1.10:51413`). Its books are searched on the e-reader, and each is downloaded straight from your computer.
+
+- Calibre's library folder works as it is: books are named by its `Author/Title (id)/` folders. In any other folder, a book is named by its file.
+- KindleFetch only connects to the computers you enter, never uploads, and doesn't use trackers or DHT, so nobody else sees the e-reader in the torrent.
+- Only the pieces holding the book you chose are downloaded, and each is checked against the torrent.
+- Torrent apps take turns sending to their peers, so a download can take a few seconds to start (up to 10 with Transmission).
+- The torrent changes when you add books to the folder. Make it again, then edit the library and choose **Replace the torrent…**.
+- The port is under **Preferences → Network** in Transmission (51413 by default) and **Options → Connection** in qBittorrent.
+- BitTorrent v2-only torrents aren't supported, so make a v1 or hybrid one, with pieces of 16 MiB or less.
+
 ## Settings
 
 **Search → Kindle Fetch → Settings**
@@ -141,6 +153,7 @@ Many networks and internet providers block Library Genesis. To check, try openin
 - Allow the port through the computer's firewall.
 - If the login is rejected, check it in Calibre's **Preferences → Sharing over the net → User accounts** (or Calibre-Web's users). Calibre can lock a device out for a while after several wrong passwords.
 - HTTPS with a self-signed certificate isn't supported, so use the `http://` address on your home network.
+- For a torrent, check the torrent app is running and seeding it (not paused), and that its port is allowed through the firewall. **Diagnostics → Test connection** says whether each computer is seeding it.
 
 ### Updating curl fails
 
