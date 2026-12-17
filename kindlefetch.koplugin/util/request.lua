@@ -19,7 +19,8 @@ Request.FILE_STALL_TIME = 30
 -- how long a site on the local network can take to connect, in seconds: not long, as one that's there connects at once
 Request.LOCAL_CONNECT_TIMEOUT = 5
 
--- asking for url, posting opts.form and sending opts.cookies; on the local network without the proxy or encrypted DNS
+-- asking for url, posting opts.form and sending opts.cookies, waiting opts.answer_timeout for an answer and
+-- opts.timeout in all where given; on the local network without the proxy or encrypted DNS
 function Request.new(url, opts)
     opts = opts or {}
     local is_local = StringUtil.isLocalUrl(url)
@@ -34,6 +35,8 @@ function Request.new(url, opts)
         encrypted_dns = not is_local and KindleFetchSettings:getEncryptedDns() == true,
         form = opts.form,
         cookies = opts.cookies,
+        answer_timeout = opts.answer_timeout,
+        timeout = opts.timeout,
     }, Request)
 end
 

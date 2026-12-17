@@ -156,7 +156,28 @@ local function fromInfo(info, info_bytes)
     }
 end
 
--- the torrent in the metainfo data (a .torrent file's), or nil and what's wrong, to say why it can't be added
+-- the addresses of the metainfo's trackers, those in announce-list's tiers first (see BEP 12), each once
+local function trackersOf(metainfo)
+    local trackers, seen = {}, {}
+    local function add(url)
+        if type(url) == "string" and url:find("^%a[%w+.-]*://") and not seen[url] then
+            seen[url] = true
+            table.insert(trackers, url)
+        end
+    end
+    if type(metainfo["announce-list"]) == "table" then
+        for __, tier in ipairs(metainfo["announce-list"]) do
+            for __, url in ipairs(type(tier) == "table" and tier or {}) do
+                add(url)
+            end
+        end
+    end
+    add(metainfo.announce)
+    return trackers
+end
+
+-- the torrent in the metainfo data (a .torrent file's), or nil and what's wrong, to say why it can't be added; its
+-- trackers too, where it has any
 function TorrentMeta.parse(data)
     if type(data) ~= "string" or #data > TorrentMeta.MAX_SIZE then
         return nil, _("it isn't a torrent")
@@ -168,7 +189,11 @@ function TorrentMeta.parse(data)
     end
     -- the hash of the info dictionary as it was written, not written again, as that may change it
     local span = spans[metainfo.info]
-    return fromInfo(metainfo.info, data:sub(span[1], span[2]))
+    local torrent, err = fromInfo(metainfo.info, data:sub(span[1], span[2]))
+    if torrent then
+        torrent.trackers = trackersOf(metainfo)
+    end
+    return torrent, err
 end
 
 -- the torrent from its info dictionary's bytes alone, as BEP 9 sends them for a magnet link, or nil and what's wrong

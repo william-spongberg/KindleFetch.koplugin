@@ -47,6 +47,21 @@ describe("TorrentMeta", function()
         assert.are.equal(40000 - 2 * 16384, TorrentMeta.pieceSize(torrent, 2))
     end)
 
+    it("reads the torrent's trackers, those of each tier of announce-list first, each once", function()
+        local info = Bencode.encode({ name = "a", ["piece length"] = 16384, length = 1, pieces = string.rep("x", 20) })
+        local data = "d8:announce17:http://a/announce13:announce-list"
+            .. Bencode.encode(Bencode.list({
+                Bencode.list({ "udp://b:1", "http://a/announce" }),
+                Bencode.list({ "https://c/x", "not a tracker" }),
+            }))
+            .. "4:info"
+            .. info
+            .. "e"
+        local torrent = assert(TorrentMeta.parse(data))
+        assert.are.same({ "udp://b:1", "http://a/announce", "https://c/x" }, torrent.trackers)
+        assert.are.same({}, TorrentMeta.parse(fixtures.torrent("single")).trackers)
+    end)
+
     it("reads a torrent of a folder, each file at its place in the run of bytes", function()
         local torrent = assert(TorrentMeta.parse(fixtures.torrent("calibre")))
         assert.are.equal(fixtures.TORRENTS.calibre, torrent.info_hash)
