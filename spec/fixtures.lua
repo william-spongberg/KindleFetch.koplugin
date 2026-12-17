@@ -102,6 +102,29 @@ function fixtures.bookFile(file_type, bytes)
     return (start .. string.rep("x", bytes)):sub(1, bytes)
 end
 
+-- the torrents in spec/fixtures/torrents (see make.py there), by name, with their info hashes as Transmission says
+fixtures.TORRENTS = {
+    single = "06fdc786be6e8f9e4ff808f5f80fc5fff71c662d",
+    calibre = "385acc50b34d15e91bc7d7d5e254b98ac3f7dabc",
+    hybrid = "68dcd87970c970722f6f0fb3953443c7cc514946",
+    ["v2-only"] = "b6a89faf667c5306bff18127613fdbc35d1ad5fa",
+}
+
+-- the metainfo of one of the TORRENTS, as its .torrent file has it
+function fixtures.torrent(name)
+    local f = assert(io.open("spec/fixtures/torrents/" .. name .. ".torrent", "rb"))
+    local data = f:read("*a")
+    f:close()
+    return data
+end
+
+-- the bytes of the file at path in the TORRENTS (as make.py writes them): how it starts, then its path over and over
+function fixtures.torrentFile(path, size)
+    local start = ({ epub = "PK\3\4", pdf = "%PDF-1.4\n", jpg = "\255\216\255\224" })[path:match("%.(%w+)$")] or ""
+    local line = path .. "\n"
+    return (start .. string.rep(line, math.floor(size / #line) + 2)):sub(1, size)
+end
+
 -- add a downloaded cover for the book with the id to the cover cache
 function fixtures.cacheCover(helper, id)
     local CurlUtil = require("util.curlutil")

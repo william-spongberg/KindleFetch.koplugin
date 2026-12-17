@@ -700,6 +700,10 @@ local function createStubs(state)
         sha256 = function(message)
             return hash("sha256sum", message)
         end,
+        -- for a torrent's info hash and its pieces' hashes
+        sha1 = function(message)
+            return hash("sha1sum", message)
+        end,
         -- given the whole message, or, as KOReader's can be, a piece at a time, then nothing for the md5
         md5 = function(message)
             if message then
