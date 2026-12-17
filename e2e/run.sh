@@ -106,7 +106,9 @@ if command -v transmission-daemon >/dev/null 2>&1 && command -v transmission-cre
     # (with Calibre's own file before it, which isn't a book, so the book starts partway through a piece)
     notes_dir="${seed}/data/Books/Anon/Notes (2)"
     mkdir -p "${seed}/config" "${book_dir}" "${notes_dir}"
+    # (and a copy named by its md5, as Library Genesis' and Anna's Archive's torrents name their books)
     if fetch_pride && cp "${pride}" "${book_dir}/Pride and Prejudice - Jane Austen.epub" \
+        && pride_md5=$(md5sum "${pride}" | cut -d' ' -f1) && cp "${pride}" "${seed}/data/Books/${pride_md5}.epub" \
         && head -c 3000 /dev/zero | tr '\0' 'x' >"${notes_dir}/metadata.opf" \
         && printf '%s' '{"bind-address-ipv4": "127.0.0.1", "bind-address-ipv6": "::1", "rpc-bind-address": "127.0.0.1"}' \
             >"${seed}/config/settings.json" \
@@ -128,6 +130,7 @@ if command -v transmission-daemon >/dev/null 2>&1 && command -v transmission-cre
                     "E2E_TORRENT_MAGNET=$(transmission-show -m "${seed}/books.torrent")"
                     "E2E_TORRENT_PEER=127.0.0.1:${seed_port}"
                     "E2E_TORRENT_BOOK=${book_dir}/Pride and Prejudice - Jane Austen.epub"
+                    "E2E_TORRENT_MD5_BOOK=${seed}/data/Books/${pride_md5}.epub"
                 )
                 if command -v python3 >/dev/null 2>&1; then
                     python3 "${repo}/e2e/tracker.py" "${tracker_port}" "127.0.0.1:${seed_port}" >"${seed}/tracker.log" 2>&1 &

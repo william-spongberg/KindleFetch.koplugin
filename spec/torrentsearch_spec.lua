@@ -202,6 +202,56 @@ describe("TorrentSearch", function()
         end
     )
 
+    -- as Anna's Archive's torrents name their files by AACID, without an extension, or Library Genesis' by md5
+    it("names the books as the metadata imported for the torrent says, finding those without extensions", function()
+        local Bencode = require("util.bencode")
+        local TorrentMeta = require("util.torrentmeta")
+        local aacid = "aacid__zlib3_files__20230808T051503Z__22433983__NRgUGwTJYJpkQjTbz2jA3M"
+        local md5 = "0123456789abcdef0123456789abcdef"
+        local data = Bencode.encode({
+            info = {
+                name = "annas_archive_data__aacid__zlib3_files",
+                ["piece length"] = 4 * 1024 * 1024,
+                pieces = string.rep("\0", 20),
+                files = {
+                    { length = 2 * 1024 * 1024, path = { aacid } },
+                    { length = 1000, path = { md5 .. ".cbz" } },
+                    { length = 1000, path = { "aacid__zlib3_files__20230808T051503Z__1__AAAAAAAAAAAAAAAAAAAAAA" } },
+                },
+            },
+        })
+        local info_hash = assert(TorrentMeta.parse(data)).info_hash
+        assert(TorrentFiles.save(info_hash, data))
+        local records = helper.state.data_dir .. "/records.jsonl"
+        helper.writeFile(
+            records,
+            '{"aacid":"aacid__zlib3_records__20230808T014342Z__22433983__URsJNGy5CjokTsNT6hUmmj",'
+                .. '"metadata":{"title":"Dune","author":"Frank Herbert","extension":"epub","year":"1965",'
+                .. '"language":"english"}}\n'
+                .. string.format('{"md5":"%s","title":"Lolly","author":"Ann"}\n', md5)
+        )
+        assert.are.same({ 2, 3 }, { require("util.torrentindex").import(info_hash, records) })
+
+        site = TorrentSearch.new("library_t2", {
+            id = "t2",
+            name = "Anna",
+            kind = "torrent",
+            info_hash = info_hash,
+            peers = {},
+            trackers = true,
+        })
+        local books = site:search("dune herbert", 1)
+        assert.are.same({ "Dune" }, titles(books))
+        assert.are.equal("Frank Herbert", books[1].authors)
+        assert.are.equal("epub", books[1].file_type)
+        assert.are.equal("1965", books[1].year)
+        assert.are.equal("English", books[1].language)
+        assert.are.equal("2.0 MB", books[1].file_size)
+        -- the comic by its own extension, and the file nothing's known of not at all
+        assert.are.same({ "Lolly" }, titles(site:search("lolly", 1)))
+        assert.are.same({}, titles(site:search("AAAAAAAAAAAAAAAAAAAAAA", 1)))
+    end)
+
     it("says why a book can't be downloaded where the torrent has gone", function()
         local pride = site:search("pride", 1)[1]
         TorrentFiles.remove(fixtures.TORRENTS.calibre)

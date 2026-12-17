@@ -2,14 +2,18 @@ local util = require("util")
 local LogUtil = require("util.logutil")
 local TorrentMeta = require("util.torrentmeta")
 local TorrentFiles = require("util.torrentfiles")
+local TorrentIndex = require("util.torrentindex")
 local TorrentDownload = require("util.torrentdownload")
+local LanguageCodes = require("util.languagecodes")
+local KindleFetchSettings = require("settings.settings")
 local TorrentTransport = require("util.torrenttransport")
 local Errors = require("util.errors")
 local Site = require("api.site")
 local Book = require("api.book")
 
 -- searches a torrent seeded from the user's own computer, added as a library (see Libraries): its files are its books,
--- searched on the device from the torrent's metainfo, so without a connection
+-- searched on the device from the torrent's metainfo, so without a connection, and named by its folders, or by the
+-- metadata imported for it where there is some (see TorrentIndex)
 local TorrentSearch = Site:extend {
     -- as it's searched on the device anyway, and its books change with each torrent
     SAVES_SEARCHES = false,
@@ -37,6 +41,15 @@ local function fileTypeOf(name)
     return extension and FILE_TYPE_NAMES[extension] or extension
 end
 
+-- the language as the settings name it (e.g. "English" for "en" or "eng"), or as it is where they don't
+local function languageName(language)
+    if not language then
+        return nil
+    end
+    local found = LanguageCodes.find(language, KindleFetchSettings:getAvailableLanguages())
+    return found and found.text or language
+end
+
 -- the files Calibre keeps beside each book, which aren't books, whatever file types are chosen
 local CALIBRE_FILES = { ["cover.jpg"] = true, ["metadata.opf"] = true }
 
@@ -58,9 +71,10 @@ function TorrentSearch.describe(path)
 end
 
 -- the book a file of the torrent is, or nil where it isn't one of the file types chosen, or is Calibre's own (its
--- cover or metadata), padding or hidden
-function TorrentSearch:bookOf(torrent, file, chosen)
+-- cover or metadata), padding or hidden; as the index says (see TorrentIndex), where it knows of it
+function TorrentSearch:bookOf(torrent, file, chosen, index)
     local path = file.path
+    local known = index and index[file.index] or {}
     if file.pad or file.length == 0 or (CALIBRE_FILES[path[#path]] and calibreTitle(path[#path - 1])) then
         return nil
     end
@@ -69,11 +83,15 @@ function TorrentSearch:bookOf(torrent, file, chosen)
             return nil
         end
     end
-    local file_type = fileTypeOf(path[#path])
+    -- (an AACID has no extension, so the type is known from the index alone)
+    local file_type = fileTypeOf(path[#path]) or (known.extension and fileTypeOf("." .. known.extension))
     if not (file_type and chosen[file_type]) then
         return nil
     end
     local title, authors = TorrentSearch.describe(path)
+    if known.title then
+        title, authors = known.title, known.author or authors
+    end
     -- named after the torrent and the file's place in it, which a download is followed by (see Downloader)
     local id = torrent.info_hash .. "_" .. file.index
     return Book.new(self.SOURCE, {
@@ -85,6 +103,8 @@ function TorrentSearch:bookOf(torrent, file, chosen)
         bytes = file.length,
         file_index = file.index,
         torrent_path = TorrentMeta.pathText(file),
+        year = known.year,
+        language = languageName(known.language),
     }, id)
 end
 
@@ -126,8 +146,9 @@ function TorrentSearch:fetchResults(search)
     end
 
     local found = {}
+    local index = TorrentIndex.load(self.library.info_hash)
     for __, file in ipairs(torrent.files) do
-        local book = self:bookOf(torrent, file, chosen)
+        local book = self:bookOf(torrent, file, chosen, index)
         if book and matches(book, words, search.scope) then
             table.insert(found, book)
         end

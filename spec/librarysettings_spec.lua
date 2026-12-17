@@ -495,6 +495,38 @@ describe("LibrarySettings", function()
             assert.are.equal(fixtures.TORRENTS.single, Settings:getLibraries()[1].info_hash)
         end)
 
+        -- as Anna's Archive's torrents name their files by AACID or md5, which its metadata files give titles to
+        it("imports its books' titles from a metadata file chosen, saying how many of its files have them", function()
+            local changed = 0
+            require("ui.torrentsettings").edit(library, function()
+                changed = changed + 1
+            end)
+            local dialog = inputDialog()
+            local path = helper.state.data_dir .. "/records.jsonl"
+            helper.writeFile(path, '{"title":"Nothing in this torrent"}\n')
+            button(dialog, "Import titles…").callback()
+            local chooser = helper.lastShown()
+            assert.is_truthy(chooser.file_filter("annas_archive_meta__aacid__zlib3_records.jsonl.seekable.zst"))
+            assert.is_falsy(chooser.file_filter("Dune.epub"))
+            chooser.onConfirm(path)
+            assert.is_true(helper.wasClosed(dialog))
+            assert.are.equal("0 of the 7 files of Books have titles now", helper.lastNotification())
+            assert.are.equal(1, changed)
+            local message = helper.state.trapped[1].trap_widget
+            assert.are.equal("Reading the titles of the library's books...", message.title or message.text)
+
+            require("ui.torrentsettings").edit(library, function() end)
+            button(inputDialog(), "Import titles…").callback()
+            helper.lastShown().onConfirm(helper.state.data_dir .. "/missing.jsonl")
+            assert.are.equal("The titles couldn't be imported: the file couldn't be read", helper.lastError())
+
+            helper.state.dismiss = true
+            require("ui.torrentsettings").edit(library, function() end)
+            button(inputDialog(), "Import titles…").callback()
+            helper.lastShown().onConfirm(path)
+            assert.are.equal(1, changed)
+        end)
+
         it("isn't saved without an address", function()
             require("ui.torrentsettings").edit(library, function() end)
             typeAndTap({ "Home", "" }, "Save")

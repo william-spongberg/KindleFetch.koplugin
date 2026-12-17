@@ -8,6 +8,7 @@ local Libraries = require("api.libraries")
 local BackgroundTask = require("ui.backgroundtask")
 local TorrentMeta = require("util.torrentmeta")
 local TorrentMetadata = require("util.torrentmetadata")
+local TorrentIndex = require("util.torrentindex")
 local Magnet = require("util.magnet")
 local HttpUtil = require("util.httputil")
 local Errors = require("util.errors")
@@ -124,7 +125,8 @@ local function addMagnet(link, peers, name, on_added, typed)
     NetworkMgr:runWhenConnected(function()
         BackgroundTask.withMessage(
             "fetching a torrent's details",
-            _("Fetching the torrent's details from your computer..."),
+            typed.trackers and _("Fetching the torrent's details from its peers...")
+                or _("Fetching the torrent's details from your computer..."),
             function()
                 return fetchTorrent(magnet, peers, typed.trackers)
             end,
@@ -252,9 +254,57 @@ local function replaceTorrent(library, path, on_changed)
     end
 end
 
+-- choose a metadata file on the device (see TorrentIndex), then on_chosen(path)
+local function chooseMetadataFile(on_chosen)
+    UIManager:show(PathChooser:new {
+        select_directory = false,
+        select_file = true,
+        file_filter = function(name)
+            name = name:lower()
+            return name:find("%.jsonl$") or name:find("%.jsonl%.zst$") or name:find("%.json$") or name:find("%.zst$")
+        end,
+        path = KindleFetchSettings:getDownloadDir(),
+        onConfirm = on_chosen,
+    })
+end
+
+-- read the titles, authors and file types of the torrent library's books from the metadata file at path, in a process
+-- of its own as one can be gigabytes, saying how many of its files it knows of, then on_changed()
+local function importTitles(library, path, on_changed)
+    BackgroundTask.withMessage(
+        "importing a torrent's titles",
+        _("Reading the titles of the library's books..."),
+        function()
+            local completed, matched, count = Trapper:dismissableRunInSubprocess(function()
+                return TorrentIndex.import(library.info_hash, path)
+            end, HttpUtil.getTrapWidget())
+            -- (written by the other process)
+            TorrentIndex.forget(library.info_hash)
+            if not completed then
+                return nil, Errors.CANCELLED
+            end
+            return matched, count
+        end,
+        function(matched, count)
+            if matched == nil and count == Errors.CANCELLED then
+                LogUtil.info("importing a torrent's titles was called off")
+                return
+            elseif not matched then
+                NotifyUtil.error(T(_("The titles couldn't be imported: %1"), count or Errors.UNEXPECTED))
+                return
+            end
+            NotifyUtil.info(T(_("%1 of the %2 files of %3 have titles now"), matched, count, library.name))
+            if on_changed then
+                on_changed()
+            end
+        end
+    )
+end
+
 -- change the torrent library's name or the addresses of the computers seeding it, or whether its trackers are used, or
--- replace its torrent, as once books have been added to the folder it's of, which makes a torrent of its own; fields
--- are what was typed before, and fields.trackers whether the trackers are to be used
+-- read its books' titles from a metadata file (see TorrentIndex), or replace its torrent, as once books have been added
+-- to the folder it's of, which makes a torrent of its own; fields are what was typed before, and fields.trackers
+-- whether the trackers are to be used
 function TorrentSettings.edit(library, on_changed, fields)
     fields = fields or { library.name, table.concat(library.peers, ", "), trackers = library.trackers }
     local dialog
@@ -273,6 +323,16 @@ function TorrentSettings.edit(library, on_changed, fields)
                         chooseTorrentFile(function(path)
                             UIManager:close(dialog)
                             replaceTorrent(library, path, on_changed)
+                        end)
+                    end,
+                },
+                {
+                    text = _("Import titles…"),
+                    callback = function()
+                        dialog:onCloseKeyboard()
+                        chooseMetadataFile(function(path)
+                            UIManager:close(dialog)
+                            importTitles(library, path, on_changed)
                         end)
                     end,
                 },

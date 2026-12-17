@@ -22,8 +22,13 @@ function TorrentFiles.path(info_hash)
     return TorrentFiles.dir() .. "/" .. info_hash .. ".torrent"
 end
 
--- keep the torrent's metainfo, data, by its info hash: true, or nil and why not
-function TorrentFiles.save(info_hash, data)
+-- where what's known of the books of the torrent with the info hash is kept (see TorrentIndex)
+function TorrentFiles.indexPath(info_hash)
+    return TorrentFiles.dir() .. "/" .. info_hash .. ".index"
+end
+
+-- write data to path in the folder, making it where need be: true, or nil and why not
+local function writeFile(path, data)
     local dir = TorrentFiles.dir()
     local parent = dir:match("^(.*)/[^/]*$")
     for __, folder in ipairs({ parent, dir }) do
@@ -31,15 +36,43 @@ function TorrentFiles.save(info_hash, data)
             lfs.mkdir(folder)
         end
     end
-    local path = TorrentFiles.path(info_hash)
     local file, err = io.open(path, "wb")
     local written = file and file:write(data)
     -- (where storage is full, it may only be said on closing)
     local closed = file and file:close()
     if not (written and closed) then
-        LogUtil.warn("could not save the torrent to", path, "as", tostring(err))
+        LogUtil.warn("could not save", path, "as", tostring(err))
         os.remove(path)
-        return nil, T(_("the torrent couldn't be saved: %1"), tostring(err or _("storage may be full")))
+        return nil, tostring(err or _("storage may be full"))
+    end
+    return true
+end
+
+-- keep what's known of the torrent's books, data, by its info hash: true, or nil and why not
+function TorrentFiles.saveIndex(info_hash, data)
+    local ok, err = writeFile(TorrentFiles.indexPath(info_hash), data)
+    if not ok then
+        return nil, T(_("what's known of its books couldn't be saved: %1"), err)
+    end
+    return true
+end
+
+-- what's known of the torrent's books, as it was saved, or nil where there's nothing
+function TorrentFiles.readIndex(info_hash)
+    local file = io.open(TorrentFiles.indexPath(info_hash), "rb")
+    if not file then
+        return nil
+    end
+    local data = file:read("*a")
+    file:close()
+    return data
+end
+
+-- keep the torrent's metainfo, data, by its info hash: true, or nil and why not
+function TorrentFiles.save(info_hash, data)
+    local ok, err = writeFile(TorrentFiles.path(info_hash), data)
+    if not ok then
+        return nil, T(_("the torrent couldn't be saved: %1"), err)
     end
     loaded[info_hash] = nil
     return true
@@ -75,10 +108,11 @@ function TorrentFiles.load(info_hash)
     return torrent
 end
 
--- forget the torrent with the info hash, once no library has it
+-- forget the torrent with the info hash, and what's known of its books, once no library has it
 function TorrentFiles.remove(info_hash)
     loaded[info_hash] = nil
     os.remove(TorrentFiles.path(info_hash))
+    os.remove(TorrentFiles.indexPath(info_hash))
 end
 
 return TorrentFiles

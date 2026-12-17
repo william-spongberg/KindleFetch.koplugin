@@ -6,7 +6,9 @@ local torrent_path = os.getenv("E2E_TORRENT_FILE")
 local magnet = os.getenv("E2E_TORRENT_MAGNET")
 local peer = os.getenv("E2E_TORRENT_PEER")
 local seeded_book = os.getenv("E2E_TORRENT_BOOK")
--- the torrent's tracker, also on this computer, where Python's installed to run it (see e2e/tracker.py)
+-- the same book named by its md5, as Library Genesis' and Anna's Archive's torrents name theirs, and the torrent's
+-- tracker, also on this computer, where Python's installed to run it (see e2e/tracker.py)
+local md5_book = os.getenv("E2E_TORRENT_MD5_BOOK")
 local tracker = os.getenv("E2E_TORRENT_TRACKER")
 
 describe("Torrent libraries", function()
@@ -20,7 +22,7 @@ describe("Torrent libraries", function()
         end
     end)
 
-    if not (torrent_path and magnet and peer and seeded_book) then
+    if not (torrent_path and magnet and peer and seeded_book and md5_book) then
         pending("needs Transmission installed, for e2e/run.sh to seed a torrent")
         return
     end
@@ -58,8 +60,8 @@ describe("Torrent libraries", function()
         H.tapButton(button, dialog)
     end
 
-    -- open Your Libraries in the settings, then Add a library…, then say it's a torrent
-    local function openAdding()
+    -- open Your Libraries in the settings: its menu
+    local function openLibraries()
         H.openMainMenu({ "Kindle Fetch", "Settings" })
         local settings = H.waitFor("the settings", 10, function()
             return H.find(function(widget)
@@ -69,11 +71,16 @@ describe("Torrent libraries", function()
         H.tapMenuEntry(settings, function(item)
             return item.text and item.text:find("^Your Libraries:")
         end)
-        local libraries = H.waitFor("the libraries", 10, function()
+        return H.waitFor("the libraries", 10, function()
             return H.find(function(widget)
                 return widget.title == "Your Libraries" and widget.item_table
             end)
         end)
+    end
+
+    -- open Your Libraries in the settings, then Add a library…, then say it's a torrent
+    local function openAdding()
+        local libraries = openLibraries()
         H.tapMenuEntry(libraries, function(item)
             return item.text == "Add a library…"
         end)
@@ -92,17 +99,18 @@ describe("Torrent libraries", function()
         return assert(Settings:getLibraries()[1], "the library wasn't added")
     end
 
-    -- search the library for Pride and Prejudice, and start downloading it, returning the book
-    local function startDownload(library)
-        local menu = H.search("pride", { library.name })
+    -- search the library for Pride and Prejudice (or what's searched for, as title), and start downloading it,
+    -- returning the book
+    local function startDownload(library, query, title)
+        local menu = H.search(query or "pride", { library.name })
         local books = H.books(menu)
         -- (and nothing else, as the folder's metadata.opf isn't a book)
         H.eq(1, #books, "books found")
         local book = books[1]
-        H.eq("Pride and Prejudice", book.display_title, "book found")
+        H.eq(title or "Pride and Prejudice", book.display_title, "book found")
         H.eq("Jane Austen", book.authors, "its author")
         H.eq("epub", book.file_type, "its file type")
-        H.shot("torrent-search-results")
+        H.shot("torrent-search-" .. (query or "pride"):gsub("%s+", "-"))
 
         H.tapBook(menu, book)
         H.waitFor("the download prompt", 60, function()
@@ -117,9 +125,10 @@ describe("Torrent libraries", function()
         return book
     end
 
-    -- download Pride and Prejudice from the library, checking it's the book seeded, and open it
-    local function downloadAndRead(library)
-        local book = startDownload(library)
+    -- download Pride and Prejudice from the library (or what's searched for, as title, the book seeded as path),
+    -- checking it's the book seeded, and open it
+    local function downloadAndRead(library, query, title, path)
+        local book = startDownload(library, query, title)
         -- (as Transmission takes turns unchoking its peers, every 10 seconds)
         H.waitFor("the download to finish", 120, function()
             local failure = H.errorShown()
@@ -128,16 +137,16 @@ describe("Torrent libraries", function()
             end
             return H.findButton("Read now")
         end)
-        local path = H.books_dir .. "/" .. book.title .. "." .. book.file_type
-        downloaded = path
-        H.eq(md5(readFile(seeded_book)), md5(readFile(path)), "md5 of the book, as the one seeded")
+        local downloaded_path = H.books_dir .. "/" .. book.title .. "." .. book.file_type
+        downloaded = downloaded_path
+        H.eq(md5(readFile(path or seeded_book)), md5(readFile(downloaded_path)), "md5 of the book, as the one seeded")
 
         H.tapButton("Read now")
         local ReaderUI = require("apps/reader/readerui")
         local reader = H.waitFor("the book to open", 120, function()
             return ReaderUI.instance and ReaderUI.instance.document and ReaderUI.instance
         end)
-        H.eq(path, reader.document.file, "book opened")
+        H.eq(downloaded_path, reader.document.file, "book opened")
         assert(reader.document:getPageCount() > 0, "the book has no pages")
     end
 
@@ -182,6 +191,42 @@ describe("Torrent libraries", function()
         H.eq(true, library.trackers, "its trackers used")
         H.eq(0, #library.peers, "its addresses")
         downloadAndRead(library)
+    end)
+
+    -- as Anna's Archive's metadata gives the titles of its torrents' books, which are named by their AACIDs or md5s
+    it("imports titles for the books named by md5, then downloads and opens one found by its title", function()
+        local library = addTorrent(torrent_path, peer)
+        local records = torrent_path:match("^(.*)/") .. "/records.jsonl"
+        local file = assert(io.open(records, "w"))
+        file:write(
+            string.format('{"md5":"%s","title":"A Copy of Pride","author":"Jane Austen"}\n', md5(readFile(md5_book)))
+        )
+        file:close()
+
+        H.tapMenuEntry(openLibraries(), function(item)
+            return item.text and item.text:find("^Books")
+        end)
+        H.waitFor("the library's choices", 10, function()
+            return H.findButton("Edit…")
+        end)
+        H.tapButton("Edit…")
+        H.waitFor("the library's details", 10, function()
+            return H.findButton("Import titles…")
+        end)
+        H.shot("torrent-edit")
+        H.tapButton("Import titles…")
+        local chooser = H.waitFor("the file chooser", 10, function()
+            return H.find(function(widget)
+                return widget.onConfirm and widget.file_filter
+            end)
+        end)
+        assert(chooser.file_filter("records.jsonl"), "the chooser doesn't offer the metadata file")
+        local since = #H.notifications
+        chooser.onConfirm(records)
+        H.waitForNotification("1 of the 3 files of Books have titles now", 60, since)
+        H.closeAll()
+
+        downloadAndRead(library, "copy of pride", "A Copy of Pride", md5_book)
     end)
 
     it("says when the computer doesn't answer", function()
