@@ -52,6 +52,35 @@ describe("SearchBox", function()
 
     after_each(helper.cleanup)
 
+    -- which covered Cancel, Recent and Search with KOReader's DPI set high
+    describe("above the keyboard", function()
+        local function rows(box)
+            local ids = {}
+            for i, row in ipairs(box.dialog.buttons) do
+                ids[i] = {}
+                for j, b in ipairs(row) do
+                    ids[i][j] = b.id or b.text
+                end
+            end
+            return ids
+        end
+
+        it("has Sites and Search in on rows of their own where there's room", function()
+            helper.state.above_keyboard = 250
+            local box = SearchBox.new({}, "herbert")
+            assert.are.same({ { "sites" }, { "scope" }, { "close", "recent", "Search" } }, rows(box))
+            assert.is_nil(box.dialog.condensed)
+        end)
+
+        it("has them side by side where there isn't", function()
+            helper.state.above_keyboard = 249
+            local box = SearchBox.new({}, "herbert")
+            assert.are.same({ { "sites", "scope" }, { "close", "recent", "Search" } }, rows(box))
+            assert.is_true(box.dialog.condensed)
+            assert.are.equal("herbert", box.dialog.input)
+        end)
+    end)
+
     -- which landed beside the box, closing it with what was typed in it
     describe("a second tap on what closes a list over the box", function()
         local ButtonDialog, list

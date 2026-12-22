@@ -66,6 +66,80 @@ local function isCovered(dialog)
     return false
 end
 
+-- the search box's buttons, with the first two side by side rather than on rows of their own where is_compact
+function SearchBox:buttons(is_compact)
+    local box, plugin = self, self.plugin
+    -- which sites to search (see chooseSites)
+    local sites = {
+        text = box:sitesButtonText(),
+        id = "sites",
+        callback = function()
+            box:chooseSites()
+        end,
+    }
+    -- what the search is narrowed down to, on the sites that can be (see chooseScope)
+    local scope = {
+        text = box:scopeButtonText(),
+        id = "scope",
+        enabled = box:canNarrow(),
+        callback = function()
+            box:chooseScope()
+        end,
+    }
+    local rows = is_compact and { { sites, scope } } or { { sites }, { scope } }
+    table.insert(rows, {
+        {
+            text = _("Cancel"),
+            -- so Back and a tap beside the box do the same
+            id = "close",
+            callback = function()
+                UIManager:close(box.dialog)
+            end,
+        },
+        {
+            text = _("Recent"),
+            id = "recent",
+            enabled = #KindleFetchSettings:getRecentSearches() > 0,
+            callback = function()
+                plugin:showRecentSearches()
+            end,
+        },
+        {
+            text = _("Search"),
+            -- so the keyboard's enter key searches too
+            is_enter_default = true,
+            callback = function()
+                plugin:performSearch()
+            end,
+        },
+    })
+    return rows
+end
+
+-- whether all of the search box is above its keyboard, which can cover its buttons where KOReader's DPI is set high
+function SearchBox:fits()
+    return self.dialog.dialog_frame:getSize().h <= self.dialog[1].dimen.h
+end
+
+-- lay the search box out again, keeping what's typed, with less in it from top to bottom where is_compact
+function SearchBox:layOut(is_compact)
+    local dialog = self.dialog
+    local has_keyboard = dialog:isKeyboardVisible()
+    dialog.input = dialog:getInputText()
+    dialog:onClose()
+    dialog._input_widget:onCloseWidget()
+    dialog:free()
+    -- what KOReader's dialog works out from the size of the screen, or keeps from the last time it was laid out
+    dialog.width, dialog.text_width, dialog.text_height, dialog.keyboard_visible = nil, nil, nil, nil
+    dialog._buttons_backup_done = nil
+    dialog.condensed = is_compact
+    dialog.buttons = self:buttons(is_compact)
+    dialog:init()
+    if has_keyboard then
+        dialog:onShowKeyboard()
+    end
+end
+
 -- the search box for sources, or those ticked last, with query and scope where given, searching through plugin
 function SearchBox.new(plugin, query, scope, sources)
     local box = setmetatable({ plugin = plugin, scope = scope, sources = {} }, SearchBox)
@@ -81,61 +155,15 @@ function SearchBox.new(plugin, query, scope, sources)
         box.sources = { offered[1] }
     end
 
-    local buttons = {
-        -- which sites to search (see chooseSites)
-        {
-            {
-                text = box:sitesButtonText(),
-                id = "sites",
-                callback = function()
-                    box:chooseSites()
-                end,
-            },
-        },
-        -- what the search is narrowed down to, on the sites that can be (see chooseScope)
-        {
-            {
-                text = box:scopeButtonText(),
-                id = "scope",
-                enabled = box:canNarrow(),
-                callback = function()
-                    box:chooseScope()
-                end,
-            },
-        },
-        {
-            {
-                text = _("Cancel"),
-                -- so Back and a tap beside the box do the same
-                id = "close",
-                callback = function()
-                    UIManager:close(box.dialog)
-                end,
-            },
-            {
-                text = _("Recent"),
-                id = "recent",
-                enabled = #KindleFetchSettings:getRecentSearches() > 0,
-                callback = function()
-                    plugin:showRecentSearches()
-                end,
-            },
-            {
-                text = _("Search"),
-                -- so the keyboard's enter key searches too
-                is_enter_default = true,
-                callback = function()
-                    plugin:performSearch()
-                end,
-            },
-        },
-    }
     box.dialog = InputDialog:new {
         title = _("Search for books"),
         input = query,
         input_type = "text",
-        buttons = buttons,
+        buttons = box:buttons(),
     }
+    if not box:fits() then
+        box:layOut(true)
+    end
     -- KOReader passes it, for its keyboard, any tap what's over it doesn't take, which pressed its buttons out of sight
     function box.dialog:handleEvent(event)
         if INPUT_EVENTS[event.handler] and isCovered(self) then

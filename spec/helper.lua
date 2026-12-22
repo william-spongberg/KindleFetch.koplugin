@@ -510,6 +510,23 @@ local function createStubs(state)
             o.onShowKeyboard = function(self)
                 self.keyboard_shown = true
             end
+            o.isKeyboardVisible = function(self)
+                return self.keyboard_shown and not self.keyboard_closed
+            end
+            -- laid out for the screen, 100px high and 50 more for each row of buttons, in the room above its keyboard
+            -- (state.above_keyboard)
+            o._input_widget = { onCloseWidget = function() end }
+            o.onClose = function() end
+            o.free = function() end
+            o.init = function(self)
+                self[1] = { dimen = { h = state.above_keyboard or 400 } }
+                self.dialog_frame = {
+                    getSize = function()
+                        return { h = 100 + 50 * #(self.buttons or {}) }
+                    end,
+                }
+            end
+            o:init()
             return o
         end,
     }
