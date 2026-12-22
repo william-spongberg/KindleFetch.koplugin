@@ -73,6 +73,18 @@ describe("LibgenSearch", function()
             assert.are.same({ "title", "author", "isbn" }, LibgenSearch.SCOPES)
         end)
 
+        -- which found nothing with them
+        it("searches for an ISBN without its hyphens or spaces", function()
+            local function searchedFor(query, scope)
+                return LibgenSearch.buildParams(query, 1, {}, scope):match("req=([^&]*)")
+            end
+            assert.are.equal("9780441172719", searchedFor("978-0-441-17271-9", "isbn"))
+            assert.are.equal("080442957X", searchedFor(" 0 8044 2957 x", "isbn"))
+            -- but leaves anything else as it was typed
+            assert.are.equal("dune", searchedFor("dune", "isbn"))
+            assert.are.equal("978-0-441-17271-9", searchedFor("978-0-441-17271-9", nil))
+        end)
+
         -- which finds different books
         it("saves a search that's narrowed down apart from one that isn't", function()
             local book_types = require("settings.settings"):getPreferredBookTypes()

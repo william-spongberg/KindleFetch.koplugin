@@ -208,6 +208,11 @@ local SCOPE_COLUMNS = {
 local COLUMNS = { "t", "a", "s" }
 
 function LibgenSearch.buildParams(query, page, book_types, scope)
+    if scope == "isbn" then
+        -- without its hyphens or spaces, as it's listed
+        local isbn = query:upper():gsub("[^%dX]", "")
+        query = isbn ~= "" and isbn or query
+    end
     local params = {
         "req=" .. util.urlEncode(query),
         "res=" .. RESULTS_PER_PAGE,
