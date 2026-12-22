@@ -146,6 +146,10 @@ describe("LibrarySettings", function()
                 "The library couldn't be added: there's no OPDS catalogue at that address",
                 helper.lastError()
             )
+            -- once that's been read, as the keyboard would otherwise be over it
+            local shown = #helper.state.shown
+            helper.lastShown().dismiss_callback()
+            assert.are.equal(shown + 1, #helper.state.shown)
             assert.are.same({ "http://nas:8083", "will", "secret" }, inputDialog():getFields())
         end)
 
@@ -252,6 +256,18 @@ describe("LibrarySettings", function()
             assert.are.equal("Will's Books", saved.name)
             assert.are.equal("will", saved.username)
             assert.are.equal(library.id, saved.id)
+        end)
+
+        it("is asked about again, with what was typed, when it can't be found at a new address", function()
+            web.pages["http://nas:9000/opds"] = "<html>Not here</html>"
+            LibrarySettings.edit(library, function() end)
+            typeAndTap({ "Home", "nas:9000/opds", "me" }, "Save")
+            assert.matches("^The library couldn't be changed: ", helper.lastError())
+            helper.lastShown().dismiss_callback()
+
+            assert.are.equal("Edit Will's Books", inputDialog().title)
+            assert.are.same({ "Home", "nas:9000/opds", "me", "secret" }, inputDialog():getFields())
+            assert.are.equal("http://nas:8083/opds", Settings:getLibraries()[1].url)
         end)
 
         it("is removed once that's confirmed", function()

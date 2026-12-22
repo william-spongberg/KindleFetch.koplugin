@@ -205,12 +205,13 @@ function LibrarySettings.add(on_added, fields)
                         find(address, login, function(found)
                             addFound(found, login, on_added)
                         end, function(err)
-                            NotifyUtil.error(T(_("The library couldn't be added: %1"), err))
                             -- to put right what was typed
-                            LibrarySettings.add(
-                                on_added,
-                                { address, login and login.username, login and login.password }
-                            )
+                            NotifyUtil.error(T(_("The library couldn't be added: %1"), err), function()
+                                LibrarySettings.add(
+                                    on_added,
+                                    { address, login and login.username, login and login.password }
+                                )
+                            end)
                         end)
                     end,
                 },
@@ -222,15 +223,17 @@ function LibrarySettings.add(on_added, fields)
 end
 
 -- change the library's name, address or login, finding its catalogue again if the address or login changed
-function LibrarySettings.edit(library, on_changed)
+-- fields are what was typed before, where given
+function LibrarySettings.edit(library, on_changed, fields)
+    fields = fields or { library.name, library.url, library.username, library.password }
     local dialog
     dialog = MultiInputDialog:new {
         title = T(_("Edit %1"), library.name),
         fields = {
-            { text = library.name, hint = _("Name") },
-            { text = library.url, hint = _("Address") },
-            { text = library.username, hint = _("Username, where it asks for one") },
-            { text = library.password, hint = _("Password"), text_type = "password" },
+            { text = fields[1], hint = _("Name") },
+            { text = fields[2], hint = _("Address") },
+            { text = fields[3], hint = _("Username, where it asks for one") },
+            { text = fields[4], hint = _("Password"), text_type = "password" },
         },
         buttons = {
             {
@@ -283,7 +286,10 @@ function LibrarySettings.edit(library, on_changed)
                             changed.password = login and login.password or ""
                             save()
                         end, function(err)
-                            NotifyUtil.error(T(_("The library couldn't be changed: %1"), err))
+                            -- to put right what was typed
+                            NotifyUtil.error(T(_("The library couldn't be changed: %1"), err), function()
+                                LibrarySettings.edit(library, on_changed, typed)
+                            end)
                         end)
                     end,
                 },
