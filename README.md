@@ -4,6 +4,8 @@
 
 <a href="https://github.com/william-spongberg/KindleFetch.koplugin/actions/workflows/site-status.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwilliam-spongberg%2FKindleFetch.koplugin%2Fbadges%2Flibgen.json&cacheSeconds=3600" height="25px" alt="Whether Library Genesis is up"></a> <a href="https://github.com/william-spongberg/KindleFetch.koplugin/actions/workflows/site-status.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwilliam-spongberg%2FKindleFetch.koplugin%2Fbadges%2Fzlib.json&cacheSeconds=3600" height="25px" alt="Whether Z-Library is up"></a> <a href="https://github.com/william-spongberg/KindleFetch.koplugin/actions/workflows/site-status.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwilliam-spongberg%2FKindleFetch.koplugin%2Fbadges%2Farchive.json&cacheSeconds=3600" height="25px" alt="Whether Internet Archive is up"></a> <a href="https://github.com/william-spongberg/KindleFetch.koplugin/actions/workflows/site-status.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwilliam-spongberg%2FKindleFetch.koplugin%2Fbadges%2Fgutenberg.json&cacheSeconds=3600" height="25px" alt="Whether Project Gutenberg is up"></a>
 
+<a href="https://github.com/william-spongberg/KindleFetch.koplugin/releases/latest/download/kindlefetch.koplugin.zip"><img src="https://img.shields.io/badge/Download_KindleFetch-2ea44f?style=for-the-badge" height="50px" alt="Download KindleFetch"></a>
+
 A KOReader plugin for searching and downloading books straight to your Kindle, Kobo or any other e-reader running KOReader. It searches Library Genesis, Z-Library, Internet Archive, Project Gutenberg and your own Calibre or OPDS libraries, all at once.
 
 Want to contribute or see how it works? Read [DEVELOPMENT.md](DEVELOPMENT.md).
@@ -11,7 +13,7 @@ Want to contribute or see how it works? Read [DEVELOPMENT.md](DEVELOPMENT.md).
 ## Installation
 
 1. Install the latest **stable** KOReader (nightly builds have been known to cause problems).
-2. Download `kindlefetch.koplugin.zip` from [Releases](https://github.com/william-spongberg/KindleFetch.koplugin/releases).
+2. Download `kindlefetch.koplugin.zip` with the button above, or an older version from [Releases](https://github.com/william-spongberg/KindleFetch.koplugin/releases).
 3. Unzip it into KOReader's `plugins` folder (e.g. `/mnt/us/koreader/plugins` on a Kindle) and restart KOReader.
 
 KindleFetch then appears under **Search → Kindle Fetch**. You can also bind it to a gesture in KOReader's gesture manager, either for the sites you used last or for one site.
