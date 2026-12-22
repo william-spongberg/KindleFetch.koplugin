@@ -442,6 +442,13 @@ function Transfer:poll()
                 )
                 -- as curl says when it does notice
                 exit_code = 18
+            elseif total_size and final_size > total_size then
+                -- (but not bigger than listed, as e.g. Calibre changes books while sending them)
+                LogUtil.warn(
+                    string.format("%d bytes of %q arrived, rather than the %d sent", final_size, book.title, total_size)
+                )
+                self:reject(_("the file that downloaded is bigger than the one sent, and may be damaged"))
+                return
             else
                 progress_widget:update(1, "100%")
                 LogUtil.info(

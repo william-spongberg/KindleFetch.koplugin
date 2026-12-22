@@ -205,10 +205,16 @@ function CurlUtil.parseContentLength(headers)
     local file_size = nil
     for block in headers:gmatch("HTTP[/%d%.]+.-\r?\n\r?\n") do
         if block:match("^HTTP[/%d%.]+ 2%d%d") then
-            -- the whole file's size, when only the rest of it was sent
-            local size = block:match("[Cc]ontent%-[Rr]ange:%s*bytes%s+%d+%-%d+/(%d+)")
-                or block:match("[Cc]ontent%-[Ll]ength:%s*(%d+)")
-            file_size = tonumber(size)
+            -- the whole file's size, when only the rest of it was sent, or where the rest ends if it leaves that out
+            local last, whole = block:match("[Cc]ontent%-[Rr]ange:%s*bytes%s+%d+%-(%d+)/([%d%*]+)")
+            if last then
+                file_size = tonumber(whole) or tonumber(last) + 1
+            elseif block:match("^HTTP[/%d%.]+ 206") or block:match("[Tt]ransfer%-[Ee]ncoding:%s*[Cc]hunked") then
+                -- (a length sent with these isn't the file's)
+                file_size = nil
+            else
+                file_size = tonumber((block:match("[Cc]ontent%-[Ll]ength:%s*(%d+)")))
+            end
         end
     end
     return file_size

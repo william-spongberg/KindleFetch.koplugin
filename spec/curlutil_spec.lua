@@ -431,8 +431,19 @@ describe("CurlUtil", function()
             assert.are.equal(1048576, CurlUtil.getDownloadSize(headers_file))
         end)
 
+        -- rather than the size of the rest, which the whole file is bigger than
+        it("works out the whole file's size when only the rest's was given, or says it's unknown", function()
+            local partial = "HTTP/2 206\r\ncontent-length: 524288\r\n"
+            helper.writeFile(headers_file, partial .. "content-range: bytes 524288-1048575/*\r\n\r\n")
+            assert.are.equal(1048576, CurlUtil.getDownloadSize(headers_file))
+            helper.writeFile(headers_file, partial .. "\r\n")
+            assert.is_nil(CurlUtil.getDownloadSize(headers_file))
+        end)
+
         it("returns nil when the size is unknown", function()
             helper.writeFile(headers_file, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+            assert.is_nil(CurlUtil.getDownloadSize(headers_file))
+            helper.writeFile(headers_file, "HTTP/1.1 200 OK\r\nContent-Length: 9\r\nTransfer-Encoding: chunked\r\n\r\n")
             assert.is_nil(CurlUtil.getDownloadSize(headers_file))
 
             -- rather than the size of the redirect to it
