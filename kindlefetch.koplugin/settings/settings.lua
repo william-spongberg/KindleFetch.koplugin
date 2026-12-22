@@ -521,6 +521,8 @@ local cached_file
 local function getSettingsFile()
     if not cached_file then
         cached_file = LuaSettings:open(settingsPath())
+        -- a damaged file can still run as Lua, giving e.g. a number, which nothing can be read from
+        cached_file.data = type(cached_file.data) == "table" and cached_file.data or {}
     end
     return cached_file
 end

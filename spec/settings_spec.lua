@@ -63,6 +63,15 @@ describe("KindleFetchSettings", function()
         )
     end)
 
+    -- which started safe mode rather than Kindle Fetch
+    it("goes back to the defaults when the file holds something other than settings", function()
+        helper.state.settings_files[data_dir .. "/settings/kindlefetch_settings.lua"] = 5
+        Settings:load()
+        assert.is_true(Settings:getShowBookCovers())
+        assert.is_true(Settings:setShowBookCovers(false))
+        assert.is_false(pluginSettings().show_book_covers)
+    end)
+
     -- which LuaSettings doesn't say, so a setting that hadn't been saved was said to have been
     it("says when a setting couldn't be saved, as when the storage is full", function()
         assert.is_true(Settings:setShowBookCovers(false))
