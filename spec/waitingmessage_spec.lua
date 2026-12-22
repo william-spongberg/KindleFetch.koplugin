@@ -24,6 +24,24 @@ describe("WaitingMessage", function()
             assert.are.equal("Searching Library Genesis...\n\nTrying libgen.li (mirror 1 of 2)...", message.title)
         end)
 
+        -- whose dialogs have no reinit, which failed the search
+        it("before KOReader v2025.08 too", function()
+            CurlVersion.canFetch = function()
+                return true
+            end
+            local message = WaitingMessage.new("Searching Library Genesis...")
+            require("ui/widget/buttondialog").reinit = nil
+            local laid_out = 0
+            message.init = function()
+                laid_out = laid_out + 1
+            end
+
+            message:setStatus("Trying libgen.li (mirror 1 of 2)...")
+            assert.are.equal("Searching Library Genesis...\n\nTrying libgen.li (mirror 1 of 2)...", message.title)
+            assert.is_true(message.freed)
+            assert.are.equal(1, laid_out)
+        end)
+
         it("without one, where it can't", function()
             CurlVersion.canFetch = function()
                 return false

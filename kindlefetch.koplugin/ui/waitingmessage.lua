@@ -15,6 +15,11 @@ function WaitingMessage.close(message)
     end
 end
 
+local function layOutAgain(message)
+    message:free()
+    message:init()
+end
+
 -- say what's waited for under the text (see HttpUtil.sayStatus); nil keeps the last, as redrawing would flash
 local function addStatus(message, text, field, rebuild)
     function message:setStatus(status)
@@ -39,10 +44,7 @@ function WaitingMessage.new(text)
             },
             text,
             "text",
-            function(self)
-                self:free()
-                self:init()
-            end
+            layOutAgain
         )
     end
 
@@ -76,7 +78,12 @@ function WaitingMessage.new(text)
         tap_close_callback = cancel,
     }
     return addStatus(message, text, "title", function(self)
-        self:reinit()
+        -- which KOReader's dialogs have since v2025.08
+        if self.reinit then
+            self:reinit()
+        else
+            layOutAgain(self)
+        end
     end)
 end
 
