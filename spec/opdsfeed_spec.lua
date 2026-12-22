@@ -57,6 +57,19 @@ describe("OpdsFeed", function()
         assert.are.equal("Dune & more", feed.entries[1].title)
     end)
 
+    -- as only its tag saying it's HTML makes them tags
+    it("keeps what's in angle brackets where it's only text", function()
+        local feed = OpdsFeed.parse(
+            "<feed><title><![CDATA[Will's <3 Books>]]></title><entry><title>Know &lt;How&gt; &amp; Why</title>"
+                .. '<author><name>A &lt;B&gt; Smith</name></author></entry><entry><title type="text">'
+                .. "a &lt; b</title></entry></feed>"
+        )
+        assert.are.equal("Will's <3 Books>", feed.title)
+        assert.are.equal("Know <How> & Why", feed.entries[1].title)
+        assert.are.same({ "A <B> Smith" }, feed.entries[1].authors)
+        assert.are.equal("a < b", feed.entries[2].title)
+    end)
+
     it("leaves out what's in comments", function()
         local feed = OpdsFeed.parse(
             "<feed><!-- <entry><title>Hidden</title></entry> --><entry><title>Shown</title></entry></feed>"
