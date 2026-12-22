@@ -220,7 +220,7 @@ kindlefetch.koplugin/
 - Ticked sites are searched in parallel with `MultiSearch`, one coroutine each. Results are shown as each site answers, and results are cached per query, page and preferences.
 - **Library Genesis** has no language or file type filter and returns 25 results a page, so KindleFetch reads up to 5 pages at a time until it has at least 10 matching books.
 - **Z-Library** uses its app's API, 50 books per page, filtered by language and file type on the server.
-- **Internet Archive** uses its search API for downloadable books in the preferred languages and formats, most downloaded first, 50 per page.
+- **Internet Archive** uses its search API for downloadable books in the preferred languages and formats, most downloaded first, 50 per page. Its searches can be 2047 characters long, so with many languages chosen, they are left out and the results filtered instead.
 - **Project Gutenberg** uses its OPDS search, 25 per page. When more than one language is chosen, it filters by the language tag the catalogue adds to non-English titles.
 - **Your libraries** use their OPDS search link or OpenSearch description, found when the library is added. Calibre is searched with its own query syntax, filtered on the server, and a 404 means no results. These searches aren't cached.
 - Filtering in the results (`BookFilter`) is a hide-list rather than a show-list, so books arriving later with new values still appear.

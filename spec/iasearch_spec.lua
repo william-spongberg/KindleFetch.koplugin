@@ -120,6 +120,21 @@ describe("IaSearch", function()
         end)
 
         -- which its search would otherwise read as more than what they are
+        -- which it answered with an error (HTTP 400)
+        it("leaves the languages out where the search would be too long with them", function()
+            local codes = {}
+            local available = Settings:getAvailableLanguages()
+            for i = 1, #available - 1 do
+                codes[i] = available[i].code
+                local search, any_language = IaSearch.buildQuery("emma", codes, { "epub" })
+                assert.is_true(#search <= 2047)
+                assert.are.equal(any_language, search:find("language:", 1, true) == nil or nil)
+                -- (which it isn't with a few)
+                assert.is_true(any_language or i < 60)
+                assert.is_true(not any_language or i > 40)
+            end
+        end)
+
         it("escapes quotes and backslashes in the words searched for", function()
             local search = IaSearch.buildQuery('"emma\\', { "en" }, { "epub" })
             assert.matches('^%(title:"\\"emma\\\\" OR creator:"\\"emma\\\\"%)', search)
@@ -231,6 +246,33 @@ describe("IaSearch", function()
             assert.are.equal("b", books[1].identifier)
             assert.are.equal("pdf", books[1].file_type)
             assert.are.equal(2, results_read)
+        end)
+
+        it("leaves out books in other languages itself, where they're left out of the search", function()
+            local codes = {}
+            for _, language in ipairs(Settings:getAvailableLanguages()) do
+                if language.code ~= "fr" then
+                    table.insert(codes, language.code)
+                end
+            end
+            Settings:setPreferredLanguages(codes)
+            results({
+                doc({ identifier = "a", language = "eng" }),
+                doc({ identifier = "b", language = "fre" }),
+                doc({ identifier = "c", language = { "French", "Old English" } }),
+                doc({ identifier = "d", language = "fre;lat" }),
+                doc({ identifier = "e", language = false }),
+                doc({ identifier = "f", language = "Frenglish" }),
+            })
+
+            local books, _, _, results_read = IaSearch:search("emma", 1)
+            assert.is_nil(sentSearch(searches()[1]):find("language:", 1, true))
+            local found = {}
+            for i, book in ipairs(books) do
+                found[i] = book.identifier
+            end
+            assert.are.same({ "a", "c", "d", "e" }, found)
+            assert.are.equal(6, results_read)
         end)
 
         it("names the languages a book is in, by whichever of their names it has", function()

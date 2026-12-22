@@ -33,6 +33,8 @@ local FORMATS = {
 }
 -- Internet Archive's codes for each language the settings offer (see LanguageCodes), as it has most books' languages
 local LANGUAGE_CODES = LanguageCodes.CODES
+-- the longest search it takes, in characters (so one of as many bytes always fits), answering HTTP 400 to any longer
+local MAX_QUERY_LENGTH = 2047
 
 -- what Internet Archive calls the languages with these codes in the settings, or nil when every language is chosen
 local function languageTerms(codes)
@@ -112,7 +114,8 @@ local function orTerms(terms)
     return "(" .. table.concat(quoted, " OR ") .. ")"
 end
 
--- the search among the books anyone can download (most are only lent), or nil if there's nothing in the query to find
+-- the search among the books anyone can download (most are only lent), or nil if there's nothing in the query to find,
+-- then true where it's for books in any language, as it would be too long with all of those chosen (see parseResults)
 function IaSearch.buildQuery(query, languages, file_types, scope)
     local clauses = wordClauses(query, scope)
     if #clauses == 0 then
@@ -121,15 +124,18 @@ function IaSearch.buildQuery(query, languages, file_types, scope)
     table.insert(clauses, "mediatype:texts")
     table.insert(clauses, "NOT access-restricted-item:true")
     table.insert(clauses, "format:" .. orTerms(formatTerms(file_types)))
+    local search = table.concat(clauses, " AND ")
     local language_terms = languageTerms(languages)
-    if language_terms then
-        -- or books whose language isn't known
-        table.insert(
-            clauses,
-            string.format("(language:%s OR (mediatype:texts AND NOT language:[* TO *]))", orTerms(language_terms))
-        )
+    if not language_terms then
+        return search
     end
-    return table.concat(clauses, " AND ")
+    -- or books whose language isn't known
+    local in_languages = search
+        .. string.format(" AND (language:%s OR (mediatype:texts AND NOT language:[* TO *]))", orTerms(language_terms))
+    if #in_languages > MAX_QUERY_LENGTH then
+        return search, true
+    end
+    return in_languages
 end
 
 -- the page of results, most downloaded first, as most of what Internet Archive has are scans of books few have read
@@ -268,17 +274,39 @@ local function parseBook(doc, file_types)
     }, identifier)
 end
 
--- the books in the preferred file types, the number of results on the page and in all, from the search's JSON, or nil
-function IaSearch.parseResults(body, file_types)
+-- text's words in small letters, each with a space either side, to look for one or more of them in
+local function spacedWords(text)
+    return " " .. text:lower():gsub("[^%w\128-\255]+", " ") .. " "
+end
+
+-- whether a book's languages include one of terms (see languageTerms), as searching for them finds, or aren't known
+local function isInLanguages(field, terms)
+    local languages = values(field)
+    for __, language in ipairs(languages) do
+        local words = spacedWords(language)
+        for __, term in ipairs(terms) do
+            if words:find(spacedWords(term), 1, true) then
+                return true
+            end
+        end
+    end
+    return #languages == 0
+end
+
+-- the books in the preferred file types, the number of results on the page and in all, from the search's JSON, or nil;
+-- only those in the languages with these codes, where given, as the search was for any
+function IaSearch.parseResults(body, file_types, languages)
     local ok, data = pcall(JSON.decode, body)
     local response = ok and type(data) == "table" and data.response
     if type(response) ~= "table" or type(response.docs) ~= "table" then
         return nil
     end
 
+    local language_terms = languages and languageTerms(languages)
     local books = {}
     for __, doc in ipairs(response.docs) do
-        local book = parseBook(doc, file_types)
+        local wanted = not language_terms or type(doc) ~= "table" or isInLanguages(doc.language, language_terms)
+        local book = wanted and parseBook(doc, file_types)
         if book then
             table.insert(books, book)
             LogUtil.debug("new book found", book)
@@ -299,7 +327,8 @@ end
 
 -- the books on a page of results, how many it had, the page after (or nil) and how many in all, or nil if it isn't one
 function IaSearch:parsePage(body, __, search)
-    local books, results, total = IaSearch.parseResults(body, search.file_types)
+    local any_language = select(2, IaSearch.buildQuery(search.query, search.languages, search.file_types, search.scope))
+    local books, results, total = IaSearch.parseResults(body, search.file_types, any_language and search.languages)
     if not books then
         return nil
     end
