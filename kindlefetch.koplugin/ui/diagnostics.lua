@@ -13,7 +13,7 @@ local FileUtil = require("util.fileutil")
 local LogUtil = require("util.logutil")
 local StringUtil = require("util.stringutil")
 local NotifyUtil = require("util.notifyutil")
-local PathUtil = require("util.pathutil")
+local InstalledVersion = require("updater.installedversion")
 local ProxyUtil = require("util.proxyutil")
 local T = require("ffi/util").template
 local _ = require("gettext")
@@ -27,12 +27,6 @@ local REPORT_NAME = "kindlefetch-diagnostics.txt"
 local GUTENBERG_TEST_URL = "https://www.gutenberg.org/ebooks/1342.opds"
 local ARCHIVE_TEST_URL =
     "https://archive.org/advancedsearch.php?q=identifier%3Aemma00aust&fl%5B%5D=identifier&rows=1&output=json"
-
--- the version of Kindle Fetch installed, or nil if it can't be read
-function Diagnostics.version()
-    local version = FileUtil.readFile(PathUtil.getPluginPath() .. "/version.txt")
-    return version and version:match("^%s*(.-)%s*$")
-end
 
 -- which kind of device KOReader is on
 local function deviceKind()
@@ -49,8 +43,9 @@ function Diagnostics.summary()
         return require("version"):getCurrentRevision()
     end)
     return string.format(
-        "Kindle Fetch %s on KOReader %s, %s %s, curl %s%s",
-        Diagnostics.version() or "unknown",
+        "Kindle Fetch %s%s on KOReader %s, %s %s, curl %s%s",
+        InstalledVersion.running or "unknown",
+        InstalledVersion.waiting() and " (" .. InstalledVersion.waiting() .. " once it restarts)" or "",
         ok and koreader_version or "unknown",
         deviceKind(),
         tostring(Device.model),

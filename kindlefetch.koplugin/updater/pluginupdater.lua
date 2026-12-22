@@ -20,6 +20,7 @@ local NotifyUtil = require("util.notifyutil")
 local VersionUtil = require("util.versionutil")
 local StringUtil = require("util.stringutil")
 local PathUtil = require("util.pathutil")
+local InstalledVersion = require("updater.installedversion")
 local ShellUtil = require("util.shellutil")
 local KindleFetchSettings = require("settings.settings")
 local Guard = require("util.guard")
@@ -40,6 +41,8 @@ local CHECK_MAX_TIME = 15
 -- the oldest version to choose from (see chooseVersion), as v0.3 can't be told not to offer updates, and nothing before
 -- it can be changed for another
 local OLDEST_VERSION = VersionUtil.parseVersion("0.4")
+-- the first that has versions to choose from itself
+local FIRST_TO_CHOOSE = VersionUtil.parseVersion("1.0")
 
 -- what's said once GitHub has been asked too often (60 times in an hour, by everyone sharing an internet address)
 local RATE_LIMITED =
@@ -487,6 +490,31 @@ local function askToInstall(title, message, decline_text, on_declined, install_t
     SecondTap.show(confirm_dialog)
 end
 
+-- that a version is installed, but not running yet
+local function installedText(version_str)
+    return T(_("Kindle Fetch v%1 is installed, which KOReader will use once it restarts."), version_str)
+end
+
+-- ask to restart KOReader after saying text, and what that stops
+local function askToRestart(text)
+    -- (where it's loaded, as it mightn't be in safe mode)
+    local Downloader = package.loaded["api.downloader"]
+    local downloading = Downloader and #Downloader:getActiveDownloads() or 0
+    if downloading > 0 then
+        text = text
+            .. "\n\n"
+            .. T(
+                StringUtil.plural(
+                    "1 book is still downloading, which restarting now stops.",
+                    "%1 books are still downloading, which restarting now stops.",
+                    downloading
+                ),
+                downloading
+            )
+    end
+    UIManager:askForRestart(text)
+end
+
 local function promptPluginUpdate(installed_version, available_update)
     local version_str = available_update.version.str
     askToInstall(
@@ -507,7 +535,7 @@ local function promptPluginUpdate(installed_version, available_update)
         function()
             install(version_str, _("Updating Kindle Fetch failed: %1"), function()
                 -- KOReader loads plugins as it starts, so ask to restart, not a notification gone in seconds
-                UIManager:askForRestart(
+                askToRestart(
                     T(_("Kindle Fetch has updated to v%1, which KOReader will use once it restarts."), version_str)
                 )
             end)
@@ -527,6 +555,14 @@ function PluginUpdater.checkForUpdates(user_requested)
     -- without a curl that can fetch, only when asked, as KOReader's own HTTP holds KOReader up (see fetchUpdateInfo)
     if not user_requested and not CurlVersion.canFetch() then
         LogUtil.info("only looking up the latest release when asked to check, as curl can't look it up")
+        return
+    end
+    -- where the last one is only waiting for KOReader to restart
+    if InstalledVersion.waiting() then
+        LogUtil.info("not checking for updates until KOReader restarts, for the one that's installed")
+        if user_requested then
+            askToRestart(installedText(InstalledVersion.waiting()))
+        end
         return
     end
     LogUtil.debug("checking for plugin updates from", REPO_VERSION_URL)
@@ -592,33 +628,41 @@ function PluginUpdater.checkForUpdates(user_requested)
     end)
 end
 
--- ask to install a release chosen, which Kindle Fetch then stays on, rather than offering to update from it every day
+-- ask to install a release chosen, which Kindle Fetch then stays on, rather than offering to update from it every day,
+-- unless it's the one installed, e.g. to mend it
 local function promptChosen(release, installed_version, on_installed)
     local version_str = release.version.str
-    askToInstall(
-        T(_("Install Kindle Fetch v%1?"), version_str),
-        T(
+    local is_installed = version_str == installed_version
+    local text = T(_("Kindle Fetch v%1 is installed already. This installs all of it afresh."), version_str)
+    if not is_installed then
+        text = T(
             _(
                 "Kindle Fetch v%1 is installed. Once you install v%2 it stays on that, as checking for updates "
-                    .. "automatically is turned off.\n\n%3"
+                    .. "automatically is turned off."
             ),
             installed_version,
-            version_str,
-            plainNotes(release.notes)
-        ),
+            version_str
+        )
+        if VersionUtil.compareVersions(release.version, FIRST_TO_CHOOSE) < 0 then
+            text = text .. " " .. T(_("To come back, choose “Check for updates” in v%1."), version_str)
+        end
+    end
+    askToInstall(
+        T(is_installed and _("Install Kindle Fetch v%1 again?") or _("Install Kindle Fetch v%1?"), version_str),
+        text .. "\n\n" .. plainNotes(release.notes),
         _("Cancel"),
         function() end,
         _("Install"),
         function()
             install(version_str, _("Installing Kindle Fetch failed: %1"), function()
-                local saved, err = KindleFetchSettings:setCheckForUpdates(false)
-                if not saved then
-                    NotifyUtil.error(err)
+                if not is_installed then
+                    local saved, err = KindleFetchSettings:setCheckForUpdates(false)
+                    if not saved then
+                        NotifyUtil.error(err)
+                    end
                 end
                 on_installed()
-                UIManager:askForRestart(
-                    T(_("Kindle Fetch v%1 is installed, which KOReader will use once it restarts."), version_str)
-                )
+                askToRestart(installedText(version_str))
             end)
         end
     )

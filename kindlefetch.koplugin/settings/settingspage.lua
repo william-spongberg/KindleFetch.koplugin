@@ -22,7 +22,7 @@ local LogUtil = require("util.logutil")
 local ProxyUtil = require("util.proxyutil")
 local CurlVersion = require("util.curlversion")
 local StringUtil = require("util.stringutil")
-local Diagnostics = require("ui.diagnostics")
+local InstalledVersion = require("updater.installedversion")
 local PluginUpdater = require("updater.pluginupdater")
 local T = require("ffi/util").template
 local _ = require("gettext")
@@ -242,7 +242,10 @@ function SettingsPage:settingsItems()
         },
         {
             text = _("Choose Version"),
-            mandatory = fitValue("v" .. (Diagnostics.version() or "?")),
+            mandatory = fitValue(
+                InstalledVersion.waiting() and T(_("v%1 after a restart"), InstalledVersion.waiting())
+                    or "v" .. (InstalledVersion.running or "?")
+            ),
             help_text = _(
                 "Install any version of Kindle Fetch, such as an older one that works better for you. It then stops "
                     .. "checking for updates automatically, to stay on the one you chose."

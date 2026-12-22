@@ -1076,7 +1076,8 @@ for _, layout in ipairs(LAYOUTS) do
                 assert.are.equal("Install Kindle Fetch v0.4?", dialog.title)
                 assert.are.equal(
                     "Kindle Fetch v0.9 is installed. Once you install v0.4 it stays on that, as checking for updates "
-                        .. "automatically is turned off.\n\nFixes\n• fixed updates on android",
+                        .. "automatically is turned off. To come back, choose “Check for updates” in v0.4.\n\n"
+                        .. "Fixes\n• fixed updates on android",
                     dialog.input
                 )
                 dialog.buttons[1][1].callback()
@@ -1108,6 +1109,44 @@ for _, layout in ipairs(LAYOUTS) do
                     { "Kindle Fetch v0.4 is installed, which KOReader will use once it restarts." },
                     helper.state.restart_prompts
                 )
+            end)
+
+            it("installs the installed one afresh, going on checking for updates", function()
+                local _, dialog = choose("v0.9 (installed)")
+                assert.are.equal("Install Kindle Fetch v0.9 again?", dialog.title)
+                assert.are.equal(
+                    "Kindle Fetch v0.9 is installed already. This installs all of it afresh.\n\nNew things",
+                    dialog.input
+                )
+                dialog.buttons[1][2].callback()
+                helper.runScheduled()
+                assert.are.equal(1, #helper.state.restart_prompts)
+                assert.is_true(Settings:getCheckForUpdates())
+            end)
+
+            it("says that books are still downloading, before restarting stops them", function()
+                require("api.downloader").getActiveDownloads = function()
+                    return { {}, {} }
+                end
+                local _, dialog = choose("v0.4")
+                dialog.buttons[1][2].callback()
+                helper.runScheduled()
+                assert.are.same({
+                    "Kindle Fetch v0.4 is installed, which KOReader will use once it restarts.\n\n"
+                        .. "2 books are still downloading, which restarting now stops.",
+                }, helper.state.restart_prompts)
+            end)
+
+            -- rather than that it's up to date, though the old one's still running
+            it("asks to restart when checking for updates before KOReader has", function()
+                local _, dialog = choose("v0.4")
+                dialog.buttons[1][2].callback()
+                helper.runScheduled()
+                PluginUpdater.checkForUpdates(false)
+                assert.are.equal(1, #helper.state.restart_prompts)
+                PluginUpdater.checkForUpdates(true)
+                assert.are.equal(helper.state.restart_prompts[1], helper.state.restart_prompts[2])
+                assert.are.equal("0.4", require("updater.installedversion").waiting())
             end)
 
             it("keeps the installed version, and checking for updates, when it can't be installed", function()

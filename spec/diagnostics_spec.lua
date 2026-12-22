@@ -89,6 +89,11 @@ describe("Diagnostics", function()
             assert.matches("\nCovers: on\n", report, 1, true)
         end)
 
+        it("says when another version waits for KOReader to restart", function()
+            helper.writeFile(plugin_dir .. "/version.txt", "0.9\n")
+            assert.matches("^Kindle Fetch 0.8 %(0.9 once it restarts%) on KOReader ", Diagnostics.report())
+        end)
+
         it("says when KOReader's own HTTP fetches, as curl can't", function()
             can_fetch = false
             assert.matches("\nFetching with: KOReader's own HTTP, as curl can't\n", Diagnostics.report(), 1, true)

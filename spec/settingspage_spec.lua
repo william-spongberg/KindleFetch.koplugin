@@ -91,7 +91,7 @@ describe("SettingsPage", function()
             { "Keep Searches For", "14 days" },
             { "Clear Cache" },
             { "Check for Updates Automatically", "☑" },
-            { "Choose Version", "v" .. require("ui.diagnostics").version() },
+            { "Choose Version", "v" .. require("updater.installedversion").now() },
             { "Advanced" },
         }, shown())
         assert.are.equal("Kindle Fetch Settings", lastMenu().title)

@@ -9,6 +9,7 @@ local BD = require("ui/bidi")
 local KindleFetchSettings = require("settings.settings")
 local SettingsPage = require("settings.settingspage")
 local Diagnostics = require("ui.diagnostics")
+local InstalledVersion = require("updater.installedversion")
 local NetworkMgr = require("ui/network/manager")
 local Connection = require("ui.connection")
 local StringUtil = require("util.stringutil")
@@ -81,7 +82,7 @@ end
 
 -- clear caches left by other versions of the plugin, as their contents may not work with this one
 local function clearCachesAfterUpdate()
-    local version = Diagnostics.version()
+    local version = InstalledVersion.running
     if not version or version == KindleFetchSettings:getLastVersion() then
         return
     end

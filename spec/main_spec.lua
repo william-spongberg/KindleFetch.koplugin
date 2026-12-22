@@ -675,7 +675,7 @@ describe("KindleFetch", function()
 
         it("does nothing when the installed version is unknown", function()
             settings.last_version = "0.3"
-            os.remove(plugin_dir .. "/version.txt")
+            require("updater.installedversion").running = nil
             openUI()
 
             assert.are.same({ search = 0, mirrors = 0 }, cleared)
