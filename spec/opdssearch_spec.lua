@@ -753,8 +753,21 @@ describe("OpdsSearch", function()
             )
         end)
 
-        it("says when the site can't be reached", function()
-            assert.are.same({ nil, Errors.LIBRARY_UNREACHABLE }, { OpdsSearch.discover("http://nas:8083/opds") })
+        it("says to try http where it may only answer over that", function()
+            web.pages["https://nas:8083/opds"] = function()
+                return nil, "TLS/SSL connection failed"
+            end
+            local _, err = OpdsSearch.discover("https://nas:8083/opds")
+            assert.are.equal(
+                "nas:8083 didn't answer (TLS/SSL connection failed). Try its address with http:// in front",
+                err
+            )
+        end)
+
+        -- as it may be the address that's wrong, which is there to check
+        it("says when nothing answers at the address", function()
+            local _, err = OpdsSearch.discover("http://nas:8083/opds")
+            assert.matches("^nothing answered at nas:8083%. Check the address", err)
         end)
     end)
 end)

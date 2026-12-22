@@ -289,6 +289,15 @@ describe("Transfer", function()
             end
         end)
 
+        it("says a library can't be reached as a search does", function()
+            local dune = transfer()
+            dune.site = { NAME = "Home Library", library = {} }
+            dune:download(LINK)
+            curlWrote(0, 7)
+            helper.runScheduled()
+            assert.are.same({ { ok = false, err = require("util.errors").LIBRARY_UNREACHABLE } }, results)
+        end)
+
         it("has as many goes again once more has arrived", function()
             local dune = transfer()
             dune:download(LINK)
@@ -428,7 +437,7 @@ describe("Transfer", function()
             helper.writeFile(spawned[#spawned].headers_file, "HTTP/1.1 200 OK\r\n\r\n")
         end)
         assert.are.equal(Transfer.FAILED, dune.state)
-        assert.are.equal("partial file transfer (download interrupted)", results[2].err)
+        assert.are.equal("the connection dropped before all of it arrived", results[2].err)
     end)
 
     describe("when the book can't be saved", function()
@@ -599,7 +608,7 @@ describe("Transfer", function()
         failEachTime(dune, function()
             halfArrived(true)
         end)
-        assert.are.equal("partial file transfer (download interrupted)", results[2].err)
+        assert.are.equal("the connection dropped before all of it arrived", results[2].err)
         assert.is_false(helper.exists(dune.part_path))
     end)
 

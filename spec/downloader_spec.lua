@@ -900,7 +900,7 @@ describe("Downloader", function()
                 download()
                 curlKeepsWriting(MB / 2, 0)
 
-                assert.are.same({ { ok = false, err = "partial file transfer (download interrupted)" } }, results)
+                assert.are.same({ { ok = false, err = "the connection dropped before all of it arrived" } }, results)
                 assert.is_false(helper.exists(filepath))
                 assert.is_truthy(helper.logged("warn", '^only 524288 of the 1048576 bytes of "Dune" arrived$'))
             end)
@@ -1496,7 +1496,10 @@ describe("Downloader", function()
             helper.writeFile(spawned[1].exit_file, "22")
             helper.runScheduled()
 
-            assert.are.same({ { ok = false, err = "HTTP error response (HTTP 404)" } }, results)
+            assert.are.same(
+                { { ok = false, err = "Library Genesis no longer has this book, so search for it again" } },
+                results
+            )
         end)
 
         it("fails when the downloaded file is empty", function()
@@ -1504,7 +1507,7 @@ describe("Downloader", function()
 
             curlWrote(0, 0)
             helper.runScheduled()
-            assert.are.same({ { ok = false, err = "download produced empty file" } }, results)
+            assert.are.same({ { ok = false, err = "Library Genesis sent an empty file, try again later" } }, results)
             -- where it was to go, to try again
             assert.are.equal(filepath, saved_filepath)
         end)
@@ -1613,7 +1616,7 @@ describe("Downloader", function()
                 remote_size = nil
                 download()
                 curlKeepsWriting(MB, 0)
-                assert.are.same({ { ok = false, err = "partial file transfer (download interrupted)" } }, results)
+                assert.are.same({ { ok = false, err = "the connection dropped before all of it arrived" } }, results)
             end)
         end)
 
@@ -1765,7 +1768,10 @@ describe("Downloader", function()
             helper.runScheduled()
 
             assert.are.equal(1, links)
-            assert.are.same({ { ok = false, err = "HTTP error response (HTTP 404)" } }, results)
+            assert.are.same(
+                { { ok = false, err = "Z-Library no longer has this book, so search for it again" } },
+                results
+            )
         end)
     end)
 

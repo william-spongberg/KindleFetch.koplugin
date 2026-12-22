@@ -663,18 +663,22 @@ function Transfer:poll()
         local storage_err = STORAGE_FAILURES[exit_code] and storageError(part_path, tmp_dir, exit_code)
         FileUtil.removeFile(part_path)
         local err = storage_err
-            or exit_code == 0 and _("download produced empty file")
+            or exit_code == 0 and T(_("%1 sent an empty file, try again later"), self.site.NAME)
             or CurlUtil.explainExitCode(exit_code, self.download_url)
         if http_status == 401 and self.site.library then
             -- a library that turned its login down (see OpdsSearch)
             err = Errors.LIBRARY_LOGIN
         elseif not_the_site then
             err = Errors.WIFI_LOGIN
+        elseif self.site.library and OUT_OF_REACH[exit_code] then
+            err = Errors.LIBRARY_UNREACHABLE
+        elseif http_status == 404 or http_status == 410 then
+            err = T(_("%1 no longer has this book, so search for it again"), self.site.NAME)
         elseif http_status then
             -- its servers failing, as they do while very busy, rather than e.g. the book not being there
             err = (http_status >= 500 or http_status == 429)
                     and T(_("%1 is too busy to send books right now, try again in a few minutes"), self.site.NAME)
-                or T(_("%1 (HTTP %2)"), err, http_status)
+                or T(_("%1 answered with an error (HTTP %2)"), self.site.NAME, http_status)
         end
         self:finish(false, err)
         return

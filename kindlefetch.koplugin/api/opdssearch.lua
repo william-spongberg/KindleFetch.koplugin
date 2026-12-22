@@ -423,6 +423,11 @@ local function mayNeedHttps(url, body, err, status)
     return (said:find("HTTPS", 1, true) or said:find("SSL", 1, true) or said:find("TLS", 1, true)) ~= nil
 end
 
+-- whether what's at an https address may only answer over http, as most of those at home do
+local function mayNeedHttp(url, err)
+    return url:find("^https://") ~= nil and err == CurlUtil.getErrorMeaning(35)
+end
+
 -- the feed at url, or nil and why not where known, then its address, maybe https's now, but where nothing else at its
 -- site would answer either, as it turned the login down or didn't answer
 local function fetchFeed(url)
@@ -452,6 +457,17 @@ local function fetchFeed(url)
     local why = explainFailure((body or status) and _("The library") or LogUtil.site(url), body, err, status)
     if mayNeedHttps(url, body, err, status) then
         why = T(_("%1. Try its address with https:// in front"), why)
+    elseif mayNeedHttp(url, err) then
+        why = T(_("%1. Try its address with http:// in front"), why)
+    elseif why == Errors.LIBRARY_UNREACHABLE then
+        -- (which may be the address typed in, unlike a search's, as that has been found before)
+        why = T(
+            _(
+                "nothing answered at %1. Check the address, that the library is running, and that this device is on "
+                    .. "its network"
+            ),
+            LogUtil.site(url)
+        )
     end
     if not (body or status) or why == Errors.LIBRARY_LOCKED_OUT then
         return nil, why
