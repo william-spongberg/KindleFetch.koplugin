@@ -68,7 +68,7 @@ describe("HttpUtil", function()
     -- e.g. from the TLS library, which KOReader exited on, without its timeouts being put back
     it("says what went wrong when KOReader's HTTP raises it rather than returning it", function()
         http.request = function()
-            error("wantread")
+            error("tlsv1 alert protocol version")
         end
 
         local body, err = HttpUtil.getBody("https://libgen.example")
@@ -136,7 +136,9 @@ describe("HttpUtil", function()
             ["timeout"] = "request timed out",
             ["connection refused"] = "failed to connect to server",
             ["Network is unreachable"] = "failed to connect to server",
-            ["wantread"] = "TLS/SSL connection failed",
+            ["wantread"] = "request timed out",
+            ["wantwrite"] = "request timed out",
+            ["tlsv1 alert handshake failure"] = "TLS/SSL connection failed",
             ["certificate verify failed"] = "TLS certificate verification failed",
             ["closed"] = "failed receiving network data",
             -- and as it was, when curl has no words of its own for it

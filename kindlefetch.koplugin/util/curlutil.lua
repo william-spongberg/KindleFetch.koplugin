@@ -99,9 +99,11 @@ local LUASOCKET_ERRORS = {
     { "connection refused", 7 },
     { "no route to host", 7 },
     { "network is unreachable", 7 },
+    { "certificate isn't for", 51 },
     { "certificate", 60 },
-    { "wantread", 35 },
-    { "wantwrite", 35 },
+    -- which its TLS library says when it has waited too long to read or write
+    { "wantread", 28 },
+    { "wantwrite", 28 },
     { "handshake", 35 },
     { "ssl", 35 },
     { "tls", 35 },

@@ -87,7 +87,11 @@ describe("HttpDownload", function()
             ["timeout"] = 28,
             ["host not found"] = 6,
             ["connection refused"] = 7,
-            ["wantread"] = 35,
+            -- (which a download is tried again for, see Transfer)
+            ["wantread"] = 28,
+            ["wantwrite"] = 28,
+            ["certificate verify failed"] = 60,
+            ["the certificate isn't for libgen.example"] = 51,
             ["something else"] = 56,
         }) do
             answer(nil, nil, luasocket_err)
