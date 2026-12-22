@@ -3429,7 +3429,7 @@ describe("KindleFetch", function()
             downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
             helper.state.input_inhibited = nil
             helper.tick()
-            assert.is_true(helper.state.input_inhibited)
+            assert.are.equal(1.2, helper.state.input_inhibited)
 
             local offer = helper.lastShown()
             helper.tap(offer, button(offer, "Not now").callback)

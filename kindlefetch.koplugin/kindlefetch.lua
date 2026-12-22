@@ -1129,8 +1129,8 @@ function KindleFetch:closeSearch()
     end
 end
 
--- ask whether to read a book that has downloaded
-function KindleFetch:offerToRead(title, filepath)
+-- ask whether to read a book that has downloaded, unasked where it's as it finished, rather than chosen in Downloads
+function KindleFetch:offerToRead(title, filepath, unasked)
     local dialog
     local function close()
         UIManager:close(dialog)
@@ -1161,8 +1161,9 @@ function KindleFetch:offerToRead(title, filepath)
         buttons = buttons,
     }
     SecondTap.show(dialog)
-    -- nor should a tap meant for Hide, beneath the progress it takes the place of, open the book
-    Device.input:inhibitInputUntil(true)
+    -- nor should a tap meant for Hide, beneath the progress it takes the place of, open the book, nor another right
+    -- after, as the first seemed to do nothing
+    Device.input:inhibitInputUntil(unasked and 1.2 or true)
 end
 
 -- close all that's open over ui (KOReader's file browser or a book), hiding the progress of what's still downloading
@@ -1292,7 +1293,7 @@ function KindleFetch:downloadBook(book, folder)
             end
             -- ask on the next tick, once the download progress has closed
             Guard.nextTick("offering to read the downloaded book", function()
-                self:offerToRead(title, saved_filepath)
+                self:offerToRead(title, saved_filepath, true)
             end)
         elseif err == Errors.CANCELLED then
             LogUtil.debug("download cancelled", book.title)
