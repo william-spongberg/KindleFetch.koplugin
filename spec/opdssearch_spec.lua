@@ -509,6 +509,63 @@ describe("OpdsSearch", function()
             assert.are.equal("https://books.example/opds/search?q={searchTerms}", found.search_url)
         end)
 
+        describe("typed as http, where the site redirects to https", function()
+            local LibrarySites
+            local WILL = { username = "will", password = "secret" }
+
+            -- the pages, which need logging in to where that's not sent on by a redirect, so only asking for them there
+            local function secureSite(site, secure_site, pages)
+                for path, body in pairs(pages) do
+                    web.pages[site .. path] = function()
+                        return "<html>Unauthorized</html>", nil, 401, secure_site .. path
+                    end
+                    web.pages[secure_site .. path] = function()
+                        if not LibrarySites.loginFor(secure_site .. path) then
+                            return "<html>Unauthorized</html>", nil, 401
+                        end
+                        return body, nil, 200
+                    end
+                end
+            end
+
+            before_each(function()
+                LibrarySites = require("util.librarysites")
+            end)
+
+            it("logs in there, and is searched there from then on", function()
+                secureSite("http://books.example", "https://books.example", { ["/opds"] = CALIBRE_WEB_ROOT })
+                LibrarySites.add("http://books.example/opds", WILL)
+
+                local found = OpdsSearch.discover("http://books.example/opds")
+                assert.are.equal("https://books.example/opds", found.url)
+                assert.are.equal("https://books.example/opds/search/{searchTerms}", found.search_url)
+            end)
+
+            it("looks there for its /opds, on whichever port it's on", function()
+                secureSite("http://nas:8080", "https://nas:8443", {
+                    [""] = "<html>Calibre-Web</html>",
+                    ["/opds"] = CALIBRE_WEB_ROOT,
+                })
+                LibrarySites.add("http://nas:8080", WILL)
+                assert.are.equal("https://nas:8443/opds", OpdsSearch.discover("http://nas:8080").url)
+            end)
+
+            it("isn't logged in to on another site, or down from https to http", function()
+                for url, final_url in pairs({
+                    ["http://books.example/opds"] = "https://elsewhere.example/opds",
+                    ["https://books.example/opds"] = "http://books.example/opds",
+                }) do
+                    LibrarySites.clear()
+                    LibrarySites.add(url, WILL)
+                    web.pages[url] = function()
+                        return "<html>Unauthorized</html>", nil, 401, final_url
+                    end
+                    assert.are.same({ nil, Errors.LIBRARY_LOGIN }, { OpdsSearch.discover(url) })
+                    assert.is_nil(LibrarySites.loginFor(final_url))
+                end
+            end)
+        end)
+
         it("says when it needs logging in to", function()
             web.pages["http://nas:8083/opds"] = function()
                 return "<html>Unauthorized</html>", nil, 401

@@ -5,6 +5,7 @@ local HttpUtil = require("util.httputil")
 local CurlUtil = require("util.curlutil")
 local OpdsFeed = require("util.opdsfeed")
 local LanguageCodes = require("util.languagecodes")
+local LibrarySites = require("util.librarysites")
 local KindleFetchSettings = require("settings.settings")
 local Site = require("api.site")
 local Book = require("api.book")
@@ -370,9 +371,26 @@ function OpdsSearch:findDownloadLink(book)
     return book.download_url
 end
 
--- the feed at url, or nil and why not where known (a login needed, or no answer), or nil alone for e.g. a web page
+-- url over https, where asking for it ended up at final_url, on the same host over https, otherwise nil
+local function secureUrl(url, final_url)
+    local host = (StringUtil.siteOf(url) or ""):match("^http://(.*):%d+$")
+    local site = StringUtil.siteOf(final_url) or ""
+    if host and site:match("^https://(.*):%d+$") == host then
+        return site:gsub(":443$", "") .. url:match("^http://[^/?#]*(.*)$")
+    end
+end
+
+-- the feed at url, or nil and why not where known (a login needed, or no answer), then its address, maybe https's now
 local function fetchFeed(url)
-    local body, err, status = HttpUtil.getBody(url)
+    local body, err, status, final_url = HttpUtil.getBody(url)
+    local secure_url = secureUrl(url, final_url)
+    if secure_url then
+        -- asked again there, as a login isn't sent on with a redirect
+        LogUtil.info(LogUtil.site(url), "redirects to https, so using", LogUtil.site(secure_url))
+        LibrarySites.add(secure_url, LibrarySites.loginFor(url))
+        url = secure_url
+        body, err, status = HttpUtil.getBody(url)
+    end
     if err == HttpUtil.CANCELLED then
         return nil, err
     end
@@ -385,9 +403,9 @@ local function fetchFeed(url)
     local feed = not (status and status >= 400) and OpdsFeed.parse(body)
     if not feed then
         LogUtil.info(LogUtil.site(url), "answered with something other than an OPDS catalogue: HTTP", status)
-        return nil
+        return nil, nil, url
     end
-    return feed
+    return feed, nil, url
 end
 
 -- the catalogue's search address: the template its feed gives, or failing that, its OpenSearch description's, or nil
@@ -415,14 +433,14 @@ end
 
 -- the catalogue at url (or its /opds) as it's searched, or nil and why not, logging in as LibrarySites says
 function OpdsSearch.discover(url)
-    local feed, err = fetchFeed(url)
+    local feed, err, feed_url = fetchFeed(url)
     if not feed and not err and not url:find("/opds", 1, true) then
-        url = url:gsub("/*$", "") .. "/opds"
-        feed, err = fetchFeed(url)
+        feed, err, feed_url = fetchFeed(feed_url:gsub("/*$", "") .. "/opds")
     end
     if not feed then
         return nil, err or _("there's no OPDS catalogue at that address")
     end
+    url = feed_url
     local search_url = findSearch(feed, url)
     if not search_url or not StringUtil.isSafeUrl((search_url:gsub("[{}]", ""))) then
         return nil, _("the OPDS catalogue at that address can't be searched")

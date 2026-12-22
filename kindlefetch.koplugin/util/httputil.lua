@@ -68,7 +68,7 @@ function HttpUtil.requestBody(request_url, opts)
         return KoreaderTransport.fetchPage(request)
     end
 
-    local body, err, status = CurlTransport.fetchPage(request, HttpUtil.getTrapWidget())
+    local body, err, status, final_url = CurlTransport.fetchPage(request, HttpUtil.getTrapWidget())
     local rejected = CurlUtil.isCertificateFailure(err)
     certificate_rejected = certificate_rejected or rejected
     -- (not on a library's site, whose certificate KOReader's HTTP may not check, nor to stop curl for every site)
@@ -76,7 +76,7 @@ function HttpUtil.requestBody(request_url, opts)
         if body then
             tls_fallbacks = 0
         end
-        return body, err, status
+        return body, err, status, final_url
     end
     -- curl couldn't connect securely, as when built without TLS or too old for the site's, so KOReader's own HTTP tries
     LogUtil.warn(
@@ -98,7 +98,8 @@ function HttpUtil.requestBody(request_url, opts)
     return fetched, fetch_err, fetch_status
 end
 
--- a page's body and HTTP status, or nil and why; opts.form (to post) and opts.cookies aren't logged: they can be logins
+-- a page's body, or nil and why, its HTTP status, and where it was once redirected (always known for a library's); not
+-- logging opts.form (to post) and opts.cookies, as they can be logins
 function HttpUtil.getBody(url, opts)
     if opts and opts.form then
         local names = {}
@@ -109,17 +110,17 @@ function HttpUtil.getBody(url, opts)
     else
         LogUtil.debug("fetching", url)
     end
-    local body, err, status = HttpUtil.requestBody(url, opts)
+    local body, err, status, final_url = HttpUtil.requestBody(url, opts)
     if body then
         LogUtil.debug("fetched", #body, "bytes, HTTP", status, "from", url)
-        return body, nil, status
+        return body, nil, status, final_url
     end
     if err == HttpUtil.CANCELLED then
         LogUtil.info("stopped waiting for", LogUtil.site(url), "when asked to")
         return nil, err
     end
     LogUtil.warn("could not fetch", url, "error:", err)
-    return nil, err, status
+    return nil, err, status, final_url
 end
 
 -- download to path with curl, or KOReader's HTTP where it can't, with time limits, as a stall froze KOReader mid-update

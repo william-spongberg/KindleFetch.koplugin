@@ -159,10 +159,11 @@ describe("HttpUtil", function()
             { ["www-authenticate"] = 'Digest realm="calibre", nonce="abc", qop="auth"' },
         }, { "<feed>books</feed>", 1, 200 })
 
-        local body, err, status = HttpUtil.getBody("http://nas:8080/opds/search/dune")
+        local body, err, status, final_url = HttpUtil.getBody("http://nas:8080/opds/search/dune")
         assert.are.equal("<feed>books</feed>", body)
         assert.is_nil(err)
         assert.are.equal(200, status)
+        assert.are.equal("http://nas:8080/opds/search/dune", final_url)
         assert.are.equal(2, #requests)
         assert.matches('^Digest username="will", realm="calibre"', requests[2].headers.Authorization)
         assert.is_false(requests[2].redirect)
@@ -403,6 +404,14 @@ describe("HttpUtil", function()
             assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp"))
         end)
 
+        it("says where the page was, once redirected there", function()
+            helper.stubCommand("curl -sL -o", function(cmd)
+                helper.writeFile(cmd:match("%-o '([^']+)'"), "<feed/>")
+                return "https://nas/opds  200 0\n"
+            end)
+            assert.are.same({ "<feed/>", nil, 200, "https://nas/opds" }, { HttpUtil.getBody("http://nas/opds") })
+        end)
+
         it("returns the HTTP status and page of an error", function()
             curlAnswers(function()
                 return "<html>Forbidden</html>", 403
@@ -530,10 +539,10 @@ describe("HttpUtil", function()
                     helper.writeFile(configs[#configs]:match('\ncookie%-jar = "([^"]+)"'), "")
                     local redirect = redirects[#fetches]
                     if redirect then
-                        return string.format("%s %d 0\n", redirect[2], redirect[1])
+                        return string.format("%s %s %d 0\n", fetches[#fetches], redirect[2], redirect[1])
                     end
                     helper.writeFile(cmd:match("%-o '([^']+)'"), '{"success":1}')
-                    return " 200 0\n"
+                    return fetches[#fetches] .. "  200 0\n"
                 end)
             end)
 

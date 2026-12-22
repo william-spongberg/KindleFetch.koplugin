@@ -14,16 +14,20 @@ describe("HttpLogin", function()
     -- ask for url, returning its results and what arrived the last time, as each answer gets a sink of its own
     local function ask(url)
         local arrived
-        local ok, code, headers, status = HttpLogin.request(url, { ["User-Agent"] = "Mozilla/5.0" }, function()
-            arrived = {}
-            return function(chunk)
-                if chunk then
-                    table.insert(arrived, chunk)
+        local ok, code, headers, status, final_url = HttpLogin.request(
+            url,
+            { ["User-Agent"] = "Mozilla/5.0" },
+            function()
+                arrived = {}
+                return function(chunk)
+                    if chunk then
+                        table.insert(arrived, chunk)
+                    end
+                    return 1
                 end
-                return 1
             end
-        end)
-        return ok, code, headers, status, table.concat(arrived or {})
+        )
+        return ok, code, headers, status, table.concat(arrived or {}), final_url
     end
 
     -- a Digest Authorization header's parameters
@@ -192,10 +196,11 @@ describe("HttpLogin", function()
                 { 302, { location = "https://cdn.example/book.epub" } },
                 { 200, {}, "epub" }
             )
-            local _, code, _, _, arrived = ask("http://nas:8080/opds")
+            local _, code, _, _, arrived, final_url = ask("http://nas:8080/opds")
 
             assert.are.equal(200, code)
             assert.are.equal("epub", arrived)
+            assert.are.equal("https://cdn.example/book.epub", final_url)
             assert.are.equal("http://nas:8080/opds/v2", requests[2].url)
             assert.are.equal("will", requests[3].user)
             assert.are.equal("https://cdn.example/book.epub", requests[4].url)

@@ -58,15 +58,19 @@ end
 local function fetchLibraryPage(request_url)
     socketutil:set_timeout(Request.ANSWER_TIMEOUT, Request.PAGE_TIMEOUT)
     local response_body = {}
-    local ok, status = HttpLogin.request(request_url, { ["User-Agent"] = "Mozilla/5.0" }, function()
-        response_body = {}
-        return socketutil.table_sink(response_body)
-    end)
+    local answer = {
+        HttpLogin.request(request_url, { ["User-Agent"] = "Mozilla/5.0" }, function()
+            response_body = {}
+            return socketutil.table_sink(response_body)
+        end),
+    }
+    local ok, status, final_url = answer[1], answer[2], answer[5]
     socketutil:reset_timeout()
     if not ok then
         LogUtil.warn("KOReader's HTTP couldn't fetch from", LogUtil.site(request_url) .. ":", tostring(status))
     end
-    return bodyFrom(ok, status, response_body)
+    local body, err, http_status = bodyFrom(ok, status, response_body)
+    return body, err, http_status, final_url
 end
 
 -- the request's page with KOReader's own HTTP, holding KOReader up until it has, through its proxy where it's on

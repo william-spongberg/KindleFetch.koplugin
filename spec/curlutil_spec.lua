@@ -173,7 +173,7 @@ describe("CurlUtil", function()
             assert.are.equal(
                 "(curl -sL -o 'the page' 'https://libgen.example/index.php?req=dune' --compressed -A 'Mozilla/5.0' "
                     .. "-e 'https://libgen.example/' --connect-timeout 10 --max-time 60 "
-                    .. "--speed-limit 1 --speed-time 20 -w '%{redirect_url} %{http_code}'; "
+                    .. "--speed-limit 1 --speed-time 20 -w '%{url_effective} %{redirect_url} %{http_code}'; "
                     .. 'echo " $?") 2>/dev/null',
                 CurlUtil.fetchCommand("https://libgen.example/index.php?req=dune", "the page", 10, 60)
             )
@@ -264,6 +264,21 @@ describe("CurlUtil", function()
             assert.is_nil(CurlUtil.loginOptions(require("util.request").new("https://libgen.example/index.php")))
         end)
 
+        -- which it sent it on to over http, on the same host
+        it("keeps to https with a library's login where curl is older than 7.83.0", function()
+            require("util.librarysites").add("https://nas/opds", { username = "will", password = "secret" })
+            local request = require("util.request").new("https://nas/opds")
+            installedCurl("curl 7.82.0 (x86_64-pc-linux-gnu) libcurl/7.82.0")
+            assert.are.same(
+                { { "user", "will:secret" }, { "anyauth" }, { "proto-redir", "=https" } },
+                CurlUtil.loginOptions(request)
+            )
+
+            require("util.curlversion").forgetVersion()
+            installedCurl("curl 7.83.0 (x86_64-pc-linux-gnu) libcurl/7.83.0")
+            assert.are.same({ { "user", "will:secret" }, { "anyauth" } }, CurlUtil.loginOptions(request))
+        end)
+
         it("fetches into a file of its own in the plugin's tmp dir", function()
             local page_file = CurlUtil.createPageFile()
             assert.matches(data_dir .. "/settings/tmp/curl_download_", page_file, 1, true)
@@ -300,7 +315,12 @@ describe("CurlUtil", function()
             it("has curl read them, then removes the file, still printing curl's exit code", function()
                 local config_file = CurlUtil.createConfigFile({ { "data", "password=secret" } })
                 local cmd = CurlUtil.fetchCommand("https://z-lib.example/login", "page", 10, 60, config_file)
-                assert.matches(" -K '" .. config_file .. "' -w '%{redirect_url} %{http_code}'", cmd, 1, true)
+                assert.matches(
+                    " -K '" .. config_file .. "' -w '%{url_effective} %{redirect_url} %{http_code}'",
+                    cmd,
+                    1,
+                    true
+                )
                 assert.is_nil(cmd:find("secret", 1, true))
 
                 -- in place of curl, something that answers with a status and exits as curl does when it times out

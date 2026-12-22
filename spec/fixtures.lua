@@ -75,12 +75,12 @@ function fixtures.fakeWeb(helper)
         if web.live then
             return fetchWithLuasocket(url, opts)
         end
-        local page, err, status = web.pages[url], nil, nil
+        local page, err, status, final_url = web.pages[url], nil, nil, nil
         if type(page) == "function" then
-            page, err, status = page(opts)
+            page, err, status, final_url = page(opts)
         end
         if page or err then
-            return page, err, status
+            return page, err, status, final_url
         end
         return nil, "failed to connect to server"
     end

@@ -65,13 +65,14 @@ local function fetch(request, options, trap_widget)
     if exit_code ~= 0 or not status or status == 0 then
         return nil, CurlUtil.getErrorMeaning(exit_code)
     end
-    -- where it redirects to, when that isn't followed
-    local redirect_url = output:match("^(https?://%S+) ")
+    -- where it was, once redirected, and where it redirects to, when that isn't followed
+    local final_url, redirect_url = output:match("^(https?://%S+) (%S*) ")
+    redirect_url = redirect_url ~= "" and redirect_url or nil
     if not body or body == "" then
-        return nil, T(_("empty response (HTTP %1)"), tostring(status)), status, redirect_url
+        return nil, T(_("empty response (HTTP %1)"), tostring(status)), status, final_url, redirect_url
     end
 
-    return body, nil, status, redirect_url
+    return body, nil, status, final_url, redirect_url
 end
 
 -- the request's page with curl, following redirects, but with a form or cookies only to where those can go
@@ -81,7 +82,7 @@ function CurlTransport.fetchPage(request, trap_widget)
     end
 
     local cookie_file = CurlUtil.createCookieFile()
-    local body, err, status, redirect_url
+    local body, err, status, final_url, redirect_url
     for __ = 0, MAX_REDIRECTS do
         -- curl keeps cookies for bot checks that set one and redirect back in its own file, so ours go in a header
         local options = { { "no-location" }, { "cookie", cookie_file }, { "cookie-jar", cookie_file } }
@@ -91,7 +92,7 @@ function CurlTransport.fetchPage(request, trap_widget)
         if request.form then
             table.insert(options, { "data", request:formBody() })
         end
-        body, err, status, redirect_url = fetch(request, options, trap_widget)
+        body, err, status, final_url, redirect_url = fetch(request, options, trap_widget)
         if not (redirect_url and request:canGoTo(redirect_url)) then
             break
         end
@@ -103,7 +104,7 @@ function CurlTransport.fetchPage(request, trap_widget)
         })
     end
     FileUtil.removeFile(cookie_file)
-    return body, err, status
+    return body, err, status, final_url
 end
 
 -- download the request's file to path, holding KOReader up until it has: true, or nil and what went wrong

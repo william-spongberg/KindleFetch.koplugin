@@ -335,10 +335,15 @@ function CurlUtil.loginOptions(request)
     if not login then
         return nil
     end
-    return { { "user", login.username .. ":" .. login.password }, { "anyauth" } }
+    local options = { { "user", login.username .. ":" .. login.password }, { "anyauth" } }
+    -- which older ones would send on from https to http on the same host
+    if (request.url or request.urls[1]):find("^https:") and not CurlVersion.isAtLeast("7.83.0") then
+        table.insert(options, { "proto-redir", "=https" })
+    end
+    return options
 end
 
--- a command that fetches a page to page_file (even an error's), printing where it redirects, its status and exit code
+-- a command fetching a page to page_file (even an error's), printing its address, redirect if not followed and results
 function CurlUtil.fetchCommand(url, page_file, answer_timeout, page_timeout, config_file)
     local request = Request.new(url)
 
@@ -372,12 +377,16 @@ function CurlUtil.fetchCommand(url, page_file, answer_timeout, page_timeout, con
         return string.format(
             '(%s -w %s; exit_code=$?; rm -f %s; echo " $exit_code") 2>/dev/null',
             cmd,
-            ShellUtil.quote("%{redirect_url} %{http_code}"),
+            ShellUtil.quote("%{url_effective} %{redirect_url} %{http_code}"),
             table.concat(config_files, " ")
         )
     end
 
-    return string.format('(%s -w %s; echo " $?") 2>/dev/null', cmd, ShellUtil.quote("%{redirect_url} %{http_code}"))
+    return string.format(
+        '(%s -w %s; echo " $?") 2>/dev/null',
+        cmd,
+        ShellUtil.quote("%{url_effective} %{redirect_url} %{http_code}")
+    )
 end
 
 -- file downloadMultiple has curl write each transfer's result to

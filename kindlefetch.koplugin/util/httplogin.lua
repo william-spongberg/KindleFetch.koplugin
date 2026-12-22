@@ -176,12 +176,14 @@ function HttpLogin.request(url, headers, new_sink)
 
         local location = type(response_headers) == "table" and response_headers.location
         if not (ok and REDIRECTS[code] and type(location) == "string") then
-            return ok, code, response_headers, status
+            -- (with where it ended up too)
+            return ok, code, response_headers, status, url
         end
-        url = StringUtil.absoluteUrl(url, location)
-        if not StringUtil.isSafeUrl(url) then
-            return ok, code, response_headers, status
+        local next_url = StringUtil.absoluteUrl(url, location)
+        if not StringUtil.isSafeUrl(next_url) then
+            return ok, code, response_headers, status, url
         end
+        url = next_url
     end
     return nil, "too many redirects"
 end

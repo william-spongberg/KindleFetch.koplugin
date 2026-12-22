@@ -127,6 +127,21 @@ describe("LibrarySettings", function()
             assert.matches("^Added Will's Books", helper.lastNotification())
         end)
 
+        it("saves the https address its site redirects to, rather than the one typed", function()
+            web.pages["http://nas:8083/opds"] = function()
+                return "<html>Unauthorized</html>", nil, 401, "https://nas:8083/opds"
+            end
+            web.pages["https://nas:8083/opds"] = CALIBRE_WEB_FEED
+            LibrarySettings.add(onAdded)
+            typeAndTap({ "nas:8083/opds", "will", "secret" }, "Add")
+
+            local library = Settings:getLibraries()[1]
+            assert.are.equal("https://nas:8083/opds", library.url)
+            local LibrarySites = require("util.librarysites")
+            assert.are.equal("will", LibrarySites.loginFor("https://nas:8083/get/1").username)
+            assert.is_nil(LibrarySites.loginFor("http://nas:8083/get/1"))
+        end)
+
         it("doesn't log in without a username", function()
             web.pages["http://nas:8083/opds"] = CALIBRE_WEB_FEED
             LibrarySettings.add(onAdded)
