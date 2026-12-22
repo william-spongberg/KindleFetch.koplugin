@@ -51,8 +51,8 @@ describe("LibgenSearch", function()
             assert.are.equal(
                 mirrors[1]
                     .. "/index.php?req=dune%20messiah&res=100&columns%5B%5D=t&columns%5B%5D=a"
-                    .. "&columns%5B%5D=s&objects%5B%5D=f&topics%5B%5D=f&topics%5B%5D=l&topics%5B%5D=c"
-                    .. "&topics%5B%5D=m&topics%5B%5D=a&topics%5B%5D=s&covers=on&filesuns=all&page=2",
+                    .. "&columns%5B%5D=s&objects%5B%5D=f&topics%5B%5D=f&topics%5B%5D=r&topics%5B%5D=l"
+                    .. "&topics%5B%5D=c&topics%5B%5D=m&topics%5B%5D=a&topics%5B%5D=s&covers=on&filesuns=all&page=2",
                 searches()[1]
             )
         end)
@@ -112,7 +112,7 @@ describe("LibgenSearch", function()
             assert.is_truthy(helper.logged("info", '^searching Library Genesis for "dune" by author from page 1, in '))
         end)
 
-        it("maps every book type to a Library Genesis topic", function()
+        it("maps every book type to its Library Genesis topics", function()
             local params = LibgenSearch.buildParams(
                 "dune",
                 1,
@@ -122,7 +122,7 @@ describe("LibgenSearch", function()
             for topic in params:gmatch("topics%%5B%%5D=(%a)") do
                 table.insert(topics, topic)
             end
-            assert.are.same({ "f", "l", "c", "m", "a", "s" }, topics)
+            assert.are.same({ "f", "r", "l", "c", "m", "a", "s" }, topics)
         end)
 
         it("reads each book from the results table", function()

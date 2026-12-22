@@ -28,14 +28,14 @@ local FULL_PAGE = 25
 local MIN_BOOKS = 10
 -- ...or have read this many pages
 local MAX_PAGES = 5
--- Library Genesis topics for each preferred book type
+-- Library Genesis topics for each preferred book type, where Russian fiction is one of its own
 local TOPICS = {
-    fiction = "f",
-    nonfiction = "l",
-    comics = "c",
-    magazines = "m",
-    articles = "a",
-    standards = "s",
+    fiction = { "f", "r" },
+    nonfiction = { "l" },
+    comics = { "c" },
+    magazines = { "m" },
+    articles = { "a" },
+    standards = { "s" },
 }
 -- what Library Genesis calls languages the settings know by another name, telling neither kind of Chinese apart
 local LANGUAGE_NAMES = {
@@ -254,8 +254,8 @@ function LibgenSearch.buildParams(query, page, book_types, scope)
     end
     table.insert(params, "objects%5B%5D=f")
     for __, book_type in ipairs(book_types) do
-        if TOPICS[book_type] then
-            table.insert(params, "topics%5B%5D=" .. TOPICS[book_type])
+        for __, topic in ipairs(TOPICS[book_type] or {}) do
+            table.insert(params, "topics%5B%5D=" .. topic)
         end
     end
     table.insert(params, "covers=on")
