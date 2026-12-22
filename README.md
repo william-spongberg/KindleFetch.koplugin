@@ -40,7 +40,7 @@ Type a title, author or keyword, or tap **Recent** for one of your last 10 searc
 
 <img width="350" alt="Search box" src="docs/screenshots/03-search-dialog.png" /> <img width="350" alt="Message saying it's searching, with a button to cancel" src="docs/screenshots/04-searching.png" />
 
-Results appear as each site answers, labelled with the site they came from. Sites still searching are listed at the end, and **Load more** fetches further results.
+Results appear as each site answers, labelled with the site they came from. Sites still searching are listed at the end, as are any that failed, to tap to see why and try again. **Load more** fetches further results.
 
 <img width="350" alt="Search results while covers download" src="docs/screenshots/05-search-results-loading-covers.png" /> <img width="350" alt="Search results with covers" src="docs/screenshots/06-search-results.png" /> <img width="350" alt="Searching Internet Archive and Z-Library at once" src="docs/gifs/searching.gif" />
 

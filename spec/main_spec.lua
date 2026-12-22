@@ -1707,13 +1707,62 @@ describe("KindleFetch", function()
             assert.are.equal("Internet Archive", menus[1].source_name(emma))
         end)
 
-        it("says over the books found when a site fails", function()
+        it("lists a site that failed after the books found, saying why once tapped, and searching it again", function()
             search_results[1] = { { book("Dune") } }
             site_results.archive = { { nil, "request timed out" } }
             searchSites("x")
 
-            assert.are.same({ "Dune" }, itemTexts(menus[1]))
-            assert.are.equal("Searching Internet Archive failed: request timed out", helper.lastError())
+            local function tapFailed()
+                local items = menus[1].item_table
+                assert.are.same({ "Dune", "Internet Archive couldn't be searched" }, itemTexts(menus[1]))
+                items[#items].callback()
+                return helper.lastShown()
+            end
+            assert.are.equal("Internet Archive couldn't be searched", helper.lastNotification())
+            local failure = tapFailed()
+            assert.are.equal("Internet Archive: request timed out", failure.text)
+            assert.are.same({ { "Try again" } }, rowsOf(failure.other_buttons))
+
+            -- failing again
+            site_results.archive = { { nil, "no response" } }
+            andSearch(failure.other_buttons[1][1].callback)
+            assert.are.equal("Loading more books failed: no response", helper.lastError())
+            failure = tapFailed()
+            assert.are.equal("Internet Archive: no response", failure.text)
+
+            site_results.archive = { { { book("Emma") } } }
+            andSearch(failure.other_buttons[1][1].callback)
+            assert.are.same({ "Dune", "Emma" }, itemTexts(menus[1]))
+            assert.are.same({ { "x", 1 }, { "x", 1 }, { "x", 1 } }, archive_searches)
+            -- and only that site
+            assert.are.equal(1, #searches)
+        end)
+
+        it("lists a site that failed loading more after the books, leaving it out of the next", function()
+            search_results[1] = { { book("Dune") }, nil, 2 }
+            search_results[2] = { { book("Dune Messiah") }, nil, 3 }
+            site_results.archive = { { { book("Emma") }, nil, 2 }, { nil, "request timed out" } }
+            searchSites("x")
+            local items = menus[1].item_table
+            andSearch(items[#items].callback)
+
+            assert.are.equal("Internet Archive couldn't be searched", helper.lastNotification())
+            assert.are.same(
+                { "Dune", "Emma", "Dune Messiah", "Internet Archive couldn't be searched", "Load more" },
+                itemTexts(menus[1])
+            )
+            items = menus[1].item_table
+            search_results[3] = { { book("Children of Dune") } }
+            andSearch(items[#items].callback)
+            assert.are.equal(2, #archive_searches)
+
+            -- which carries on from the page that failed
+            items = menus[1].item_table
+            items[#items].callback()
+            site_results.archive[2] = { { book("Persuasion") } }
+            andSearch(helper.lastShown().other_buttons[1][1].callback)
+            assert.are.same({ "x", 2 }, archive_searches[3])
+            assert.are.same({ "Dune", "Emma", "Dune Messiah", "Children of Dune", "Persuasion" }, itemTexts(menus[1]))
         end)
 
         -- as it can be one that's only there at home, say
@@ -1722,13 +1771,13 @@ describe("KindleFetch", function()
             search_results[1] = { { book("Dune") } }
             site_results.archive = { { nil, unreachable }, { nil, unreachable } }
             searchSites("x")
-            assert.are.equal("Searching Internet Archive failed: " .. unreachable, helper.lastError())
+            assert.are.equal("Internet Archive couldn't be searched", helper.lastNotification())
 
-            local shown = #helper.state.shown
+            local notified = #helper.state.notifications
             searchSites("y")
-            for i = shown + 1, #helper.state.shown do
-                assert.are_not.equal("notice-warning", helper.state.shown[i].icon)
-            end
+            assert.are.equal(notified, #helper.state.notifications)
+            -- just listing it
+            assert.are.same({ "Dune", "Internet Archive couldn't be searched" }, itemTexts(menus[2]))
         end)
 
         -- once there are books to say so over
@@ -1737,8 +1786,8 @@ describe("KindleFetch", function()
             site_results.archive = { { { book("Emma") } } }
             searchSites("x")
 
-            assert.are.same({ "Emma" }, itemTexts(menus[1]))
-            assert.are.equal("Searching Library Genesis failed: request timed out", helper.lastError())
+            assert.are.same({ "Emma", "Library Genesis couldn't be searched" }, itemTexts(menus[1]))
+            assert.are.equal("Library Genesis couldn't be searched", helper.lastNotification())
         end)
 
         it("says why each site failed, when none found books", function()

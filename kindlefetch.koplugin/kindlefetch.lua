@@ -569,8 +569,10 @@ function KindleFetch:searchFrom(query, pages)
                 err = err or "search failed"
                 LogUtil.warn(string.format("search of %s for %q failed: %s", name, query, err))
                 table.insert(failures, { source = source, err = err })
-                -- over the others' books, where they're showing
-                if session.books then
+                -- listed after the others' books
+                session:setFailed(source, err, pages[source])
+                if self.view then
+                    self.view:refresh()
                     self:sayFailed(failures)
                 end
                 return
@@ -614,19 +616,31 @@ function KindleFetch:searchFrom(query, pages)
     })
 end
 
--- say which sites failed and why, emptying failures; an unreachable library once a session, as it may be only at home
+-- say which sites failed, emptying failures; an unreachable library once a session, as it may be only at home
 function KindleFetch:sayFailed(failures)
+    local sources = {}
     for __, failure in ipairs(failures) do
-        if failure.err ~= Errors.LIBRARY_UNREACHABLE or not unreachable_said[failure.source] then
-            NotifyUtil.error(T(_("Searching %1 failed: %2"), Sites[failure.source].NAME, failure.err))
-        end
-        if failure.err == Errors.LIBRARY_UNREACHABLE then
+        if failure.err ~= Errors.LIBRARY_UNREACHABLE then
+            table.insert(sources, failure.source)
+        elseif not unreachable_said[failure.source] then
             unreachable_said[failure.source] = true
+            table.insert(sources, failure.source)
         end
     end
     for i = #failures, 1, -1 do
         failures[i] = nil
     end
+    if #sources > 0 then
+        NotifyUtil.info(T(_("%1 couldn't be searched"), MultiSearch.sitesName(sources)))
+    end
+end
+
+-- say why the site listed after the books as having failed did, with what fixes it, then searching it again
+function KindleFetch:explainFailed(source)
+    local failed = self.session.failed[source]
+    ErrorFixes.show(siteFailure({ source = source, err = failed.err }), failed.err, function()
+        self:loadMoreBooks({ [source] = failed.page })
+    end)
 end
 
 -- add the books a site has found to the session's, showing them once they're the first
@@ -851,18 +865,18 @@ function KindleFetch:showBooks(session)
     self.view = view
 end
 
--- load the next pages (see SearchSession.pagesToLoad), adding books as each site finds them, turning to the first shown
-function KindleFetch:loadMoreBooks()
+-- load pages, or the next ones (see SearchSession.pagesToLoad), adding books as they're found, turning to the first
+function KindleFetch:loadMoreBooks(pages)
     local session = self.session
-    if not session:hasMore() then
+    pages = pages or session:pagesToLoad()
+    if next(pages) == nil then
         NotifyUtil.message(_("No more books found"))
         return
     end
 
     local query = session.query
-    local pages = session:pagesToLoad()
     if not self:canSearchNow(query, pages, function()
-        self:loadMoreBooks()
+        self:loadMoreBooks(pages)
     end) then
         return
     end
@@ -884,9 +898,14 @@ function KindleFetch:loadMoreBooks()
                     string.format("loading more books from %s for %q failed: %s", Sites[source].NAME, query, err)
                 )
                 table.insert(failures, { source = source, err = err })
+                -- (where it's tried again from the results)
+                if session.failed[source] then
+                    session:setFailed(source, err, pages[source])
+                end
                 return
             end
             session.next_pages[source] = next_page
+            session.failed[source] = nil
             results_read = results_read + (read or 0)
             if #books == 0 then
                 return
@@ -902,6 +921,12 @@ function KindleFetch:loadMoreBooks()
             found = found + #books
         end,
         on_done = function()
+            -- listed after the books the others found, as when searching
+            if found > 0 then
+                for __, failure in ipairs(failures) do
+                    session:setFailed(failure.source, failure.err, pages[failure.source])
+                end
+            end
             if self.view then
                 self.view:finish()
             end
@@ -919,7 +944,7 @@ function KindleFetch:loadMoreBooks()
                         ),
                         failures[1].err,
                         function()
-                            self:loadMoreBooks()
+                            self:loadMoreBooks(pages)
                         end
                     )
                 else
@@ -943,7 +968,7 @@ function KindleFetch:loadMoreBooks()
                 )
                 return
             end
-            if session:hasMore() then
+            if session:hasMore() and results_read > 0 then
                 -- there are more results to look through
                 NotifyUtil.message(
                     T(

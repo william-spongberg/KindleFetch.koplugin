@@ -18,6 +18,8 @@ function SearchSession.new(query, sources)
         books = nil,
         -- the page to carry on from on each site with more, by its name (see MultiSearch.start)
         next_pages = {},
+        -- the sites that failed, by their names, each with why, as err, and the page that did, to search again
+        failed = {},
         several_sites = #sources > 1,
         -- the text looked for in the books (see isShown), and the values of theirs hidden, by filter (see BookFilter)
         filter = nil,
@@ -25,6 +27,12 @@ function SearchSession.new(query, sources)
         -- whether each book has been downloaded, by id, as naming it reads the file systems mounted
         downloaded = {},
     }, SearchSession)
+end
+
+-- keep that searching a site's page failed with err, leaving it out of what's loaded next until it's searched again
+function SearchSession:setFailed(source, err, page)
+    self.failed[source] = { err = err, page = page }
+    self.next_pages[source] = nil
 end
 
 -- add the books a site has found, returning whether they're the first
