@@ -62,6 +62,43 @@ describe("StringUtil", function()
             assert.are.equal("Dune - House Atreides", StringUtil.cleanTitle("Dune - House Atreides(Boom 2020)"))
         end)
 
+        -- without which volume 2 was taken for volume 1, already downloaded
+        it("keeps what tells books with the same title apart in brackets", function()
+            for _, title in ipairs({
+                "Les Misérables (Volume 2)",
+                "Les Misérables [Tome II]",
+                "Memorie delle Famiglie Nobili (Vol6)",
+                "Der Herr der Ringe (2. Band)",
+                "Calculus (3rd Edition)",
+                "Physics (Std12 - English Medium)",
+                "Adam Magazine (Volume 4, Number 4)",
+                "The Count of Monte Cristo (The Wild and Wanton Edition Volume 1)",
+                "Life and Character (Part One)",
+                "Life and Character (Book 2)",
+                "Life and Character (1 of 3)",
+                "Battle Angel Alita (1–9)",
+            }) do
+                assert.are.equal(title, StringUtil.cleanTitle(title .. " [Penguin, 1990]"))
+                assert.are.equal(title, StringUtil.cleanFileName(title))
+            end
+        end)
+
+        it("leaves out series, years and all else", function()
+            for _, bracket in ipairs({
+                "(Dune Chronicles 1)",
+                "(Dune Chronicles #1)",
+                "(1965)",
+                "(1646-1668)",
+                "(Part of the Dune Saga)",
+                "(Boxed Set)",
+                "[COMPLETE]",
+                "()",
+            }) do
+                assert.are.equal("Dune", StringUtil.cleanTitle("Dune " .. bracket))
+                assert.are.equal("Dune", StringUtil.cleanFileName("Dune " .. bracket))
+            end
+        end)
+
         it("keeps a title that is all in brackets", function()
             assert.are.equal("[Untitled]", StringUtil.cleanTitle(" [Untitled] "))
         end)
@@ -98,7 +135,7 @@ describe("StringUtil", function()
     end)
 
     it("makes titles safe to use as file names", function()
-        assert.are.equal("Dune- Messiah", StringUtil.cleanFileName("Dune: Messiah (Book 2)"))
+        assert.are.equal("Dune- Messiah", StringUtil.cleanFileName("Dune: Messiah (Ace)"))
         -- which was left empty, naming the book's file only for its type, which hid it
         assert.are.equal("[Poems]", StringUtil.cleanFileName("[Poems]"))
         assert.are.equal("(Untitled) [2020]", StringUtil.cleanFileName(" (Untitled) [2020] "))

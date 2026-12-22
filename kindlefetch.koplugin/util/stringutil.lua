@@ -75,13 +75,70 @@ function StringUtil.removeParentheses(text)
     return text
 end
 
+-- each word in a list of them, for looking them up
+local function wordSet(list)
+    local set = {}
+    for word in list:gmatch("%S+") do
+        set[word] = true
+    end
+    return set
+end
+
+-- what's numbered in books with the same title: volumes, editions and school years, as they're called in small letters
+local VOLUME_WORDS = wordSet(
+    "vol vols volume volumes v part parts pt band bd teil tome t partie tomo parte tom deel bind том часть 巻 卷 册 권 "
+        .. "edition editions ed édition edición auflage aufl ausgabe std class grade level"
+)
+-- and what else can be beside a number that's all there is in brackets, as in "(Book 1 of 3)"
+local COUNT_WORDS = wordSet("book books bk buch livre libro книга no nr number issue of and to")
+-- numbers as words, and what follows ones like 2nd
+local NUMBER_WORDS = wordSet(
+    "one two three four five six seven eight nine ten first second third fourth fifth sixth seventh eighth ninth tenth "
+        .. "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx"
+)
+local ORDINAL_ENDINGS = wordSet("st nd rd th er re e ème")
+
+-- whether what's in brackets tells books with the same title apart, e.g. "(Volume 2)", "(2nd Edition)" or "(1 of 3)",
+-- rather than being a year, or a series, even with its number, e.g. "(Dune Chronicles, Book 1)"
+local function tellsApart(bracket)
+    local words = {}
+    -- (with a number apart from the letters beside it, as in "Vol2", and dashes like – left out)
+    local text = StringUtil.lower(bracket):gsub("\226\128[\144-\175]", " "):gsub("%d+", " %0 ")
+    for word in text:gmatch("[%w\128-\255]+") do
+        if not (ORDINAL_ENDINGS[word] and (words[#words] or ""):find("^%d+$")) then
+            table.insert(words, word)
+        end
+    end
+    local numbered, named = false, false
+    for i, word in ipairs(words) do
+        local beside_volume = VOLUME_WORDS[words[i - 1]] or VOLUME_WORDS[words[i + 1]]
+        if NUMBER_WORDS[word] or word:find("^%d%d?%d?$") or word:find("^%d+$") and VOLUME_WORDS[words[i - 1]] then
+            if beside_volume then
+                return true
+            end
+            numbered = true
+        elseif not (VOLUME_WORDS[word] or COUNT_WORDS[word]) then
+            named = true
+        end
+    end
+    return numbered and not named
+end
+
+-- a title without what's in brackets, which Library Genesis adds its series in, but for what tells volumes apart
+local function withoutBrackets(title)
+    local function kept(space, bracket)
+        return tellsApart(bracket) and space .. bracket or ""
+    end
+    return (title:gsub("(%s*)(%([^)]*%))", kept):gsub("(%s*)(%[[^%]]*%])", kept))
+end
+
 -- a title as it's written, for showing on screen, without what Library Genesis adds in brackets (such as its series)
 function StringUtil.cleanTitle(text)
     if not StringUtil.assertValidString(text) then
         return ""
     end
 
-    local title = StringUtil.trim(StringUtil.collapseWhitespace(StringUtil.removeParentheses(text)))
+    local title = StringUtil.trim(StringUtil.collapseWhitespace(withoutBrackets(text)))
     -- unless that's all there is of it
     if title == "" then
         title = StringUtil.trim(StringUtil.collapseWhitespace(text))
@@ -227,7 +284,7 @@ function StringUtil.cleanFileName(text)
         return ""
     end
 
-    local name = safeFileName(StringUtil.removeParentheses(text))
+    local name = safeFileName(withoutBrackets(text))
     if name == "" then
         name = safeFileName(text)
     end
