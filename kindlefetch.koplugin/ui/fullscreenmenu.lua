@@ -20,7 +20,7 @@ function FullScreenMenu.new(MenuClass, options)
     local menu = MenuClass:new(options)
 
     -- listed again on the same page (see Menu.switchItemTable), the row in focus stays so once the arrow keys have been
-    -- used, as KOReader goes back to the first
+    -- used, or goes to the entry turned to, as KOReader goes back to the first
     local onFocusMove, switchItemTable, updateItems = menu.onFocusMove, menu.switchItemTable, menu.updateItems
     function menu:onFocusMove(args)
         self.has_focus = true
@@ -29,8 +29,9 @@ function FullScreenMenu.new(MenuClass, options)
     function menu:switchItemTable(title, items, itemnumber, ...)
         self.title = title or self.title
         self.stays_on_page = itemnumber == -1
+        self.entry_turned_to = items and items[itemnumber]
         switchItemTable(self, title, items, itemnumber, ...)
-        self.stays_on_page = false
+        self.stays_on_page, self.entry_turned_to = false, nil
     end
     function menu:updateItems(select_number, ...)
         local focused = self.has_focus
@@ -39,6 +40,12 @@ function FullScreenMenu.new(MenuClass, options)
         updateItems(self, select_number, ...)
         if focused then
             self:moveFocusTo(focused.x, focused.y)
+        elseif self.has_focus and self.entry_turned_to then
+            for y, row in ipairs(self.layout) do
+                if row[1] and row[1].entry == self.entry_turned_to then
+                    self:moveFocusTo(1, y)
+                end
+            end
         end
     end
     -- laid out for the screen's new size, as in Android's split screen, on the page with what was at this one's top

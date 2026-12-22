@@ -83,6 +83,14 @@ describe("FullScreenMenu", function()
             assert.are.equal(3, menu.selected.y)
         end)
 
+        -- as once more books have loaded, where it went back to one seen before
+        it("goes to the entry turned to", function()
+            local entries = { {}, {}, {} }
+            menu:onFocusMove({ 0, 1 })
+            menu:switchItemTable(nil, entries, 3)
+            assert.are.equal(3, menu.selected.y)
+        end)
+
         it("goes to the first on turning to another page, or listing something else", function()
             menu:onFocusMove({ 0, 2 })
             menu:updateItems(1, true)

@@ -17,7 +17,9 @@ local ImageWidget = require("ui/widget/imagewidget")
 local Blitbuffer = require("ffi/blitbuffer")
 local UIManager = require("ui/uimanager")
 local StringUtil = require("util.stringutil")
-local Screen = require("device").screen
+local Device = require("device")
+local Event = require("ui/event")
+local Screen = Device.screen
 local TextWidget = require("ui/widget/textwidget")
 local CoverCache = require("cache.covercache")
 local CoverPlaceholder = require("ui.coverplaceholder")
@@ -339,6 +341,10 @@ function BookMenu:updateItems(select_number, no_recalculate_dimen)
         end
     end
 
+    -- (as KOReader moves keys to a book without the title bar's second button hearing of it, which stayed black)
+    if Device:hasDPad() and self.title_bar and self.title_bar.right_button then
+        self.title_bar.right_button:handleEvent(Event:new("Unfocus"))
+    end
     self:updatePageInfo(select_number)
     self:mergeTitleBarIntoLayout()
 

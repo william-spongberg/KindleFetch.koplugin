@@ -1,5 +1,6 @@
 local Blitbuffer = require("ffi/blitbuffer")
 local CenterContainer = require("ui/widget/container/centercontainer")
+local FocusManager = require("ui/widget/focusmanager")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
@@ -19,6 +20,7 @@ local Size = require("ui/size")
 local Geom = require("ui/geometry")
 local Device = require("device")
 local Screen = Device.screen
+local Event = require("ui/event")
 local UIManager = require("ui/uimanager")
 local BD = require("ui/bidi")
 local util = require("util")
@@ -59,7 +61,8 @@ local LABEL_FACE = Font:getFace("cfont", 14)
 -- have Back, on devices with one, call close
 local function closeOnBack(container, close)
     if Device:hasKeys() then
-        container.key_events = { Close = { { Device.input.group.Back } } }
+        container.key_events = container.key_events or {}
+        container.key_events.Close = { { Device.input.group.Back } }
     end
     function container.onClose()
         close()
@@ -84,9 +87,10 @@ function DownloadPrompt.new(book, filepath, on_download, on_read)
     self.on_read = on_read
     self.fullscreen_cover_shown = false
 
-    -- wrap everything in InputContainer to handle outside taps
+    -- wrap everything to handle outside taps
     local parent_ref = self
-    self.outer_container = InputContainer:new {}
+    -- (with keys to move between what can be tapped, see layOutKeys)
+    self.outer_container = FocusManager:new {}
     function self.outer_container.onTapOutside(__, __, ges)
         if ges.pos:notIntersectWith(parent_ref.frame.dimen) then
             parent_ref:close()
@@ -159,6 +163,34 @@ function DownloadPrompt:build()
         self.frame,
     }
     self.outer_container[1] = self.container
+    self:layOutKeys()
+end
+
+-- what keys move between, on devices with them: the cover, the folder and the buttons, starting from the first of these
+function DownloadPrompt:layOutKeys()
+    if not Device:hasDPad() then
+        return
+    end
+    local manager = self.outer_container
+    local layout = { { self.path_widget }, self.button_table.buttons_layout[1] }
+    if self.cover_container then
+        table.insert(layout, 1, { self.cover_container })
+    end
+    -- the same one as before, counted from the last, as the cover can come later, unless it's gone
+    local x, y = 1, #layout
+    if manager.layout then
+        y = math.max(1, #layout - (#manager.layout - manager.selected.y))
+        x = layout[y][manager.selected.x] and manager.selected.x or 1
+    end
+    manager.layout, manager.selected = layout, { x = x, y = y }
+    -- (which moves between them, rather than the buttons doing it too)
+    self.button_table.layout = nil
+    for __, row in ipairs(layout) do
+        for __, item in ipairs(row) do
+            item:handleEvent(Event:new("Unfocus"))
+        end
+    end
+    layout[y][x]:handleEvent(Event:new("Focus"))
 end
 
 -- the book's details over the buttons, laid out again once either changes, as a group keeps the sizes it was given
@@ -272,12 +304,18 @@ function DownloadPrompt:buildCover()
             parent_ref:toggleFullscreenCover()
             return true
         end
-        self.cover_container[1] = CenterContainer:new {
-            dimen = Geom:new {
-                w = COVER_WIDTH,
-                h = COVER_HEIGHT,
+        self.cover_container[1] = FrameContainer:new {
+            bordersize = 0,
+            padding = 0,
+            focusable = true,
+            focus_inner_border = true,
+            CenterContainer:new {
+                dimen = Geom:new {
+                    w = COVER_WIDTH,
+                    h = COVER_HEIGHT,
+                },
+                cover_image,
             },
-            cover_image,
         }
         self.cover = self.cover_container
     elseif CoverCache:isComing(self.book) then
@@ -288,6 +326,7 @@ end
 function DownloadPrompt:refreshCover()
     self:buildCover()
     self.body[1] = self:buildContent()
+    self:layOutKeys()
     UIManager:setDirty(self.outer_container, function()
         return "ui", self.frame.dimen
     end)
@@ -559,6 +598,7 @@ function DownloadPrompt:choosePath()
             -- which may have the book already, or not, unlike the one before
             self:buildButtons()
             self.frame[1] = self:layOut()
+            self:layOutKeys()
 
             -- where it is and was, with what was behind it, as it may be smaller now (which KOReader only sees afresh)
             local was = self.frame.dimen

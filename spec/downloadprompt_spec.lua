@@ -190,6 +190,27 @@ describe("DownloadPrompt", function()
         assert.is_true(helper.wasClosed(prompt.outer_container))
     end)
 
+    -- where only the buttons could be
+    it("has the cover, folder and buttons to move between with keys, starting from the buttons", function()
+        assert.is_nil(newPrompt().outer_container.layout)
+
+        helper.stubs.device.dpad = true
+        local prompt = newPrompt()
+        local manager = prompt.outer_container
+        assert.are.same({ x = 1, y = 2 }, manager.selected)
+        assert.are.equal(prompt.path_widget, manager.layout[1][1])
+        assert.are.equal("Cancel", manager.layout[2][1].text)
+        assert.is_nil(prompt.button_table.layout)
+        assert.is_true(manager.layout[2][1].focused)
+
+        -- the folder stays the one that's chosen once the cover comes
+        manager.selected.y = 1
+        cacheCover()
+        prompt:refreshCover()
+        assert.are.equal(prompt.cover_container, manager.layout[1][1])
+        assert.are.equal(prompt.path_widget, manager.layout[manager.selected.y][1])
+    end)
+
     -- as KOReader's own dialogs do, rather than flashing the whole screen each time
     it("only refreshes the part of the screen it takes up when shown and closed", function()
         local prompt = newPrompt()
@@ -579,7 +600,7 @@ describe("DownloadPrompt", function()
                 assert.is_true(prompt.fullscreen_cover_shown)
                 assert.are.equal(prompt.fullscreen_container, helper.lastShown())
                 assert.are.equal(CoverCache:getFullSize(book), prompt.fullscreen_file)
-                assert.are.equal(CoverCache:getFullSize(book), prompt.cover_container[1][1].file)
+                assert.are.equal(CoverCache:getFullSize(book), prompt.cover_container[1][1][1].file)
                 assert.are.equal(1, #runs)
                 -- no longer saying it's loading
                 assert.is_true(helper.wasClosed(loadingNotices()[1]))

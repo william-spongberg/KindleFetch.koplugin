@@ -167,6 +167,13 @@ local function widgetClass()
         self.text = text
     end
 
+    -- (noting whether it's the one that keys have moved to)
+    function Widget:handleEvent(event)
+        if event.name == "Focus" or event.name == "Unfocus" then
+            self.focused = event.name == "Focus"
+        end
+    end
+
     -- laying a widget out again once what it says has changed, as KOReader's do
     function Widget:init() end
     function Widget:free() end
@@ -269,6 +276,10 @@ local function createStubs(state)
         -- whether it has keys, such as Back, rather than only a touch screen
         hasKeys = function(self)
             return self.keys
+        end,
+        -- and ones to move between things with
+        hasDPad = function(self)
+            return self.dpad
         end,
         isSDL = function(self)
             return self.sdl
@@ -843,6 +854,10 @@ local function createStubs(state)
     -- its rows listed again, with the first in focus unless another is given, which the arrow keys move
     function stubs.Menu:updateItems(select_number)
         self.selected = { x = 1, y = select_number or 1 }
+        self.layout = {}
+        for i, item in ipairs(self.item_table or {}) do
+            self.layout[i] = { { entry = item } }
+        end
     end
     function stubs.Menu:moveFocusTo(x, y)
         self.selected = { x = x, y = y }
@@ -1050,6 +1065,7 @@ function helper.reset()
                 self.layout[i][j] = Button:new(options)
             end
         end
+        self.buttons_layout = self.layout
     end
     function ButtonTable:getButtonById(id)
         for _, row in ipairs(self.buttons) do
