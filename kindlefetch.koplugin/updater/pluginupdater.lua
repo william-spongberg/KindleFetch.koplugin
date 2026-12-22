@@ -57,7 +57,8 @@ end
 -- the version, release notes and date in github's description of a release, or nil and why not
 local function parseRelease(release)
     local tag = tostring(release.tag_name):gsub("^v", "")
-    local version = VersionUtil.parseVersion(tag)
+    -- (only digits and dots, as it goes into the address it downloads from)
+    local version = tag:match("^[%d.]+$") and VersionUtil.parseVersion(tag)
     if not version then
         LogUtil.warn("could not read the version of the release tagged", tag)
         return nil, T(_("the latest release's version can't be read (%1)"), tag)
@@ -179,8 +180,22 @@ local function downloadPluginRelease(version_str)
     return zip_path
 end
 
--- unzip into folder with KOReader's archiver where it has one, as stock Android before 9 has no unzip, otherwise unzip
+-- whether there's a link anywhere in folder
+local function hasLink(folder)
+    for __, name in ipairs(FileUtil.listDir(folder) or {}) do
+        local path = folder .. "/" .. name
+        local mode = lfs.symlinkattributes(path, "mode")
+        if mode == "link" or mode == "directory" and hasLink(path) then
+            return true
+        end
+    end
+    return false
+end
+
+-- unzip into folder with KOReader's archiver where it has one, as stock Android before 9 has no unzip, otherwise unzip,
+-- but nothing with a link in it, as no release has one, and what's unzipped after it could go anywhere it leads
 local function extract(zip_path, folder)
+    local LINKED = _("it has links in it, which Kindle Fetch's releases don't")
     local has_archiver, Archiver = pcall(require, "ffi/archiver")
     if has_archiver and type(Archiver) == "table" and Archiver.Reader then
         local archive = Archiver.Reader:new()
@@ -190,6 +205,11 @@ local function extract(zip_path, folder)
         end
         local extracted = true
         for entry in archive:iterate() do
+            if entry.mode == "link" then
+                LogUtil.warn("not installing", zip_path .. ", as it has a link in it:", entry.path)
+                archive:close()
+                return nil, LINKED
+            end
             if not archive:extractToPath(entry.path, folder .. "/" .. entry.path) then
                 extracted = false
                 break
@@ -210,6 +230,11 @@ local function extract(zip_path, folder)
     )
     if not ok then
         return nil, T(_("it couldn't be unzipped (%1)"), err)
+    end
+    -- (which unzip makes last)
+    if hasLink(folder) then
+        LogUtil.warn("not installing", zip_path .. ", as it has a link in it")
+        return nil, LINKED
     end
     return true
 end

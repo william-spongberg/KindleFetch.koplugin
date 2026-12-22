@@ -324,6 +324,11 @@ for _, layout in ipairs(LAYOUTS) do
                 latestRelease("nightly")
                 checkForUpdates()
                 assert.are.equal(0, #helper.state.shown)
+
+                -- which was downloaded from another repository
+                latestRelease("v9.9/../../../../../someone/else/releases/download/v9.9")
+                checkForUpdates()
+                assert.are.equal(0, #helper.state.shown)
             end)
 
             it("skips the check in the emulator", function()
@@ -535,8 +540,8 @@ for _, layout in ipairs(LAYOUTS) do
                 assert.is_false(helper.exists(plugin_path .. "/stale.lua"))
             end)
 
-            -- as not every device has unzip (stock Android before 9 doesn't, so updating failed there every time)
-            it("unzips the release with KOReader's own archiver where it has one", function()
+            -- KOReader's archiver, with unzip instead, whose entries have the given modes, returning what it opens
+            local function stubArchiver(modes)
                 local opened = {}
                 helper.stub("ffi/archiver", {
                     Reader = {
@@ -552,7 +557,7 @@ for _, layout in ipairs(LAYOUTS) do
                             local pipe = io.popen("unzip -Z1 " .. helper.quote(self.path))
                             local entries = {}
                             for line in pipe:lines() do
-                                table.insert(entries, { path = line })
+                                table.insert(entries, { path = line, mode = modes and modes[line] or "file" })
                             end
                             pipe:close()
                             local i = 0
@@ -580,6 +585,12 @@ for _, layout in ipairs(LAYOUTS) do
                         close = function() end,
                     },
                 })
+                return opened
+            end
+
+            -- as not every device has unzip (stock Android before 9 doesn't, so updating failed there every time)
+            it("unzips the release with KOReader's own archiver where it has one", function()
+                local opened = stubArchiver()
                 helper.stubExecute("unzip -q", function()
                     error("unzipped with unzip")
                 end)
@@ -587,6 +598,40 @@ for _, layout in ipairs(LAYOUTS) do
 
                 assert.are.equal(1, #opened)
                 assert.are.equal("-- v0.4\n", helper.readFile(plugin_path .. "/main.lua"))
+            end)
+
+            -- through which what's unzipped after it could end up outside the plugin's folder
+            describe("doesn't install a release with a link in it", function()
+                local function linkInRelease()
+                    local build_dir = helper.tmpdir("linked-release")
+                    helper.writeFile(build_dir .. "/kindlefetch.koplugin/main.lua", "-- v0.4\n")
+                    helper.run("mkdir " .. helper.quote(build_dir .. "/kindlefetch.koplugin/util"))
+                    helper.run("ln -s ../../../outside " .. helper.quote(build_dir .. "/kindlefetch.koplugin/util/out"))
+                    release_zip = helper.abs(build_dir) .. "/release.zip"
+                    helper.run("cd " .. helper.quote(build_dir) .. " && zip -qry release.zip kindlefetch.koplugin")
+                end
+
+                local function refused()
+                    assert.are.equal("0.3\n", helper.readFile(plugin_path .. "/version.txt"))
+                    assert.is_false(helper.exists(plugin_path .. ".new"))
+                    assert.are.equal(
+                        "Updating Kindle Fetch failed: it has links in it, which Kindle Fetch's releases don't",
+                        helper.lastError()
+                    )
+                end
+
+                it("unzipped with unzip", function()
+                    linkInRelease()
+                    acceptUpdate()
+                    refused()
+                end)
+
+                it("unzipped with KOReader's archiver", function()
+                    linkInRelease()
+                    stubArchiver({ ["kindlefetch.koplugin/util/out"] = "link" })
+                    acceptUpdate()
+                    refused()
+                end)
             end)
 
             it("does nothing when the user cancels", function()
@@ -783,6 +828,7 @@ for _, layout in ipairs(LAYOUTS) do
                     release("v0.4", "2026-09-30", "## Fixes\r\n- fixed updates on android"),
                     release("v0.10", "2026-12-24"),
                     release("nightly"),
+                    release("v0.11-beta", "2026-12-25"),
                     release("v0.3", "2026-07-19"),
                     release("v0.1", "2026-07-06"),
                 })
