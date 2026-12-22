@@ -969,20 +969,22 @@ describe("KindleFetch", function()
 
                 -- until something has been found from the search box that's open
                 search_results[1] = { { book("Dune") } }
-                local enabled = false
-                plugin.search_box.button_table = {
-                    getButtonById = function(_, id)
-                        assert.are.equal("recent", id)
-                        return {
-                            enable = function()
-                                enabled = true
-                            end,
-                        }
-                    end,
-                }
                 plugin.search_box.input_text = "dune"
                 andSearch(button(plugin.search_box, "Search").callback)
-                assert.is_true(enabled)
+                assert.is_true(button(plugin.search_box, "Recent").enabled)
+            end)
+
+            -- as Clear Cache does, from the settings opened over the search box
+            it("can't be chosen once they've been cleared", function()
+                settings.recent_searches = { "emma" }
+                local plugin = openUI()
+                plugin:setupUI()
+                settings.recent_searches = {}
+                button(plugin.search_box, "Recent").callback()
+
+                assert.are.equal(plugin.search_box, helper.lastShown())
+                assert.are.equal("No recent searches", helper.lastNotification())
+                assert.is_false(button(plugin.search_box, "Recent").enabled)
             end)
         end)
 

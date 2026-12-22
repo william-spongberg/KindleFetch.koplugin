@@ -358,9 +358,17 @@ end
 
 -- the searches made recently, to choose one to search for again
 function KindleFetch:showRecentSearches()
+    local recent = KindleFetchSettings:getRecentSearches()
+    -- cleared since the search box opened (KOReader can't show a dialog without buttons)
+    if #recent == 0 then
+        self.box:updateRecent()
+        NotifyUtil.info(_("No recent searches"))
+        return
+    end
+
     local dialog
     local buttons = {}
-    for __, query in ipairs(KindleFetchSettings:getRecentSearches()) do
+    for __, query in ipairs(recent) do
         table.insert(buttons, {
             {
                 text = query,
@@ -634,7 +642,7 @@ end
 function KindleFetch:rememberSearch(query)
     KindleFetchSettings:addRecentSearch(query)
     if self.box then
-        self.box:enableRecent()
+        self.box:updateRecent()
     end
 end
 

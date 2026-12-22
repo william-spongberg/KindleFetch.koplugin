@@ -159,11 +159,12 @@ function SearchBox:sitesButtonText()
     return sitesText(#sources > 0 and sources or self.sources)
 end
 
--- turn Recent on once there's a search to choose from, as there may have been none
-function SearchBox:enableRecent()
+-- turn Recent on once there's a search to choose from, or off once they've been cleared
+function SearchBox:updateRecent()
     local recent = self.dialog.button_table and self.dialog.button_table:getButtonById("recent")
     if recent then
-        recent:enable()
+        recent:enableDisable(#KindleFetchSettings:getRecentSearches() > 0)
+        UIManager:setDirty(self.dialog, "ui")
     end
 end
 

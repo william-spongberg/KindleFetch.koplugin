@@ -481,6 +481,9 @@ local function createStubs(state)
                                 function b:disable()
                                     self.enabled = false
                                 end
+                                function b:enableDisable(enable)
+                                    self.enabled = enable
+                                end
                                 function b:setText(text)
                                     self.text = text
                                 end
