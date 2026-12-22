@@ -267,8 +267,7 @@ end
 function SearchBox:showList(dialog)
     self.dialog:onCloseKeyboard()
     -- (which could land beside the box, closing that too and losing what was typed)
-    SecondTap.ignoreOnClosing(dialog)
-    UIManager:show(dialog)
+    SecondTap.show(dialog)
 end
 
 -- tick the sites searched from now on (Z-Library only once logged into, logging in on ticking), keeping at least one

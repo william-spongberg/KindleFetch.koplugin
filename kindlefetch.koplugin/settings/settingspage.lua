@@ -346,8 +346,7 @@ function SettingsPage:changeCacheExpiry(title, current_days, save)
     end
 
     menu = self:newMenu(title, items)
-    SecondTap.ignoreOnClosing(menu)
-    UIManager:show(menu)
+    SecondTap.show(menu)
 end
 
 -- what's wrong with a proxy's address, or nil where KOReader and curl can both go through it: an http one with a port
@@ -417,7 +416,7 @@ function SettingsPage:changeProxy()
             },
         },
     }
-    UIManager:show(dialog)
+    SecondTap.show(dialog)
     dialog:onShowKeyboard()
 end
 
@@ -441,7 +440,7 @@ function SettingsPage:changeZlibAccount()
         return
     end
 
-    UIManager:show(ConfirmBox:new {
+    SecondTap.show(ConfirmBox:new {
         text = T(_("Log out of Z-Library (%1)?"), ZlibAccount:getEmail()),
         ok_text = _("Log out"),
         ok_callback = function()
@@ -650,7 +649,7 @@ end
 
 -- forget the saved searches, mirrors and covers, rather than their files having to be found and deleted by hand
 function SettingsPage:clearCache()
-    UIManager:show(ConfirmBox:new {
+    SecondTap.show(ConfirmBox:new {
         text = _("Clear the searches, mirrors and book covers that Kindle Fetch has saved?"),
         ok_text = _("Clear"),
         ok_callback = function()

@@ -87,8 +87,7 @@ function ZlibLogin.show(on_logged_in)
             },
         },
     }
-    SecondTap.ignoreOnClosing(dialog)
-    UIManager:show(dialog)
+    SecondTap.show(dialog)
     dialog:onShowKeyboard()
 end
 

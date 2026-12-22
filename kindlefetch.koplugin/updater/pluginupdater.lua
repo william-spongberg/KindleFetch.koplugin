@@ -14,6 +14,7 @@ local HttpUtil = require("util.httputil")
 local Request = require("util.request")
 local Errors = require("util.errors")
 local WaitingMessage = require("ui.waitingmessage")
+local SecondTap = require("ui.secondtap")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
 local VersionUtil = require("util.versionutil")
@@ -483,7 +484,7 @@ local function askToInstall(title, message, decline_text, on_declined, install_t
         end,
         buttons = { { button(decline_text, on_declined), button(install_text, on_accepted) } },
     }
-    UIManager:show(confirm_dialog)
+    SecondTap.show(confirm_dialog)
 end
 
 local function promptPluginUpdate(installed_version, available_update)

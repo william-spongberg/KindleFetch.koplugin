@@ -3,6 +3,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local Device = require("device")
 local UIManager = require("ui/uimanager")
 local HttpUtil = require("util.httputil")
+local SecondTap = require("ui.secondtap")
 local _ = require("gettext")
 
 local WaitingMessage = {}
@@ -75,8 +76,6 @@ function WaitingMessage.new(text, can_cancel)
                     text = _("Cancel"),
                     callback = function()
                         UIManager:close(message)
-                        -- so a second tap doesn't land on what's behind, e.g. beside the search box, closing it
-                        Device.input:inhibitInputUntil(0.3)
                         cancel()
                     end,
                 },
@@ -85,6 +84,8 @@ function WaitingMessage.new(text, can_cancel)
         -- as KOReader's Home key closes it, which left the wait going, and what it was waiting for shown once over
         tap_close_callback = cancel,
     }
+    -- (which could land beside the search box, closing it)
+    SecondTap.ignoreOnClosing(message)
     -- and as Back does, though a tap beside it doesn't (see dismissable)
     if Device:hasKeys() then
         message.key_events = message.key_events or {}

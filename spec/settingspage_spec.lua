@@ -855,6 +855,10 @@ describe("SettingsPage", function()
             assert.are.equal("Clear the searches, mirrors and book covers that Kindle Fetch has saved?", confirm.text)
             assert.are.equal("Clear", confirm.ok_text)
             assert.are.same({}, cleared)
+
+            -- and a second tap on Cancel doesn't ask again, tapping the setting behind it
+            helper.tap(confirm)
+            assert.are.equal(0.3, helper.state.input_inhibited)
         end)
 
         it("forgets the searches, mirrors and book covers that are saved", function()

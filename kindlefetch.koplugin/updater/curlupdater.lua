@@ -2,6 +2,7 @@ local Device = require("device")
 local UIManager = require("ui/uimanager")
 local InputDialog = require("ui/widget/inputdialog")
 local InfoMessage = require("ui/widget/infomessage")
+local SecondTap = require("ui.secondtap")
 local CurlVersion = require("util.curlversion")
 local FileUtil = require("util.fileutil")
 local HttpUtil = require("util.httputil")
@@ -218,7 +219,7 @@ local function promptCurlUpdate(current_version, min_version)
         },
     }
 
-    UIManager:show(confirm_dialog)
+    SecondTap.show(confirm_dialog)
 end
 
 -- check curl is at least MIN_VERSION, offering to update it, once turned down only if asked to or there's a newer one

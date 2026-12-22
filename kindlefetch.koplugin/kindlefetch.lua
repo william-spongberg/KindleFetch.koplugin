@@ -25,6 +25,7 @@ local BookChooser = require("ui.bookchooser")
 local WaitingMessage = require("ui.waitingmessage")
 local ZlibLogin = require("ui.zliblogin")
 local ErrorFixes = require("ui.errorfixes")
+local SecondTap = require("ui.secondtap")
 local SearchBox = require("ui.searchbox")
 local ResultsView = require("ui.resultsview")
 local SearchSession = require("api.searchsession")
@@ -392,7 +393,7 @@ function KindleFetch:showDownloads()
         title_align = "center",
         buttons = buttons,
     }
-    UIManager:show(dialog)
+    SecondTap.show(dialog)
 end
 
 -- the searches made recently, to choose one to search for again
@@ -802,19 +803,16 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
     if can_change_choices then
         table.insert(other_buttons, 1, choices)
     end
-    UIManager:show(ConfirmBox:new {
+    local explanation = ConfirmBox:new {
         text = text,
         -- (rather than a question)
         icon = found_nothing and "notice-info" or nil,
         no_ok_button = true,
         cancel_text = _("Close"),
-        -- (see offerToRead)
-        cancel_callback = function()
-            Device.input:inhibitInputUntil(0.3)
-        end,
         other_buttons = other_buttons,
         other_buttons_first = true,
-    })
+    }
+    SecondTap.show(explanation)
 end
 
 -- whether pages can be searched now: connected, or all saved before; else Wi-Fi is turned on, retrying once connected
@@ -1115,8 +1113,6 @@ function KindleFetch:offerToRead(title, filepath)
     local dialog
     local function close()
         UIManager:close(dialog)
-        -- so a second tap doesn't land on what's behind, e.g. another book in the results
-        Device.input:inhibitInputUntil(0.3)
     end
     local buttons = {
         {
@@ -1151,8 +1147,8 @@ function KindleFetch:offerToRead(title, filepath)
         title_align = "center",
         buttons = buttons,
     }
-    UIManager:show(dialog)
-    -- nor a tap meant for Hide, beneath the progress it takes the place of, open the book
+    SecondTap.show(dialog)
+    -- nor should a tap meant for Hide, beneath the progress it takes the place of, open the book
     Device.input:inhibitInputUntil(true)
 end
 

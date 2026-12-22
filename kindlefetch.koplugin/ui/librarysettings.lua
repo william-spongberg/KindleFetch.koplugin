@@ -12,6 +12,7 @@ local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
 local StringUtil = require("util.stringutil")
 local BackgroundTask = require("ui.backgroundtask")
+local SecondTap = require("ui.secondtap")
 local Errors = require("util.errors")
 local Guard = require("util.guard")
 local T = require("ffi/util").template
@@ -178,7 +179,7 @@ local function addFound(found, login, on_added)
         title_align = "center",
         buttons = buttons,
     }
-    UIManager:show(dialog)
+    SecondTap.show(dialog)
 end
 
 -- the username and password typed in, as a login (see LibrarySites), or nil where there's no username
@@ -238,7 +239,7 @@ function LibrarySettings.add(on_added, fields)
             },
         },
     }
-    UIManager:show(dialog)
+    SecondTap.show(dialog)
     dialog:onShowKeyboard()
 end
 
@@ -323,13 +324,13 @@ function LibrarySettings.edit(library, on_changed, fields)
             },
         },
     }
-    UIManager:show(dialog)
+    SecondTap.show(dialog)
     dialog:onShowKeyboard()
 end
 
 -- ask before removing the library, then call on_changed once it has been
 function LibrarySettings.remove(library, on_changed)
-    UIManager:show(ConfirmBox:new {
+    SecondTap.show(ConfirmBox:new {
         text = T(_("Remove %1 from Kindle Fetch? Its books won't be searched any more."), library.name),
         ok_text = _("Remove"),
         ok_callback = function()
@@ -404,7 +405,7 @@ function LibrarySettings.show(new_menu, on_changed)
                             },
                         },
                     }
-                    UIManager:show(dialog)
+                    SecondTap.show(dialog)
                 end,
             })
         end

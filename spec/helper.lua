@@ -1061,6 +1061,19 @@ function helper.reset()
             end,
         }
     end
+    -- a tap on one of its buttons (see helper.tap), or beside it
+    function ButtonDialog:handleEvent(event)
+        if event.tapped then
+            event.tapped()
+        end
+        return true
+    end
+    -- which closes KOReader's ConfirmBox, whichever of its buttons it was
+    package.loaded["ui/widget/confirmbox"].handleEvent = function(self, event)
+        ButtonDialog.handleEvent(self, event)
+        helper.stubs.uimanager:close(self)
+        return true
+    end
     -- the characters TextBoxWidget uses for bold text
     local TextBoxWidget = package.loaded["ui/widget/textboxwidget"]
     -- how many lines its text wraps over, at 10px a character as in getSize, and how tall each is
@@ -1085,6 +1098,11 @@ function helper.reset()
             return helper.state.reader_settings[key]
         end,
     }
+end
+
+-- tap one of dialog's buttons, given its callback (which a ConfirmBox's Close may not have)
+function helper.tap(dialog, callback)
+    dialog:handleEvent({ handler = "onGesture", tapped = callback })
 end
 
 -- replace a module with the given table

@@ -99,7 +99,7 @@ describe("WaitingMessage", function()
         message.dismiss_callback = function()
             called_off = true
         end
-        message.buttons[1][1].callback()
+        helper.tap(message, message.buttons[1][1].callback)
         assert.is_true(helper.wasClosed(message))
         assert.is_true(called_off)
         assert.are.equal(0.3, helper.state.input_inhibited)

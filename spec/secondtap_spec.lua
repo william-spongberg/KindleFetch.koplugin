@@ -14,8 +14,8 @@ describe("SecondTap", function()
                 return "handled"
             end,
         }
-        SecondTap.ignoreOnClosing(dialog)
-        require("ui/uimanager"):show(dialog)
+        SecondTap.show(dialog)
+        assert.are.equal(dialog, helper.lastShown())
     end)
 
     after_each(helper.cleanup)

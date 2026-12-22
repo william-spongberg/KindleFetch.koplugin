@@ -6,6 +6,7 @@ local KindleFetchSettings = require("settings.settings")
 local UrlApi = require("api.urlapi")
 local ZlibAccount = require("api.zlibaccount")
 local BackgroundTask = require("ui.backgroundtask")
+local SecondTap = require("ui.secondtap")
 local CurlVersion = require("util.curlversion")
 local HttpUtil = require("util.httputil")
 local FileUtil = require("util.fileutil")
@@ -171,7 +172,7 @@ function Diagnostics.show(tested)
             },
         },
     }
-    UIManager:show(viewer)
+    SecondTap.show(viewer)
 end
 
 -- the sites to test, as { url, name, opts (see HttpUtil.getBody), library }: mirrors as they are (see UrlApi)

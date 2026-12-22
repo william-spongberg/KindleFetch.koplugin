@@ -278,7 +278,7 @@ describe("Downloader", function()
             -- nor what's behind it, tapping its Cancel twice
             it("isn't answered by a second tap on what asked it", function()
                 assert.is_true(confirm.flush_events_on_show)
-                confirm.cancel_callback()
+                helper.tap(confirm)
                 assert.are.equal(0.3, helper.state.input_inhibited)
             end)
 

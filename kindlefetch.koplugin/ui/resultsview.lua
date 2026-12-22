@@ -283,8 +283,7 @@ function ResultsView:askForFilter()
             },
         },
     }
-    SecondTap.ignoreOnClosing(dialog)
-    UIManager:show(dialog)
+    SecondTap.show(dialog)
     dialog:onShowKeyboard()
 end
 
@@ -351,8 +350,7 @@ function ResultsView:showMenu()
     dialog = ButtonDialog:new {
         buttons = buttons,
     }
-    SecondTap.ignoreOnClosing(dialog)
-    UIManager:show(dialog)
+    SecondTap.show(dialog)
 end
 
 -- change the sites, languages, file types or book types chosen, from the results, then search again (see changeChoices)
@@ -395,8 +393,7 @@ function ResultsView:searchAgain()
             row,
         },
     }
-    SecondTap.ignoreOnClosing(dialog)
-    UIManager:show(dialog)
+    SecondTap.show(dialog)
 end
 
 return ResultsView

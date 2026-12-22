@@ -22,4 +22,10 @@ function SecondTap.ignoreOnClosing(dialog)
     end
 end
 
+-- show a dialog, ignoring it on whatever closes that
+function SecondTap.show(dialog)
+    SecondTap.ignoreOnClosing(dialog)
+    UIManager:show(dialog)
+end
+
 return SecondTap

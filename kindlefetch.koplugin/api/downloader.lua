@@ -7,6 +7,7 @@ local ConfirmBox = require("ui/widget/confirmbox")
 local LogUtil = require("util.logutil")
 local DownloadProgress = require("ui.downloadprogress")
 local DownloadPrompt = require("ui.downloadprompt")
+local SecondTap = require("ui.secondtap")
 local Transfer = require("api.transfer")
 local BackgroundTask = require("ui.backgroundtask")
 local HttpUtil = require("util.httputil")
@@ -294,7 +295,7 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
 
         -- ask before downloading over a book that's there (maybe another edition of the same title), as KOReader does
         LogUtil.info("asking before downloading over", confirmed_filepath)
-        UIManager:show(ConfirmBox:new {
+        local question = ConfirmBox:new {
             text = T(_("%1 already exists."), BD.filepath(confirmed_filepath)),
             ok_text = _("Overwrite"),
             ok_callback = function()
@@ -302,10 +303,8 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
             end,
             -- so that a second tap on Download again doesn't answer it, nor one on its Cancel land on what's behind it
             flush_events_on_show = true,
-            cancel_callback = function()
-                Device.input:inhibitInputUntil(0.3)
-            end,
-        })
+        }
+        SecondTap.show(question)
     end, open_existing)
 
     prompt:show()
