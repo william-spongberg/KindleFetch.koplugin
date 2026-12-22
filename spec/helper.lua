@@ -822,6 +822,7 @@ local MODULE_STUBS = {
 local WIDGET_MODULES = {
     "ui/gesturerange",
     "ui/widget/container/centercontainer",
+    "ui/widget/container/leftcontainer",
     "ui/widget/container/framecontainer",
     "ui/widget/container/leftcontainer",
     "ui/widget/verticalgroup",

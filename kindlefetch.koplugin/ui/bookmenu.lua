@@ -4,6 +4,7 @@ local Size = require("ui/size")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
 local CenterContainer = require("ui/widget/container/centercontainer")
+local LeftContainer = require("ui/widget/container/leftcontainer")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local VerticalGroup = require("ui/widget/verticalgroup")
@@ -24,8 +25,8 @@ local LogUtil = require("util.logutil")
 local Guard = require("util.guard")
 local _ = require("gettext")
 
--- constants
-local COVER_SIZE = Screen:scaleBySize(100)
+-- the least room each row takes up, which is enough for a book's text with its details on two lines
+local MIN_ROW_HEIGHT = Screen:scaleBySize(100)
 
 -- its year, language, type, format and size, and the site it was found on, where given
 local function formatBookDetails(book, site)
@@ -85,20 +86,22 @@ function BookMenu:onMenuSelect(entry)
     return true
 end
 
-function BookMenu:createBookItemWidget(book)
+function BookMenu:createBookItemWidget(book, row_height)
+    local cover_height = row_height - 2 * Size.padding.small
+    local cover_width = math.floor(cover_height * 2 / 3)
     -- cover image, a placeholder while it downloads, or nothing if there isn't one or covers are turned off
     local cover_widget
     local show_covers = KindleFetchSettings:getShowBookCovers()
     if show_covers and CoverCache:cacheExists(book.id) then
         cover_widget = ImageWidget:new {
             file = CoverCache:get(book.id),
-            width = COVER_SIZE,
-            height = COVER_SIZE,
+            width = cover_width,
+            height = cover_height,
             scale_factor = 0,
             alpha = true,
         }
     elseif show_covers and CoverCache:isComing(book) then
-        cover_widget = CoverPlaceholder.new(math.floor(COVER_SIZE * 2 / 3), COVER_SIZE)
+        cover_widget = CoverPlaceholder.new(cover_width, cover_height)
         -- so the page is drawn again once its cover arrives
         self.awaited_covers = self.awaited_covers or {}
         self.awaited_covers[book.id] = book
@@ -107,7 +110,7 @@ function BookMenu:createBookItemWidget(book)
     -- the room there is for text beside the cover
     local text_width = (self.inner_dimen or self.dimen).w - 2 * Size.padding.default - Size.padding.large
     if cover_widget then
-        text_width = text_width - math.floor(COVER_SIZE * 2 / 3)
+        text_width = text_width - cover_width
     end
 
     -- title, on one line, ending in an ellipsis if there isn't room for it all
@@ -161,39 +164,44 @@ function BookMenu:createBookItemWidget(book)
     }
 
     -- combine cover and content horizontally
-    local book_item
+    local book_item = HorizontalGroup:new {
+        HorizontalSpan:new {
+            width = cover_widget and Size.padding.default or Size.padding.default + Size.padding.large,
+        },
+    }
     if cover_widget then
-        book_item = HorizontalGroup:new {
+        table.insert(
+            book_item,
             CenterContainer:new {
                 dimen = Geom:new {
-                    w = COVER_SIZE * 2 / 3,
-                    h = COVER_SIZE,
+                    w = cover_width,
+                    h = cover_height,
                 },
                 cover_widget,
-            },
+            }
+        )
+        table.insert(
+            book_item,
             HorizontalSpan:new {
                 width = Size.padding.large,
-            },
-            content_group,
-        }
-    else
-        book_item = HorizontalGroup:new {
-            HorizontalSpan:new {
-                width = Size.padding.large,
-            },
-            content_group,
-        }
+            }
+        )
     end
+    table.insert(book_item, content_group)
 
-    -- wrap in frame
-    local framed_item = FrameContainer:new {
+    -- wrap in frame, as tall as the row
+    return FrameContainer:new {
         background = Blitbuffer.COLOR_WHITE,
         bordersize = 0,
-        padding = Size.padding.default,
-        book_item,
+        padding = 0,
+        LeftContainer:new {
+            dimen = Geom:new {
+                w = (self.inner_dimen or self.dimen).w,
+                h = row_height,
+            },
+            book_item,
+        },
     }
-
-    return framed_item
 end
 
 function BookMenu:onGotoPage(page)
@@ -208,8 +216,8 @@ function BookMenu:onGotoPage(page)
     return result
 end
 
-function BookMenu:getNumberBooksPerPage()
-    return math.floor(self.available_height / (COVER_SIZE * 5 / 4))
+function BookMenu:getRowsPerPage()
+    return math.max(1, math.floor(self.available_height / MIN_ROW_HEIGHT))
 end
 
 function BookMenu:setupItemHeights()
@@ -220,15 +228,17 @@ function BookMenu:setupItemHeights()
 
     self.page_items = {}
     local items = {}
-    local items_per_page = self:getNumberBooksPerPage()
+    local rows_per_page = self:getRowsPerPage()
+    -- filling the page, rather than leaving a blank strip beneath them
+    local row_height = math.floor(self.available_height / rows_per_page)
 
     for i = 1, #self.item_table do
         local item = self.item_table[i]
-        item.height = COVER_SIZE
+        item.height = row_height
 
         table.insert(items, i)
 
-        if #items > items_per_page then
+        if #items == rows_per_page then
             table.insert(self.page_items, items)
             items = {}
         end
@@ -271,21 +281,23 @@ function BookMenu:updateItems(select_number, no_recalculate_dimen)
 
         local item_widget
         if item.book then
-            item_widget = self:createBookItemWidget(item.book)
+            item_widget = self:createBookItemWidget(item.book, item.height)
         elseif item.text then
             local text_widget = TextWidget:new {
                 text = item.text,
                 face = Font:getFace("cfont", 20),
                 bold = true,
+                max_width = self.inner_dimen.w - 2 * Size.padding.large,
             }
 
             item_widget = FrameContainer:new {
                 background = Blitbuffer.COLOR_WHITE,
                 bordersize = 0,
+                padding = 0,
                 CenterContainer:new {
                     dimen = Geom:new {
-                        w = self.dimen.w,
-                        h = item.height - 2 * Size.padding.default,
+                        w = self.inner_dimen.w,
+                        h = item.height,
                     },
                     text_widget,
                 },
@@ -318,9 +330,9 @@ end
 
 -- the books on a page whose covers are yet to be downloaded
 function BookMenu:booksWithoutCovers(page)
-    local items_per_page = self:getNumberBooksPerPage() + 1
-    local start_idx = (page - 1) * items_per_page + 1
-    local end_idx = math.min(start_idx + items_per_page - 1, #self.item_table)
+    local rows_per_page = self:getRowsPerPage()
+    local start_idx = (page - 1) * rows_per_page + 1
+    local end_idx = math.min(start_idx + rows_per_page - 1, #self.item_table)
 
     local books = {}
     for idx = start_idx, end_idx do
@@ -333,7 +345,7 @@ function BookMenu:booksWithoutCovers(page)
 end
 
 function BookMenu:loadCoversForPage(current_page)
-    local items_per_page = self:getNumberBooksPerPage() + 1
+    local rows_per_page = self:getRowsPerPage()
 
     -- once this page has its covers, get the next page's, so they're there by the time it's turned to
     local function loadNextPage()
@@ -344,7 +356,7 @@ function BookMenu:loadCoversForPage(current_page)
         local next_books = self:booksWithoutCovers(current_page + 1)
         if #next_books > 0 then
             LogUtil.debug("downloading", #next_books, "covers for the next page")
-            CoverCache:downloadMultiple(next_books, items_per_page)
+            CoverCache:downloadMultiple(next_books, rows_per_page)
         end
     end
 
@@ -352,7 +364,7 @@ function BookMenu:loadCoversForPage(current_page)
     if #books_to_download > 0 then
         -- download all at once in parallel, in the background
         LogUtil.debug("downloading", #books_to_download, "covers in parallel")
-        if CoverCache:downloadMultiple(books_to_download, items_per_page, loadNextPage) then
+        if CoverCache:downloadMultiple(books_to_download, rows_per_page, loadNextPage) then
             return
         end
     end
