@@ -104,21 +104,22 @@ Books that arrive later, from a slower site or from **Load more**, follow the sa
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| Show Book Covers | Show covers in search results | On |
-| Download Folder | Where books are saved | Home folder, or `/mnt/us/documents` |
-| Z-Library Account | Log in or out | — |
-| Your Libraries | Add, edit or remove your own libraries | — |
 | Preferred Languages | Languages to search in | English, and KOReader's own language |
 | Preferred File Types | Formats to search for: ebooks (EPUB, MOBI, AZW, FB2, PRC), comics (CBR, CBZ), documents (PDF, TXT, RTF, DOC, DOCX, ODT, DJVU), images (JPG, TIF, PDB) and web (CHM, HTM, HTML, HTMLZ) | All |
 | Preferred Book Types | Library Genesis only: fiction, non-fiction, comics, magazines, scientific articles, standards | All |
-| Check for Updates Automatically | Check for plugin and curl updates at most once a day | On |
-| Keep Searches For / Keep Mirrors For | How long search results and site addresses are cached | 14 days / 7 days |
-| Encrypted DNS | Look sites up with Cloudflare's DNS over HTTPS instead of the network's DNS, which may be blocking them. Needs curl 7.62+ | Off |
-| HTTP Proxy | KOReader's HTTP proxy, e.g. `http://proxy.example:8080`, used for everything | Off |
+| Show Book Covers | Show covers in search results | On |
+| Your Libraries | Add, edit or remove your own libraries | — |
+| Z-Library Account | Log in or out | — |
+| Download Folder | Where books are saved | Home folder, or `/mnt/us/documents` |
+| Keep Searches For | How long search results are cached | 14 days |
 | Clear Cache | Forget saved searches, mirrors and covers | — |
+| Check for Updates Automatically | Check for plugin and curl updates at most once a day | On |
 | Go back to v… | Roll back to the version before the last update | — |
+| Advanced → Encrypted DNS | Look sites up with Cloudflare's DNS over HTTPS instead of the network's DNS, which may be blocking them. Needs curl 7.62+ | Off |
+| Advanced → HTTP Proxy | KOReader's HTTP proxy, e.g. `http://proxy.example:8080`, used for everything | Off |
+| Advanced → Keep Mirrors For | How long site addresses are cached | 7 days |
 
-In the lists of languages and types, **Untick all** clears every tick, and tapping a heading ticks or unticks its whole group.
+Hold a setting to see what it does. In the lists of languages and types, **Untick all** clears every tick, and tapping a heading ticks or unticks its whole group.
 
 <img width="350" alt="Choosing the download folder" src="docs/screenshots/18-settings-download-folder.png" /> <img width="350" alt="Preferred languages" src="docs/screenshots/19-settings-languages.png" /> <img width="350" alt="Preferred file types" src="docs/screenshots/20-settings-file-types.png" /> <img width="350" alt="Preferred book types" src="docs/screenshots/21-settings-book-types.png" /> <img width="350" alt="How long searches are kept" src="docs/screenshots/23-settings-cache.png" /> <img width="350" alt="Search results without covers" src="docs/screenshots/17-search-results-without-covers.png" />
 
@@ -132,10 +133,10 @@ If a site has books but none match your languages and file types, KindleFetch sa
 
 Many networks and internet providers block Library Genesis. To check, try opening [libgen.li](https://libgen.li) on a phone or computer on the same network. If it doesn't load there either, try:
 
-- **Encrypted DNS** in the settings (KindleFetch offers this when it can't reach any mirror)
+- **Encrypted DNS** in the settings, under **Advanced** (KindleFetch offers this when it can't reach any mirror)
 - another network, such as a phone's hotspot
 - a different DNS server on your router, such as 1.1.1.1 or 8.8.8.8
-- a proxy (**HTTP Proxy** in the settings) or VPN
+- a proxy (**HTTP Proxy** in the settings, under **Advanced**) or VPN
 
 ### Your library can't be added or reached
 

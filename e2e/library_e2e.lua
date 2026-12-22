@@ -54,7 +54,7 @@ describe("Your libraries", function()
             end)
         end)
         H.tapMenuEntry(settings, function(item)
-            return item.text and item.text:find("^Your Libraries:")
+            return item.text == "Your Libraries"
         end)
         local libraries = H.waitFor("the libraries", 10, function()
             return H.find(function(widget)

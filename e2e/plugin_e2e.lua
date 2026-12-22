@@ -57,27 +57,25 @@ describe("KindleFetch", function()
 
     it("changes settings", function()
         local Settings = require("settings.settings")
+        -- the setting in the list, once it's as it should be, shown on its right
+        local function bookCovers(ticked)
+            return H.find(function(widget)
+                return widget.text == "Show Book Covers" and widget.mandatory == ticked and widget.onTapSelect
+            end)
+        end
         H.openMainMenu({ "Kindle Fetch", "Settings" })
         H.waitFor("the settings", 10, function()
-            return H.find(function(widget)
-                return widget.text == "Show Book Covers: ☑"
-            end)
+            return bookCovers("☑")
         end)
         H.shot("settings")
 
-        H.tap(H.find(function(widget)
-            return widget.text == "Show Book Covers: ☑" and widget.onTapSelect
-        end))
+        H.tap(bookCovers("☑"))
         H.waitFor("book covers to be turned off", 10, function()
-            return H.find(function(widget)
-                return widget.text == "Show Book Covers: ☐"
-            end)
+            return bookCovers("☐")
         end)
         H.eq(false, Settings:getShowBookCovers(), "show book covers")
 
-        H.tap(H.find(function(widget)
-            return widget.text == "Show Book Covers: ☐" and widget.onTapSelect
-        end))
+        H.tap(bookCovers("☐"))
         H.waitFor("book covers to be turned on", 10, function()
             return Settings:getShowBookCovers()
         end)

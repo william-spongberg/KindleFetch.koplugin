@@ -49,6 +49,10 @@ local function fitValue(text)
     return fits == text and text or fits .. "…"
 end
 
+local function formatTicked(is_ticked)
+    return is_ticked and "☑" or "☐"
+end
+
 -- the most of a folder's path that's shown, which is about as much as fits beside its label
 local MAX_FOLDER_LENGTH = 32
 
@@ -140,80 +144,87 @@ function SettingsPage:newMenu(title, item_table, onClose)
         width = size.w,
         height = size.h,
         onClose = onClose,
+        -- say what a setting does, on a long press
+        onMenuHold = function(_menu, item)
+            if item.help_text then
+                NotifyUtil.message(item.help_text)
+            end
+            return true
+        end,
     }
 end
 
 function SettingsPage:settingsItems()
     local this = self
-    local show_book_covers = KindleFetchSettings:getShowBookCovers()
-    local download_dir = KindleFetchSettings:getDownloadDir()
-    local languages = KindleFetchSettings:getPreferredLanguages()
-    local file_types = KindleFetchSettings:getPreferredFileTypes()
-    local book_types = KindleFetchSettings:getPreferredBookTypes()
-    local check_for_updates = KindleFetchSettings:getCheckForUpdates()
+    local languages =
+        describeChosen(KindleFetchSettings:getAvailableLanguages(), KindleFetchSettings:getPreferredLanguages())
+    local file_types = describeChosen(fileTypeChoices(), KindleFetchSettings:getPreferredFileTypes())
+    local book_types =
+        describeChosen(KindleFetchSettings:getAvailableBookTypes(), KindleFetchSettings:getPreferredBookTypes())
     local search_cache_days = KindleFetchSettings:getSearchCacheExpiryDays()
-    local mirror_cache_days = KindleFetchSettings:getMirrorCacheExpiryDays()
-    local proxy = ProxyUtil.get()
-    local encrypted_dns = KindleFetchSettings:getEncryptedDns()
 
     local items = {
         {
-            text = T(_("Show Book Covers: %1"), show_book_covers and "☑" or "☐"),
-            callback = function()
-                this:changeBookCoverVisibility()
-            end,
-        },
-        {
-            text = T(_("Download Folder: %1"), SettingsPage.shortenFolder(download_dir)),
-            callback = function()
-                this:changeDownloadFolder()
-            end,
-        },
-        {
-            text = T(_("Z-Library Account: %1"), ZlibAccount:getEmail() or _("Not logged in")),
-            callback = function()
-                this:changeZlibAccount()
-            end,
-        },
-        {
-            -- such as Calibre's content server (see LibrarySettings)
-            text = T(_("Your Libraries: %1"), LibrarySettings.describe()),
-            callback = function()
-                this:changeLibraries()
-            end,
-        },
-        {
-            text = T(
-                _("Preferred Languages: %1"),
-                describeChosen(KindleFetchSettings:getAvailableLanguages(), languages)
-            ),
+            text = _("Preferred Languages"),
+            mandatory = fitValue(languages),
+            help_text = _("The languages to look for books in. Books that don't say theirs are shown too."),
             callback = function()
                 this:changeLanguages()
             end,
         },
         {
-            text = T(_("Preferred File Types: %1"), describeChosen(fileTypeChoices(), file_types)),
+            text = _("Preferred File Types"),
+            mandatory = fitValue(file_types),
+            help_text = _("The types of file to look for, such as epub. Books only in other types aren't shown."),
             callback = function()
                 this:changeFileTypes()
             end,
         },
         {
-            text = T(
-                _("Preferred Book Types: %1"),
-                describeChosen(KindleFetchSettings:getAvailableBookTypes(), book_types)
-            ),
+            text = _("Preferred Book Types"),
+            mandatory = fitValue(book_types),
+            help_text = _("The kinds of book to look for on Library Genesis, the only site that tells them apart."),
             callback = function()
                 this:changeBookTypes()
             end,
         },
         {
-            text = T(_("Check for Updates Automatically: %1"), check_for_updates and "☑" or "☐"),
+            text = _("Show Book Covers"),
+            mandatory = formatTicked(KindleFetchSettings:getShowBookCovers()),
+            help_text = _("Show covers beside the books found. Turn this off to download less."),
             callback = function()
-                this:changeCheckForUpdates()
+                this:changeBookCoverVisibility()
             end,
         },
         {
-            text = T(_("Keep Searches For: %1"), formatDays(search_cache_days)),
+            -- such as Calibre's content server (see LibrarySettings)
+            text = _("Your Libraries"),
+            mandatory = fitValue(LibrarySettings.describe()),
+            help_text = _("Your own books to search as well, from Calibre, Calibre-Web or any other OPDS catalogue."),
+            callback = function()
+                this:changeLibraries()
+            end,
+        },
+        {
+            text = _("Z-Library Account"),
+            mandatory = fitValue(ZlibAccount:getEmail() or _("Not logged in")),
+            help_text = _("Z-Library can only be searched with an account, which it limits to some downloads a day."),
+            callback = function()
+                this:changeZlibAccount()
+            end,
+        },
+        {
+            text = _("Download Folder"),
+            mandatory = fitValue(SettingsPage.shortenFolder(KindleFetchSettings:getDownloadDir())),
+            help_text = _("Where the books you download are saved."),
+            callback = function()
+                this:changeDownloadFolder()
+            end,
+        },
+        {
+            text = _("Keep Searches For"),
+            mandatory = formatDays(search_cache_days),
+            help_text = _("How long a search is saved, to show again straight away, even without a connection."),
             callback = function()
                 this:changeCacheExpiry(_("Keep Searches For"), search_cache_days, function(days)
                     saved(KindleFetchSettings:setSearchCacheExpiryDays(days))
@@ -221,32 +232,18 @@ function SettingsPage:settingsItems()
             end,
         },
         {
-            text = T(_("Keep Mirrors For: %1"), formatDays(mirror_cache_days)),
-            callback = function()
-                this:changeCacheExpiry(_("Keep Mirrors For"), mirror_cache_days, function(days)
-                    saved(KindleFetchSettings:setMirrorCacheExpiryDays(days))
-                end)
-            end,
-        },
-        {
-            -- KOReader's, which Kindle Fetch goes through for everything (see ProxyUtil)
-            text = T(_("HTTP Proxy: %1"), proxy and ProxyUtil.describe(proxy) or _("Off")),
-            callback = function()
-                this:changeProxy()
-            end,
-        },
-        {
-            -- (see CurlUtil.applyEncryptedDns), which can be turned off whether or not curl can look names up with it
-            text = T(_("Encrypted DNS: %1"), encrypted_dns and "☑" or "☐"),
-            enabled = encrypted_dns or CurlVersion.canUseEncryptedDns(),
-            callback = function()
-                this:changeEncryptedDns()
-            end,
-        },
-        {
             text = _("Clear Cache"),
+            help_text = _("Forget the searches, covers and mirrors saved. Your books and settings are kept."),
             callback = function()
                 this:clearCache()
+            end,
+        },
+        {
+            text = _("Check for Updates Automatically"),
+            mandatory = formatTicked(KindleFetchSettings:getCheckForUpdates()),
+            help_text = _("Look for a new version once a day. Nothing is installed without asking you."),
+            callback = function()
+                this:changeCheckForUpdates()
             end,
         },
     }
@@ -257,12 +254,65 @@ function SettingsPage:settingsItems()
     if previous_version then
         table.insert(items, {
             text = T(_("Go back to v%1"), previous_version),
+            help_text = _("Put back the version from before the last update, if this one doesn't work well for you."),
             callback = function()
                 this:goBack()
             end,
         })
     end
+    table.insert(items, {
+        text = _("Advanced"),
+        help_text = _("How Kindle Fetch reaches the sites, which only some networks need changed."),
+        callback = function()
+            this.advanced_menu = this:newMenu(_("Advanced"), this:advancedItems())
+            UIManager:show(this.advanced_menu)
+        end,
+    })
     return items
+end
+
+-- the settings for the network, which few need
+function SettingsPage:advancedItems()
+    local this = self
+    local proxy = ProxyUtil.get()
+    local encrypted_dns = KindleFetchSettings:getEncryptedDns()
+    -- (see CurlUtil.applyEncryptedDns), which can be turned off whether or not curl can look names up with it
+    local can_change_dns = encrypted_dns or CurlVersion.canUseEncryptedDns()
+    local mirror_cache_days = KindleFetchSettings:getMirrorCacheExpiryDays()
+
+    return {
+        {
+            text = _("Encrypted DNS"),
+            mandatory = formatTicked(encrypted_dns),
+            help_text = _(
+                "Look sites up with Cloudflare, as your network may be blocking them. Needs curl 7.62 or newer."
+            ),
+            select_enabled = can_change_dns,
+            dim = not can_change_dns,
+            callback = function()
+                this:changeEncryptedDns()
+            end,
+        },
+        {
+            -- KOReader's, which Kindle Fetch goes through for everything (see ProxyUtil)
+            text = _("HTTP Proxy"),
+            mandatory = fitValue(proxy and ProxyUtil.describe(proxy) or _("Off")),
+            help_text = _("Reach every site through a proxy. The rest of KOReader goes through it too."),
+            callback = function()
+                this:changeProxy()
+            end,
+        },
+        {
+            text = _("Keep Mirrors For"),
+            mandatory = formatDays(mirror_cache_days),
+            help_text = _("How long the addresses found for a site are used before looking for new ones."),
+            callback = function()
+                this:changeCacheExpiry(_("Keep Mirrors For"), mirror_cache_days, function(days)
+                    saved(KindleFetchSettings:setMirrorCacheExpiryDays(days))
+                end)
+            end,
+        },
+    }
 end
 
 -- go back to the version installed before the last update (see Rollback), once KOReader has restarted
@@ -309,7 +359,10 @@ end
 
 -- update the open menu in place, on its page, as reopening it flashes the screen twice (nothing once it has closed)
 function SettingsPage:refresh()
-    if self.menu and UIManager:isWidgetShown(self.menu) then
+    -- (the advanced settings aren't in those underneath)
+    if self.advanced_menu and UIManager:isWidgetShown(self.advanced_menu) then
+        self.advanced_menu:switchItemTable(nil, self:advancedItems(), -1)
+    elseif self.menu and UIManager:isWidgetShown(self.menu) then
         self.menu:switchItemTable(nil, self:settingsItems(), -1)
     end
 end
