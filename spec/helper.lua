@@ -743,6 +743,13 @@ local function createStubs(state)
     function stubs.Menu:onCloseWidget()
         self.close_widget_handled = true
     end
+    function stubs.Menu:onMenuSelect(item)
+        item.callback()
+        if self.close_callback then
+            self.close_callback()
+        end
+        return true
+    end
     -- show other entries, on the page with the given one, or the page that's showing for a negative one
     function stubs.Menu:switchItemTable(title, item_table, item_number)
         self.title = title or self.title

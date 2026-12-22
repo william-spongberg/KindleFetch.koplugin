@@ -428,6 +428,9 @@ describe("KindleFetch", function()
             isSupported = function()
                 return true
             end,
+            onMenuSelect = function(_, entry)
+                return entry.callback()
+            end,
             new = function(_, menu)
                 menu.covers_loaded = {}
                 menu.page = 1
@@ -1273,6 +1276,11 @@ describe("KindleFetch", function()
                 -- saying which are downloaded already, where KOReader's menu says such things
                 assert.is_nil(list.item_table[1].mandatory_func())
                 assert.is_truthy(helper.logged("warn", "^showing results as a list without covers"))
+
+                -- and still showing them, with the rest being loaded, once one has been chosen
+                search_results[2] = { { book("Emma") } }
+                andSearch(list.onMenuSelect, list, list.item_table[2])
+                assert.are.same({ "Dune", "Emma" }, itemTexts(list))
             end
         )
 

@@ -115,6 +115,8 @@ function ResultsView:show()
             view:filterBooks(text)
         end,
         item_table = self:menuItems(),
+        -- (KOReader's own menu says it's closed once anything in it has been chosen, which would call off the search)
+        onMenuSelect = BookMenu.onMenuSelect,
         covers_fullscreen = true,
         is_borderless = true,
         -- with square corners: rounded ones aren't painted, and show what was on screen before
