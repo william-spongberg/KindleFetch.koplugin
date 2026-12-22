@@ -1136,6 +1136,9 @@ function KindleFetch:openBook(filepath)
     local FileManager = require("apps/filemanager/filemanager")
     if FileManager.instance then
         closeAllOver(FileManager.instance)
+    end
+    -- (which the file browser of KOReader before v2024.01 leaves to the reader)
+    if FileManager.instance and FileManager.instance.openFile then
         FileManager.instance:openFile(filepath)
     else
         ReaderUI:showReader(filepath)

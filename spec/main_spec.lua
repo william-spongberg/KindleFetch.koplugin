@@ -3409,6 +3409,17 @@ describe("KindleFetch", function()
             assert.are.same({ "openFile", "/mnt/us/books/Dune.epub" }, opened)
         end)
 
+        -- which has no openFile
+        it("opens the book from the file browser of KOReader before v2024.01", function()
+            FileManager.instance.openFile = nil
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
+            helper.tick()
+
+            button(helper.lastShown(), "Read now").callback()
+            assert.are.same({ "showReader", "/mnt/us/books/Dune.epub" }, opened)
+        end)
+
         it("opens the book when neither a book nor the file manager is open", function()
             FileManager.instance = nil
             selectBook("Dune")
