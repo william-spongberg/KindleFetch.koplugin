@@ -787,6 +787,18 @@ local function createStubs(state)
         self.title = title or self.title
         self.item_table = item_table or self.item_table
         self.switched_to_item = item_number
+        self:updateItems(1)
+    end
+    -- its rows listed again, with the first in focus unless another is given, which the arrow keys move
+    function stubs.Menu:updateItems(select_number)
+        self.selected = { x = 1, y = select_number or 1 }
+    end
+    function stubs.Menu:moveFocusTo(x, y)
+        self.selected = { x = x, y = y }
+    end
+    function stubs.Menu:onFocusMove(args)
+        self:moveFocusTo(self.selected.x + args[1], self.selected.y + args[2])
+        return true
     end
     stubs.InputContainer = widgetClass()
     stubs.geometry = {

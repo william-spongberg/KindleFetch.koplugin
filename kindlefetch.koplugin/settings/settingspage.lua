@@ -13,6 +13,7 @@ local CoverCache = require("cache.covercache")
 local ZlibAccount = require("api.zlibaccount")
 local ZlibLogin = require("ui.zliblogin")
 local LibrarySettings = require("ui.librarysettings")
+local FullScreenMenu = require("ui.fullscreenmenu")
 local InputDialog = require("ui/widget/inputdialog")
 local NetworkMgr = require("ui/network/manager")
 local LogUtil = require("util.logutil")
@@ -132,18 +133,9 @@ end
 
 -- a menu that fills the screen (from the settings, or the results, see changeLanguages)
 function SettingsPage:newMenu(title, item_table, onClose)
-    local size = Screen:getSize()
-    return Menu:new {
+    return FullScreenMenu.new(Menu, {
         title = title,
         item_table = item_table,
-        covers_fullscreen = true,
-        is_borderless = true,
-        -- with square corners: rounded ones aren't painted, and show what was on screen before
-        is_popout = false,
-        -- so SimpleUI leaves its home screen open behind, which didn't come back with the search box still open
-        _sui_keep_homescreen = true,
-        width = size.w,
-        height = size.h,
         onClose = onClose,
         -- say what a setting does, on a long press
         onMenuHold = function(_menu, item)
@@ -152,7 +144,7 @@ function SettingsPage:newMenu(title, item_table, onClose)
             end
             return true
         end,
-    }
+    })
 end
 
 function SettingsPage:settingsItems()

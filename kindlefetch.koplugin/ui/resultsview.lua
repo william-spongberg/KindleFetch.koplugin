@@ -2,12 +2,12 @@ local InputDialog = require("ui/widget/inputdialog")
 local ButtonDialog = require("ui/widget/buttondialog")
 local Menu = require("ui/widget/menu")
 local UIManager = require("ui/uimanager")
-local Screen = require("device").screen
 local KindleFetchSettings = require("settings.settings")
 local SettingsPage = require("settings.settingspage")
 local Sites = require("api.sites")
 local MultiSearch = require("api.multisearch")
 local BookMenu = require("ui.bookmenu")
+local FullScreenMenu = require("ui.fullscreenmenu")
 local BookFilter = require("ui.bookfilter")
 local StringUtil = require("util.stringutil")
 local LogUtil = require("util.logutil")
@@ -105,13 +105,10 @@ end
 -- show the books, returning the menu
 function ResultsView:show()
     local view, session = self, self.session
-    -- (as it is now, since the screen may have been turned)
-    local screen_size = Screen:getSize()
-
     -- or as KOReader's own menu lists things, where its menu can't lay them out with their covers
     local MenuClass = BookMenu.isSupported() and BookMenu or Menu
     local menu
-    menu = MenuClass:new {
+    menu = FullScreenMenu.new(MenuClass, {
         title = self:title(),
         -- rather than cutting a long search short
         title_shrink_font_to_fit = true,
@@ -127,14 +124,6 @@ function ResultsView:show()
         item_table = self:menuItems(),
         -- (KOReader's own menu says it's closed once anything in it has been chosen, which would call off the search)
         onMenuSelect = BookMenu.onMenuSelect,
-        covers_fullscreen = true,
-        is_borderless = true,
-        -- with square corners: rounded ones aren't painted, and show what was on screen before
-        is_popout = false,
-        -- so SimpleUI leaves its home screen open behind, which didn't come back with the search box still open
-        _sui_keep_homescreen = true,
-        width = screen_size.w,
-        height = screen_size.h,
         items_max_lines = true,
         -- so books that have been downloaded already are marked as such
         is_downloaded = function(book)
@@ -154,7 +143,7 @@ function ResultsView:show()
                 menu:loadCoversForPage(page)
             end
         end, Guard.quiet),
-    }
+    })
     self.menu = menu
 
     UIManager:show(menu)
