@@ -141,6 +141,9 @@ function SearchBox.new(plugin, query, scope, sources)
         end
         return InputDialog.handleEvent(self, event)
     end
+    function box.dialog.onKindleFetchLibrariesChanged()
+        box:updateSitesButton()
+    end
     return box
 end
 
@@ -175,6 +178,15 @@ end
 function SearchBox:sitesButtonText()
     local sources = self:sitesToSearch()
     return sitesText(#sources > 0 and sources or self.sources)
+end
+
+-- have the Sites button say which are searched now
+function SearchBox:updateSitesButton()
+    local sites_button = self.dialog.button_table and self.dialog.button_table:getButtonById("sites")
+    if sites_button then
+        sites_button:setText(self:sitesButtonText(), sites_button.width)
+        UIManager:setDirty(self.dialog, "ui")
+    end
 end
 
 -- turn Recent on once there's a search to choose from, or off once they've been cleared
@@ -220,11 +232,7 @@ function SearchBox:chooseSites(on_search)
         if not saved then
             NotifyUtil.error(err)
         end
-        local sites_button = box.dialog.button_table:getButtonById("sites")
-        if sites_button then
-            sites_button:setText(box:sitesButtonText(), sites_button.width)
-            UIManager:setDirty(box.dialog, "ui")
-        end
+        box:updateSitesButton()
     end
 
     self:updateSites()

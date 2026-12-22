@@ -2035,6 +2035,8 @@ describe("KindleFetch", function()
             plugin:setupUI()
             local library_searches = addLibrary()
             settings.search_sources = { "libgen", "library_1" }
+            plugin.search_box.onKindleFetchLibrariesChanged()
+            assert.matches("^Sites: .+ and Library Genesis$", buttonWithId(plugin.search_box, "sites").text)
             sitesMenu(plugin).buttons[5][1].callback()
             assert.are.same({ "library_1", "libgen", "gutenberg" }, settings.search_sources)
 

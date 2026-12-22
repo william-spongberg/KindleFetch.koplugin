@@ -1,3 +1,5 @@
+local UIManager = require("ui/uimanager")
+local Event = require("ui/event")
 local KindleFetchSettings = require("settings.settings")
 local MultiSearch = require("api.multisearch")
 local OpdsSearch = require("api.opdssearch")
@@ -51,6 +53,11 @@ function Libraries.register()
     registered = current
 end
 
+-- have the search box say which sites it searches now, where it's open (see SearchBox)
+local function sayChanged()
+    UIManager:broadcastEvent(Event:new("KindleFetchLibrariesChanged"))
+end
+
 -- the library with this id, or nil
 function Libraries.find(id)
     for __, library in ipairs(KindleFetchSettings:getLibraries()) do
@@ -95,6 +102,7 @@ function Libraries.add(found, login, name)
     local sources = KindleFetchSettings:getSearchSources()
     table.insert(sources, Libraries.source(library))
     KindleFetchSettings:setSearchSources(sources)
+    sayChanged()
     LogUtil.info(string.format("added the %s library %q", library.kind, library.name))
     return library
 end
@@ -112,6 +120,7 @@ function Libraries.update(library)
         return nil, err
     end
     Libraries.register()
+    sayChanged()
     LogUtil.info(string.format("changed the library %q", library.name))
     return true
 end
@@ -138,6 +147,7 @@ function Libraries.remove(id)
         end
     end
     KindleFetchSettings:setSearchSources(sources)
+    sayChanged()
     LogUtil.info("removed a library")
     return true
 end

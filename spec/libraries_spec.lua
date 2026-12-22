@@ -43,6 +43,15 @@ describe("Libraries", function()
         assert.are.equal("will", Settings:getLibraries()[1].username)
     end)
 
+    -- whose Sites button would otherwise say those before
+    it("tells the search box when one is added, changed or removed", function()
+        local library = Libraries.add(CALIBRE)
+        Libraries.update(library)
+        Libraries.remove(library.id)
+        local changed = "KindleFetchLibrariesChanged"
+        assert.are.same({ changed, changed, changed }, helper.state.broadcasts)
+    end)
+
     -- which was replaced by the next one's, or by none
     it("keeps each library's login when another is added on the same server", function()
         local function addAt(address, login)
