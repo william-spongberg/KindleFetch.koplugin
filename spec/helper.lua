@@ -457,6 +457,9 @@ local function createStubs(state)
             state.subprocesses_collected[pid] = true
             return true
         end,
+        terminateSubProcess = function(pid)
+            table.insert(state.subprocesses_terminated, pid)
+        end,
     }
 
     stubs.inputdialog = {
@@ -934,6 +937,7 @@ function helper.reset()
         subprocesses = {},
         subprocesses_running = {},
         subprocesses_collected = {},
+        subprocesses_terminated = {},
         executed = {},
         popen_calls = {},
         shown = {},

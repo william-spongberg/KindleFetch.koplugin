@@ -43,9 +43,17 @@ function BackgroundProcess.isPidRunning(pid)
     return ok == 0
 end
 
+-- the pids of the processes of KOReader's own there are (see run), until they're collected
+local own = {}
+
 -- stop a process started in the background (see saveExitCode), whose shell passes the signal on to curl
 function BackgroundProcess.killPid(pid)
     if not pid then
+        return
+    end
+    -- as on a computer SDL has KOReader's own catch the signal, and carry on
+    if own[pid] then
+        ffiutil.terminateSubProcess(pid)
         return
     end
     os.execute(string.format("kill %d 2>/dev/null", pid))
@@ -121,12 +129,17 @@ function BackgroundProcess.run(what, fn, exit_file)
         LogUtil.warn("could not start a process for", what .. ":", tostring(err))
         return nil, _("could not start downloading")
     end
+    own[pid] = true
     return pid
 end
 
 -- collect a process of KOReader's own once done, or it's a zombie until KOReader closes (curl's are done at once)
 function BackgroundProcess.collectPid(pid)
-    if not pid or ffiutil.isSubProcessDone(pid) then
+    if not pid then
+        return
+    end
+    if ffiutil.isSubProcessDone(pid) then
+        own[pid] = nil
         return
     end
     Guard.scheduleIn(COLLECT_INTERVAL, "collecting a download's process", function()

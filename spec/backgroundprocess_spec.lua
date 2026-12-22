@@ -44,6 +44,21 @@ describe("BackgroundProcess", function()
         assert.is_false(BackgroundProcess.isPidRunning(pid))
     end)
 
+    -- which downloads where curl can't, and carries on when only asked to stop, on a computer
+    it("stops a process of KOReader's own as KOReader does, until it's collected", function()
+        local pid = BackgroundProcess.run("downloading", function() end, CurlUtil.createExitFile())
+        BackgroundProcess.killPid(pid)
+        assert.are.same({ pid }, helper.state.subprocesses_terminated)
+
+        -- after which another process can have its pid
+        BackgroundProcess.collectPid(pid)
+        helper.stubExecute("^kill " .. pid, function()
+            return 0
+        end)
+        BackgroundProcess.killPid(pid)
+        assert.are.same({ pid }, helper.state.subprocesses_terminated)
+    end)
+
     it("saves the exit code of what a download runs once it has finished", function()
         local exit_file = CurlUtil.createExitFile()
         os.execute(BackgroundProcess.saveExitCode("sh -c 'exit 22'", exit_file))
