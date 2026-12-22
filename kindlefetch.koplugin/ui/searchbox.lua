@@ -44,6 +44,24 @@ local function sitesText(sources)
     return T(_("Sites: %1"), MultiSearch.sitesName(sources))
 end
 
+-- what a tap or key press reaches a dialog as
+local INPUT_EVENTS = { onGesture = true, onKeyPress = true, onKeyRepeat = true }
+
+-- whether something other than its keyboard or a notification is over the dialog
+local function isCovered(dialog)
+    local keyboard = dialog._input_widget and dialog._input_widget.keyboard
+    for i = #UIManager._window_stack, 1, -1 do
+        local widget = UIManager._window_stack[i].widget
+        if widget == dialog then
+            return false
+        end
+        if widget ~= keyboard and not widget.toast then
+            return true
+        end
+    end
+    return false
+end
+
 -- the search box for sources, or those ticked last, with query and scope where given, searching through plugin
 function SearchBox.new(plugin, query, scope, sources)
     local box = setmetatable({ plugin = plugin, scope = scope, sources = {} }, SearchBox)
@@ -110,6 +128,13 @@ function SearchBox.new(plugin, query, scope, sources)
         input_type = "text",
         buttons = buttons,
     }
+    -- KOReader passes it, for its keyboard, any tap what's over it doesn't take, which pressed its buttons out of sight
+    function box.dialog:handleEvent(event)
+        if INPUT_EVENTS[event.handler] and isCovered(self) then
+            return false
+        end
+        return InputDialog.handleEvent(self, event)
+    end
     return box
 end
 

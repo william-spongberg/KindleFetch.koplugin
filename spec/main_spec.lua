@@ -890,6 +890,37 @@ describe("KindleFetch", function()
             assert.is_nil(button(plugin.search_box, "Recent").is_enter_default)
         end)
 
+        -- KOReader passes an input dialog any tap that what's over it doesn't take
+        it("only takes taps and keys while nothing is over the search box but its keyboard", function()
+            local UIManager = require("ui/uimanager")
+            local plugin = openUI()
+            plugin:setupUI()
+            local box = plugin.search_box
+            local function handles(handler)
+                box.handled = nil
+                local taken = box:handleEvent({ handler = handler })
+                assert.are.equal(taken, box.handled ~= nil)
+                return taken
+            end
+            assert.is_true(handles("onGesture"))
+
+            box._input_widget = { keyboard = {} }
+            UIManager:show(box._input_widget.keyboard)
+            UIManager:show({ toast = true })
+            assert.is_true(handles("onGesture"))
+            assert.is_true(handles("onKeyPress"))
+
+            local results = {}
+            UIManager:show(results)
+            assert.is_false(handles("onGesture"))
+            assert.is_false(handles("onKeyPress"))
+            -- but what KOReader tells every window still reaches it
+            assert.is_true(handles("onSetDimensions"))
+
+            UIManager:close(results)
+            assert.is_true(handles("onGesture"))
+        end)
+
         describe("recent searches", function()
             it("are remembered once they've found books", function()
                 search_results[1] = { { book("Dune") } }

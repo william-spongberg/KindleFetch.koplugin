@@ -359,11 +359,19 @@ local function createStubs(state)
     }
 
     stubs.uimanager = {
-        show = function(_, widget)
+        -- what's on screen, the top one last, as KOReader keeps it
+        _window_stack = {},
+        show = function(self, widget)
             table.insert(state.shown, widget)
+            table.insert(self._window_stack, { widget = widget })
         end,
-        close = function(_, widget)
+        close = function(self, widget)
             table.insert(state.closed, widget)
+            for i = #self._window_stack, 1, -1 do
+                if self._window_stack[i].widget == widget then
+                    table.remove(self._window_stack, i)
+                end
+            end
         end,
         isWidgetShown = function(_, widget)
             for _, shown in ipairs(state.shown) do
@@ -449,6 +457,12 @@ local function createStubs(state)
     }
 
     stubs.inputdialog = {
+        -- the events that reach it, by the name of what handles each
+        handleEvent = function(self, event)
+            self.handled = self.handled or {}
+            table.insert(self.handled, event.handler)
+            return true
+        end,
         new = function(_, o)
             o = o or {}
             -- what's been typed, or what it was opened with
