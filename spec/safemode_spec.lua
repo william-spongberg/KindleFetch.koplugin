@@ -5,10 +5,11 @@ describe("SafeMode", function()
     local plugin_path, registered
 
     -- a version of Kindle Fetch that can't be loaded, as main.lua loads it
-    local function loadBroken()
-        package.preload["kindlefetch"] = function()
-            error("kindlefetch.lua:12: attempt to call field 'isKobo' (a nil value)")
-        end
+    local function loadBroken(kindlefetch)
+        package.preload["kindlefetch"] = kindlefetch
+            or function()
+                error("kindlefetch.lua:12: attempt to call field 'isKobo' (a nil value)")
+            end
         package.loaded["safemode"] = helper.loadPluginFileFrom(plugin_path, "safemode.lua")
         local Plugin = dofile("kindlefetch.koplugin/main.lua")
         Plugin:new {
@@ -48,6 +49,15 @@ describe("SafeMode", function()
         menu.sub_item_table[1].callback()
         assert.matches("^Kindle Fetch couldn't start: .*attempt to call field 'isKobo'", helper.lastError())
         assert.matches("See crash.log for where.$", helper.lastError())
+    end)
+
+    -- which left Kindle Fetch out of KOReader's menu
+    it("shows it for an empty kindlefetch.lua too, which loads as true", function()
+        local menu = loadBroken(function() end)
+        assert.are.equal("Kindle Fetch couldn't start", menu.sub_item_table[1].text)
+
+        menu.sub_item_table[1].callback()
+        assert.matches("^Kindle Fetch couldn't start: kindlefetch.lua is empty or damaged\n", helper.lastError())
     end)
 
     it("offers to install another version", function()

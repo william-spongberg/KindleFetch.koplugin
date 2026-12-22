@@ -3,6 +3,10 @@ local SafeMode = require("safemode")
 
 -- load Kindle Fetch, or SafeMode's menu where it fails, so a broken update can be fixed without copying over USB
 local loaded, KindleFetch = xpcall(require, debug.traceback, "kindlefetch")
+if loaded and type(KindleFetch) ~= "table" then
+    -- (which loads too, e.g. left empty by the power going before an update was written out)
+    loaded, KindleFetch = false, "kindlefetch.lua is empty or damaged"
+end
 if not loaded then
     logger.err("KindleFetch:", "could not load Kindle Fetch:", KindleFetch)
     return SafeMode.new(KindleFetch)
