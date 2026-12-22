@@ -2854,7 +2854,7 @@ describe("KindleFetch", function()
 
             menus[1]:onLeftButtonTap()
             -- with what's being looked for, to change it
-            button(helper.lastShown(), "Look through the books found…").callback()
+            button(helper.lastShown(), "Looking for “huxley”…").callback()
             assert.are.equal("huxley", helper.lastShown().input)
             menus[1]:onLeftButtonTap()
             button(helper.lastShown(), "Show all 3 books").callback()

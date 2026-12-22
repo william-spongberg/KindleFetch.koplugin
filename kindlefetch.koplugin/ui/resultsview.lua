@@ -302,7 +302,8 @@ function ResultsView:showMenu()
         },
         {
             {
-                text = _("Look through the books found…"),
+                text = session.filter and T(_("Looking for “%1”…"), BD.auto(session.filter))
+                    or _("Look through the books found…"),
                 callback = function()
                     UIManager:close(dialog)
                     view:askForFilter()
