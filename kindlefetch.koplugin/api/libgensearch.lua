@@ -37,6 +37,12 @@ local TOPICS = {
     articles = "a",
     standards = "s",
 }
+-- what Library Genesis calls languages the settings know by another name, telling neither kind of Chinese apart
+local LANGUAGE_NAMES = {
+    bn = "Bengali",
+    nb = "Norwegian",
+    ["zh-Hant"] = "Chinese",
+}
 local BLOCKED_ERROR = Errors.BLOCKED
 local BUSY_ERROR = Errors.BUSY
 local BUSY_SEARCH_ERROR = Errors.BUSY_SEARCH
@@ -148,6 +154,7 @@ local function isPreferred(book, language_names, file_types)
     return false
 end
 
+-- the names of the languages with these codes, as the settings and Library Genesis have them
 local function languageNames(codes)
     local names = {}
     for __, code in ipairs(codes) do
@@ -155,6 +162,9 @@ local function languageNames(codes)
             if language.code == code then
                 table.insert(names, language.text)
             end
+        end
+        if LANGUAGE_NAMES[code] then
+            table.insert(names, LANGUAGE_NAMES[code])
         end
     end
     return names

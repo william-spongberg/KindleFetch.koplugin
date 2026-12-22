@@ -402,6 +402,26 @@ describe("LibgenSearch", function()
             assert.are.equal(2, #books)
         end)
 
+        it("keeps books in languages Library Genesis calls something else", function()
+            results(mirrors[1], {
+                { md5 = "abc", title = "গীতাঞ্জলি", language = "Bengali", file_type = "epub" },
+                { md5 = "bca", title = "紅樓夢", language = "Chinese", file_type = "epub" },
+                { md5 = "cab", title = "Vildanden", language = "Norwegian", file_type = "epub" },
+                { md5 = "def", title = "Dune", language = "English", file_type = "epub" },
+            })
+            local Settings = require("settings.settings")
+            for language, title in pairs({
+                bn = "গীতাঞ্জলি",
+                ["zh-Hant"] = "紅樓夢",
+                nb = "Vildanden",
+            }) do
+                Settings:setPreferredLanguages({ language })
+                local books = LibgenSearch:search("dune", 1)
+                assert.are.equal(1, #books)
+                assert.are.equal(title, books[1].title)
+            end
+        end)
+
         describe("across pages", function()
             -- a full page of results, as many as Library Genesis sends, of which the first `wanted` are books to show
             local function fullPage(page, wanted)
