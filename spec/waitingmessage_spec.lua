@@ -105,6 +105,23 @@ describe("WaitingMessage", function()
         assert.are.equal(0.3, helper.state.input_inhibited)
     end)
 
+    -- e.g. a download in a process of its own, whatever downloads it
+    it("has a Cancel button where told that the wait can be called off", function()
+        CurlVersion.canFetch = function()
+            return false
+        end
+        assert.is_nil(WaitingMessage.new("Downloading...").buttons)
+
+        local message, dismissed = WaitingMessage.new("Downloading...", true), 0
+        message.dismiss_callback = function()
+            dismissed = dismissed + 1
+        end
+        message.buttons[1][1].callback()
+        assert.are.equal("Cancel", message.buttons[1][1].text)
+        assert.is_true(message.cancelled)
+        assert.are.equal(1, dismissed)
+    end)
+
     -- as it's about to say something else or close, and laying it out again in between would only flash
     it("keeps saying the last, rather than going back to what it said before", function()
         CurlVersion.canFetch = function()

@@ -11,6 +11,9 @@ local CurlUtil = require("util.curlutil")
 local CurlVersion = require("util.curlversion")
 local BackgroundProcess = require("util.backgroundprocess")
 local HttpUtil = require("util.httputil")
+local Request = require("util.request")
+local Errors = require("util.errors")
+local WaitingMessage = require("ui.waitingmessage")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
 local VersionUtil = require("util.versionutil")
@@ -41,6 +44,8 @@ local PluginUpdater = {}
 
 -- the check for updates going on, if there is one, so another isn't started meanwhile (they wrote the same file)
 local checking
+-- and whether a version is being downloaded to install, so another isn't meanwhile, for the same reason
+local installing = false
 
 -- github's answer decoded, being a release or a list of them, or nil and why it isn't
 local function decodeAnswer(output)
@@ -81,6 +86,68 @@ local function parseUpdateInfo(output)
     return parseRelease(release)
 end
 
+-- download url to path in the background, as KOReader is in use, for at most max_time seconds, then call on_done with
+-- true, or nil and why not, leaving nothing there; returns its process, which on_done is also called for once stopped
+local function download(what, url, path, max_time, on_done)
+    -- (which an earlier one may have left, when KOReader closed during it)
+    FileUtil.removeFile(path)
+    -- (with KOReader's own HTTP where curl can't fetch, in a process of its own)
+    local request = Request.new(url)
+    local pid, exit_file = HttpUtil.transport(request).startDownload(request, path, {
+        max_time = max_time,
+        stall_time = Request.FILE_STALL_TIME,
+    })
+    if not pid then
+        -- (which is then why not)
+        LogUtil.warn("could not start", what .. ":", exit_file)
+        on_done(nil, exit_file)
+        return nil
+    end
+
+    local process = BackgroundProcess.new(pid, exit_file)
+    -- as KOReader can go into standby after a few seconds without a tap, which turns Wi-Fi off
+    UIManager:preventStandby()
+    local over = false
+    local function finish(ok, err)
+        if not over then
+            over = true
+            UIManager:allowStandby()
+            process:stop()
+        end
+        if not ok then
+            FileUtil.removeFile(path)
+        end
+        on_done(ok, err)
+    end
+    -- as if it couldn't be downloaded, once something goes wrong (see Guard)
+    local function failed(err)
+        finish(nil, err)
+    end
+    local function poll()
+        local exit_code, running = process:poll()
+        if running then
+            Guard.scheduleIn(POLL_INTERVAL, what, poll, failed)
+            return
+        end
+        if exit_code ~= 0 then
+            LogUtil.warn(
+                what,
+                "failed: curl exit code",
+                tostring(exit_code),
+                "(" .. CurlUtil.getErrorMeaning(exit_code) .. ")"
+            )
+            finish(nil, exit_code and CurlUtil.explainExitCode(exit_code) or _("GitHub didn't answer"))
+        elseif FileUtil.getSize(path) == 0 then
+            LogUtil.warn(what, "left no file, or an empty one")
+            finish(nil, _("nothing downloaded"))
+        else
+            finish(true)
+        end
+    end
+    Guard.scheduleIn(POLL_INTERVAL, what, poll, failed)
+    return process
+end
+
 -- look up the latest release in the background, as KOReader is in use, calling callback with it, or nil and why not
 local function fetchUpdateInfo(callback)
     -- with KOReader's own HTTP where curl can't fetch (#57), which holds KOReader up (so only when asked to check)
@@ -96,42 +163,16 @@ local function fetchUpdateInfo(callback)
     end
 
     local release_file = PathUtil.getTmpPath() .. "/latest_release.json"
-    local pid, exit_file = CurlUtil.startDownload(REPO_VERSION_URL .. "/releases/latest", release_file, CHECK_MAX_TIME)
-    if not pid then
-        -- (which is then why not)
-        LogUtil.warn("could not start curl to look up the latest release:", exit_file)
-        callback(nil, exit_file)
-        return
-    end
-
-    -- as if it couldn't be looked up, once something goes wrong (see Guard)
-    local function failed(err)
-        callback(nil, err)
-    end
-    local process = BackgroundProcess.new(pid, exit_file)
-    local function poll()
-        local exit_code, running = process:poll()
-        if running then
-            Guard.scheduleIn(POLL_INTERVAL, "looking up the latest release", poll, failed)
+    local url = REPO_VERSION_URL .. "/releases/latest"
+    download("looking up the latest release", url, release_file, CHECK_MAX_TIME, function(ok, err)
+        if not ok then
+            callback(nil, err)
             return
         end
-
         local output = FileUtil.readFile(release_file)
         FileUtil.removeFile(release_file)
-        if exit_code ~= 0 or not output then
-            -- e.g. GitHub's rate limit, or no connection
-            LogUtil.warn(
-                "could not look up the latest release on GitHub: curl exit code",
-                tostring(exit_code),
-                "(" .. CurlUtil.getErrorMeaning(exit_code) .. ")"
-            )
-            callback(nil, exit_code and CurlUtil.explainExitCode(exit_code) or _("GitHub didn't answer"))
-            return
-        end
-
         callback(parseUpdateInfo(output))
-    end
-    Guard.scheduleIn(POLL_INTERVAL, "looking up the latest release", poll, failed)
+    end)
 end
 
 -- read installed plugin version from version.txt
@@ -149,35 +190,45 @@ local function getInstalledVersion(plugin_path)
     return VersionUtil.parseVersion(version_str)
 end
 
--- download plugin release from github, returning where it downloaded to, or nil and what went wrong
-local function downloadPluginRelease(version_str)
+-- download a release from github in the background, saying so with a Cancel, then call on_done with where it downloaded
+-- to, or nil and what went wrong (Errors.CANCELLED once called off)
+local function downloadPluginRelease(version_str, on_done)
     LogUtil.info("downloading KindleFetch", version_str)
     local download_url = string.format(REPO_DOWNLOAD_URL .. "/releases/download/v%s/%s.zip", version_str, PLUGIN_NAME)
     local zip_path = PathUtil.getTmpPath() .. "/" .. PLUGIN_NAME .. ".zip"
 
     LogUtil.debug("plugin download url", download_url)
 
-    -- download the release zip (with KOReader's own HTTP where curl can't fetch, as when looking the release up)
-    local success, err = HttpUtil.downloadFile(download_url, zip_path)
-    if not success then
-        LogUtil.warn("could not download KindleFetch", version_str, "from", download_url, "error:", err)
-        return nil, T(_("it couldn't be downloaded (%1)"), err)
-    end
+    local message = WaitingMessage.new(T(_("Downloading Kindle Fetch v%1..."), version_str), true)
+    UIManager:show(message)
+    UIManager:forceRePaint()
+    local process = download("downloading the release", download_url, zip_path, Request.FILE_TIMEOUT, function(ok, err)
+        if message.cancelled then
+            LogUtil.info("stopped downloading KindleFetch", version_str, "when asked to")
+            ok, err = nil, Errors.CANCELLED
+        else
+            WaitingMessage.close(message)
+        end
+        if not ok then
+            FileUtil.removeDir(PathUtil.getTmpPath())
+            on_done(nil, err == Errors.CANCELLED and err or T(_("it couldn't be downloaded (%1)"), err))
+            return
+        end
+        LogUtil.debug("plugin release downloaded successfully", zip_path)
+        on_done(zip_path)
+    end)
 
-    if not FileUtil.isValidFile(zip_path) then
-        LogUtil.warn(
-            "downloaded KindleFetch",
-            version_str,
-            "is not a valid file:",
-            zip_path,
-            FileUtil.getSize(zip_path),
-            "bytes"
-        )
-        return nil, _("nothing downloaded")
+    -- (on_done is called once it has stopped)
+    local function stop()
+        if process then
+            process:kill()
+        end
+        FileUtil.removeDir(PathUtil.getTmpPath())
     end
-
-    LogUtil.debug("plugin release downloaded successfully", zip_path)
-    return zip_path
+    message.dismiss_callback = stop
+    -- and as KOReader closes, as it would carry on without it
+    message.onExit = stop
+    message.onRestart = stop
 end
 
 -- whether there's a link anywhere in folder
@@ -315,19 +366,6 @@ local function installPluginRelease(plugin_path, zip_path, version_str)
     return ok, err
 end
 
--- download and install new plugin version, returning true, or nil and what went wrong
-local function updatePlugin(plugin_path, version_str)
-    LogUtil.debug("updating plugin to version", version_str)
-    NotifyUtil.info(T(_("Downloading Kindle Fetch v%1..."), version_str))
-
-    local zip_path, err = downloadPluginRelease(version_str)
-    if not zip_path then
-        FileUtil.removeDir(PathUtil.getTmpPath())
-        return nil, err
-    end
-    return installPluginRelease(plugin_path, zip_path, version_str)
-end
-
 -- release notes as they're read, without the Markdown GitHub shows them from, or the commit after each change
 local function plainNotes(notes)
     local lines = {}
@@ -339,14 +377,30 @@ local function plainNotes(notes)
     return table.concat(lines, "\n")
 end
 
--- download and install version_str, saying failed (with why as %1) if that goes wrong, else calling on_installed
+-- download and install version_str, then call on_installed, or say failed (with why as %1) if that goes wrong, neither
+-- once it's called off
 local function install(version_str, failed, on_installed)
-    local ok, err = updatePlugin(PathUtil.getPluginPath(), version_str)
-    if not ok then
-        NotifyUtil.error(T(failed, err))
+    if installing then
+        LogUtil.info("already installing a version, so not", version_str)
         return
     end
-    on_installed()
+    installing = true
+    downloadPluginRelease(version_str, function(zip_path, err)
+        installing = false
+        if err == Errors.CANCELLED then
+            return
+        end
+        local ok
+        if zip_path then
+            NotifyUtil.info(T(_("Installing Kindle Fetch v%1..."), version_str))
+            ok, err = installPluginRelease(PathUtil.getPluginPath(), zip_path, version_str)
+        end
+        if not ok then
+            NotifyUtil.error(T(failed, err))
+            return
+        end
+        on_installed()
+    end)
 end
 
 -- ask whether to install a release, in message, which has its notes, so it can be scrolled. each button closes it first
@@ -468,6 +522,12 @@ function PluginUpdater.checkForUpdates(user_requested)
         -- update available, but not offered again once turned down, unless asked to check
         if not user_requested and repo_update.version.str == KindleFetchSettings:getSkippedVersion() then
             LogUtil.info("KindleFetch", repo_update.version.str, "was turned down before, so not offering it again")
+            return
+        end
+
+        -- (nor over the message saying a version chosen meanwhile is downloading)
+        if installing then
+            LogUtil.info("not offering to update KindleFetch, as a version is being installed")
             return
         end
 

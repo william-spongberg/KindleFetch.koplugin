@@ -69,10 +69,13 @@ for _, layout in ipairs(LAYOUTS) do
             downloadRelease = function(url)
                 error("unexpected download of " .. url)
             end
-            CurlUtil.download = function(url, filepath)
-                return downloadRelease(url, filepath)
-            end
             CurlUtil.startDownload = function(url, filepath, max_time)
+                -- (or downloading a release, with curl's exit code from downloadRelease)
+                if url:find("^https://github.com/") then
+                    local exit_file = CurlUtil.createExitFile()
+                    helper.writeFile(exit_file, tostring(downloadRelease(url, filepath)))
+                    return 4000, exit_file
+                end
                 table.insert(release_lookups, {
                     url = url,
                     background = true,
@@ -214,7 +217,7 @@ for _, layout in ipairs(LAYOUTS) do
                 assert.is_nil(helper.lastError())
                 assert.matches(
                     "curl exit code 6 %(could not resolve host%)",
-                    helper.logged("warn", "^could not look up")
+                    helper.logged("warn", "^looking up the latest release failed")
                 )
             end)
 
@@ -456,6 +459,7 @@ for _, layout in ipairs(LAYOUTS) do
                 local update_button = helper.state.shown[1].buttons[1][2]
                 assert.are.equal("Update", update_button.text)
                 update_button.callback()
+                helper.runScheduled()
             end
 
             before_each(function()
@@ -476,7 +480,7 @@ for _, layout in ipairs(LAYOUTS) do
                 downloadRelease = function(url, filepath)
                     downloaded_url = url
                     helper.run(string.format("cp %s %s", helper.quote(release_zip), helper.quote(filepath)))
-                    return true
+                    return 0
                 end
 
                 latestRelease("v0.4")
@@ -489,6 +493,109 @@ for _, layout in ipairs(LAYOUTS) do
                         .. "kindlefetch.koplugin.zip",
                     downloaded_url
                 )
+            end)
+
+            -- which held KOReader up for as long as it took, up to 5 minutes
+            describe("downloads it in the background", function()
+                local message, killed, running, exit_file
+
+                -- the update accepted, with its download still running
+                before_each(function()
+                    killed, running, exit_file = {}, true, nil
+                    local startDownload = CurlUtil.startDownload
+                    CurlUtil.startDownload = function(url, filepath, max_time)
+                        if not url:find("^https://github.com/") then
+                            return startDownload(url, filepath, max_time)
+                        end
+                        exit_file = CurlUtil.createExitFile()
+                        helper.writeFile(filepath, "PK half of it")
+                        return 4001, exit_file
+                    end
+                    local BackgroundProcess = require("util.backgroundprocess")
+                    BackgroundProcess.isPidRunning = function(pid)
+                        return pid == 4001 and running
+                    end
+                    BackgroundProcess.killPid = function(pid)
+                        table.insert(killed, pid)
+                    end
+                    checkForUpdates()
+                    helper.lastShown().buttons[1][2].callback()
+                    message = helper.lastShown()
+                    helper.tick()
+                end)
+
+                local function stops()
+                    assert.are.same({ 4001 }, killed)
+                    -- as curl does once it's told to
+                    running = false
+                    helper.writeFile(exit_file, "143")
+                    helper.runScheduled()
+
+                    assert.are.equal("0.3\n", helper.readFile(plugin_path .. "/version.txt"))
+                    assert.is_false(helper.exists(plugin_path .. ".new"))
+                    assert.is_false(helper.exists(data_dir .. "/cache/kindlefetch"))
+                    assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp"))
+                    assert.is_nil(helper.lastError())
+                    assert.are.same({}, helper.state.restart_prompts)
+                    assert.are.equal(0, helper.state.standby_prevented)
+                end
+
+                it("saying so with a Cancel, and keeping the device from standby meanwhile", function()
+                    assert.are.equal("Downloading Kindle Fetch v0.4...", message.title)
+                    assert.are.equal("Cancel", message.buttons[1][1].text)
+                    assert.are.equal(1, helper.state.standby_prevented)
+
+                    running = false
+                    helper.run(
+                        "cp "
+                            .. helper.quote(release_zip)
+                            .. " "
+                            .. helper.quote(data_dir .. "/cache/kindlefetch/kindlefetch.koplugin.zip")
+                    )
+                    helper.writeFile(exit_file, "0")
+                    helper.runScheduled()
+                    assert.is_true(helper.wasClosed(message))
+                    assert.are.equal("-- v0.4\n", helper.readFile(plugin_path .. "/main.lua"))
+                    assert.are.equal(0, helper.state.standby_prevented)
+                    assert.are.same({}, killed)
+                end)
+
+                it("stopping when asked to, leaving the installed version and nothing else", function()
+                    message.buttons[1][1].callback()
+                    assert.is_true(helper.wasClosed(message))
+                    stops()
+                end)
+
+                it("stopping when it's called off just as it has finished", function()
+                    message.buttons[1][1].callback()
+                    running = false
+                    helper.writeFile(exit_file, "0")
+                    helper.runScheduled()
+                    assert.are.equal("0.3\n", helper.readFile(plugin_path .. "/version.txt"))
+                    assert.are.same({}, helper.state.restart_prompts)
+                end)
+
+                it("stopping as KOReader closes", function()
+                    message:onExit()
+                    assert.is_false(helper.exists(data_dir .. "/cache/kindlefetch"))
+                    assert.are.same({ 4001 }, killed)
+                end)
+
+                -- which would be written to the same file
+                it("one at a time", function()
+                    PluginUpdater.checkForUpdates()
+                    helper.tick()
+                    assert.are.equal(message, helper.lastShown())
+                    assert.are.equal(2, #release_lookups)
+
+                    helper.state.shown[1].buttons[1][2].callback()
+                    assert.are.equal(message, helper.lastShown())
+
+                    message.buttons[1][1].callback()
+                    stops()
+                    checkForUpdates()
+                    assert.are.equal("Update Kindle Fetch?", helper.lastShown().title)
+                end)
             end)
 
             it("replaces the installed plugin with the new release", function()
@@ -741,6 +848,7 @@ for _, layout in ipairs(LAYOUTS) do
 
                 checkForUpdates(true)
                 helper.lastShown().buttons[1][2].callback()
+                helper.runScheduled()
 
                 assert.are.same({
                     "https://api.github.com/repos/william-spongberg/KindleFetch.koplugin/releases/latest",
@@ -753,17 +861,20 @@ for _, layout in ipairs(LAYOUTS) do
 
             it("keeps the installed plugin when the download leaves no file", function()
                 downloadRelease = function()
-                    return true
+                    return 0
                 end
                 acceptUpdate()
 
                 assert.are.equal("0.3\n", helper.readFile(plugin_path .. "/version.txt"))
-                assert.are.equal("Updating Kindle Fetch failed: nothing downloaded", helper.lastError())
+                assert.are.equal(
+                    "Updating Kindle Fetch failed: it couldn't be downloaded (nothing downloaded)",
+                    helper.lastError()
+                )
             end)
 
             it("keeps the installed plugin when the download fails", function()
                 downloadRelease = function()
-                    return nil, "request timed out"
+                    return 28
                 end
                 acceptUpdate()
 
@@ -777,7 +888,7 @@ for _, layout in ipairs(LAYOUTS) do
             it("keeps the installed plugin when the download is not a valid zip", function()
                 downloadRelease = function(_, filepath)
                     helper.writeFile(filepath, "<html>rate limited</html>")
-                    return true
+                    return 0
                 end
                 acceptUpdate()
 
@@ -831,7 +942,7 @@ for _, layout in ipairs(LAYOUTS) do
                 downloadRelease = function(url, filepath)
                     installed_url = url
                     helper.run(string.format("cp %s/release.zip %s", helper.quote(build_dir), helper.quote(filepath)))
-                    return true
+                    return 0
                 end
                 -- out of order, as after a fix to an older version
                 releases_answer = require("dkjson").encode({
@@ -899,6 +1010,7 @@ for _, layout in ipairs(LAYOUTS) do
                 local menu, dialog = choose("v0.4")
                 assert.are.equal("Install", dialog.buttons[1][2].text)
                 dialog.buttons[1][2].callback()
+                helper.runScheduled()
 
                 assert.are.equal(
                     "https://github.com/william-spongberg/KindleFetch.koplugin/releases/download/v0.4/"
@@ -918,10 +1030,11 @@ for _, layout in ipairs(LAYOUTS) do
 
             it("keeps the installed version, and checking for updates, when it can't be installed", function()
                 downloadRelease = function()
-                    return nil, "request timed out"
+                    return 28
                 end
                 local menu, dialog = choose("v0.4")
                 dialog.buttons[1][2].callback()
+                helper.runScheduled()
 
                 assert.are.equal(
                     "Installing Kindle Fetch failed: it couldn't be downloaded (request timed out)",

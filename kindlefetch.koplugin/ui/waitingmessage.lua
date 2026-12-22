@@ -40,9 +40,10 @@ local function addStatus(message, text, field, rebuild)
     return message
 end
 
--- a message saying what's waited for, with Cancel where it can be called off, as taps may be meant for something else
-function WaitingMessage.new(text)
-    if not HttpUtil.canCancel() then
+-- a message saying what's waited for, with Cancel where it can be called off, as taps may be meant for something else:
+-- where requests can be (see HttpUtil.canCancel), or can_cancel for what can be whatever makes them
+function WaitingMessage.new(text, can_cancel)
+    if not (can_cancel or HttpUtil.canCancel()) then
         return addStatus(
             InfoMessage:new {
                 text = text,
