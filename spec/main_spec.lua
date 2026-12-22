@@ -893,6 +893,14 @@ describe("KindleFetch", function()
             assert.is_nil(button(plugin.search_box, "Recent").is_enter_default)
         end)
 
+        -- which KOReader's input dialog does by pressing the button with the id "close"
+        it("closes the search box on Back, or a tap beside it", function()
+            local plugin = openUI()
+            plugin:setupUI()
+            buttonWithId(plugin.search_box, "close").callback()
+            assert.is_true(helper.wasClosed(plugin.search_box))
+        end)
+
         -- KOReader passes an input dialog any tap that what's over it doesn't take
         it("only takes taps and keys while nothing is over the search box but its keyboard", function()
             local UIManager = require("ui/uimanager")

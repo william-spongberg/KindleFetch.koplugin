@@ -115,6 +115,24 @@ describe("DownloadPrompt", function()
         assert.is_true(helper.wasClosed(prompt.outer_container))
     end)
 
+    it("closes on Back, or only the cover where that's enlarged", function()
+        assert.is_nil(newPrompt().outer_container.key_events)
+        helper.stubs.device.keys = true
+        cacheCover()
+        local prompt = newPrompt()
+        prompt:show()
+        prompt:showFullscreenCover()
+        assert.are.same({ { { "Back" } } }, prompt.outer_container.key_events.Close)
+        assert.are.same({ { { "Back" } } }, prompt.fullscreen_container.key_events.Close)
+
+        assert.is_true(prompt.fullscreen_container:onClose())
+        assert.is_true(helper.wasClosed(prompt.fullscreen_container))
+        assert.is_false(helper.wasClosed(prompt.outer_container))
+
+        assert.is_true(prompt.outer_container:onClose())
+        assert.is_true(helper.wasClosed(prompt.outer_container))
+    end)
+
     -- as KOReader's own dialogs do, rather than flashing the whole screen each time
     it("only refreshes the part of the screen it takes up when shown and closed", function()
         local prompt = newPrompt()

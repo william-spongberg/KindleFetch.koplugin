@@ -17,7 +17,8 @@ local DownloadMgr = require("ui/downloadmgr")
 local Font = require("ui/font")
 local Size = require("ui/size")
 local Geom = require("ui/geometry")
-local Screen = require("device").screen
+local Device = require("device")
+local Screen = Device.screen
 local UIManager = require("ui/uimanager")
 local util = require("util")
 local LogUtil = require("util.logutil")
@@ -46,6 +47,17 @@ local TITLE_FACE = Font:getFace("cfont", 20)
 local AUTHOR_FACE = Font:getFace("cfont", 17)
 local DETAIL_FACE = Font:getFace("cfont", 15)
 local LABEL_FACE = Font:getFace("cfont", 14)
+
+-- have Back, on devices with one, call close
+local function closeOnBack(container, close)
+    if Device:hasKeys() then
+        container.key_events = { Close = { { Device.input.group.Back } } }
+    end
+    function container.onClose()
+        close()
+        return true
+    end
+end
 
 function DownloadPrompt.new(book, filepath, on_download)
     local self = setmetatable({}, DownloadPrompt)
@@ -79,6 +91,9 @@ function DownloadPrompt.new(book, filepath, on_download)
         end
         return false
     end
+    closeOnBack(self.outer_container, function()
+        self:close()
+    end)
     -- show the cover or drop its placeholder once it's done, not on other books'; errors are only logged (see Guard)
     self.outer_container.onKindleFetchCoversDownloaded = Guard.wrap("showing the book's cover", function()
         if parent_ref:coverState() ~= parent_ref.cover_state then
@@ -517,6 +532,9 @@ function DownloadPrompt:showFullscreenCover()
         parent_ref:closeFullscreenCover()
         return true
     end
+    closeOnBack(self.fullscreen_container, function()
+        self:closeFullscreenCover()
+    end)
     self.fullscreen_container[1] = self.fullscreen_frame
 
     UIManager:show(self.fullscreen_container)

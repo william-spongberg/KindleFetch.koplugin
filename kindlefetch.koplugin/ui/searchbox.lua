@@ -100,6 +100,8 @@ function SearchBox.new(plugin, query, scope, sources)
         {
             {
                 text = "Cancel",
+                -- so Back and a tap beside the box do the same
+                id = "close",
                 callback = function()
                     UIManager:close(box.dialog)
                 end,
