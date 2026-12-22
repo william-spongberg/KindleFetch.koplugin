@@ -63,6 +63,19 @@ local function named(text)
     return { code = text:lower(), text = (text:gsub("^%l", string.upper)) }
 end
 
+-- the year a book is from, whatever's with it, e.g. "2012 June", or nil: the latest of several, as "1813;2009" is an
+-- edition from 2009, and "2012;2004" one from 2012 ("1377 (Bengali)" is by another calendar)
+local function yearOf(book)
+    local said, latest = tostring(book.year or ""), nil
+    if said:find("(Bengali)", 1, true) then
+        return nil
+    end
+    for year in said:gmatch("%f[%d][12]%d%d%d%f[%D]") do
+        latest = math.max(latest or 0, tonumber(year))
+    end
+    return latest
+end
+
 -- each with its id, name, a book's values (one with several is shown where any is) and their order, where not byCount
 BookFilter.FILTERS = {
     {
@@ -110,8 +123,8 @@ BookFilter.FILTERS = {
         name = _("Years"),
         -- by the decade, e.g. the 1990s
         valuesOf = function(book)
-            local year = tonumber(tostring(book.year or ""):match("^%d%d%d%d$"))
-            if not year or year == 0 then
+            local year = yearOf(book)
+            if not year then
                 return { unknown() }
             end
             local decade = tostring(year - year % 10)

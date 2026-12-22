@@ -92,6 +92,29 @@ describe("BookFilter", function()
             assert.are.same({ "2000s (2)", "1990s (1)", "1810s (1)", "Unknown (1)" }, counted(books, "year"))
         end)
 
+        -- as Library Genesis has them for a quarter of its files
+        it("finds the decade of a year with more written beside it", function()
+            for year, decade in pairs({
+                ["1984 March 1"] = "1980s",
+                ["2012 June"] = "2010s",
+                ["2008年1月1日"] = "2000s",
+                ["2024:10:15 00:00:00+00:00"] = "2020s",
+                ["1983-1984"] = "1980s",
+                ["c1994"] = "1990s",
+                ["December 2011"] = "2010s",
+                -- when each edition is from, rather than what it's an edition of
+                ["1813;2009"] = "2000s",
+                ["2012;2004"] = "2010s",
+                -- not years, or by another calendar
+                ["1377 (Bengali)"] = "Unknown",
+                ["0000"] = "Unknown",
+                ["20123"] = "Unknown",
+                ["n.d."] = "Unknown",
+            }) do
+                assert.are.same({ decade .. " (1)" }, counted({ { year = year } }, "year"), year)
+            end
+        end)
+
         -- as Z-Library and Library Genesis say them
         it("lists how big the books are, the smallest first", function()
             local books = {
