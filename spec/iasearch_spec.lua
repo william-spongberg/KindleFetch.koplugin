@@ -228,6 +228,45 @@ describe("IaSearch", function()
             )
         end)
 
+        it("names the authors without their titles, or who only gave or printed the copy scanned", function()
+            local creators = {
+                { "Doyle, Arthur Conan, Sir, 1859-1930", "Paget, Sidney, 1861-1908, ill. ill" },
+                { "Dickens, Charles, 1812-1870", "Browne, Hablot Knight, 1815-1882, illus" },
+                { "Darwin, Charles", "Burndy Library, donor. DSI", "Murray, John, 1808-1892, publisher" },
+                "[Shelley, Mary Wollstonecraft], 1797-1851",
+                "Smith, John [from old catalog]",
+                { "Ward, Humphry, Mrs., 1851-1920", "Seward, A. C., 1863-1941, author of introduction, etc" },
+                "Byron, George Gordon Byron, Baron, 1788-1824",
+                "King, Martin Luther, Jr., 1929-1968",
+                -- (which is his forename)
+                "Davis, Baron",
+                "Doves Press, printer",
+            }
+            local docs = {}
+            for i, creator in ipairs(creators) do
+                docs[i] = doc({ identifier = "book" .. i, creator = creator })
+            end
+            results(docs)
+
+            local authors = {}
+            for i, book in ipairs((IaSearch:search("emma", 1))) do
+                authors[i] = book.authors
+            end
+            assert.are.same({
+                "Arthur Conan Doyle, Sidney Paget",
+                "Charles Dickens, Hablot Knight Browne",
+                "Charles Darwin",
+                "Mary Wollstonecraft Shelley",
+                "John Smith",
+                "Mrs. Humphry Ward, A. C. Seward",
+                "George Gordon Byron",
+                "Martin Luther King Jr.",
+                "Baron Davis",
+                -- (where nobody else is named)
+                "Doves Press",
+            }, authors)
+        end)
+
         it("gives each book the preferred file type it has, the first chosen", function()
             Settings:setPreferredFileTypes({ "pdf", "epub", "mobi" })
             results({

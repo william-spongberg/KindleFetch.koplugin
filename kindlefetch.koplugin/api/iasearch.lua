@@ -188,48 +188,77 @@ local function preferredFileType(formats, file_types)
     end
 end
 
--- what the people who made a book did, which a library writes after their names
-local ROLES = {
-    author = true,
-    ["joint author"] = true,
-    editor = true,
-    ed = true,
-    illustrator = true,
-    ill = true,
-    translator = true,
-    tr = true,
-    trans = true,
-    contributor = true,
-    compiler = true,
-    comp = true,
-}
+-- the words in text, each as a key
+local function set(text)
+    local found = {}
+    for word in text:gmatch("[^,]+") do
+        found[word] = true
+    end
+    return found
+end
 
--- the names of a book's authors, from its creators as a library writes them (surname first, with dates and roles)
+-- what the people who made a book did, which a library writes after their names
+local ROLES =
+    set("author,joint author,editor,ed,illustrator,ill,illus,translator,tr,trans,contributor,compiler,comp,etc")
+-- what those who had nothing to do with writing it did, e.g. giving the copy of it that was scanned
+local OTHER_ROLES = set("donor,owner,former owner,bookseller,binder,printer,publisher,sponsor")
+-- titles written after a name, which are left out, and what's kept there
+local TITLES = set("sir,dame,lord,lady,baron,baroness,viscount,earl,dr,rev,esq")
+local SUFFIXES = set("jr,sr,ii,iii,iv")
+
+-- the name in a creator, as a library writes it (surname first, with dates, titles and roles), with the surname last,
+-- and whether it's only that of someone with one of OTHER_ROLES
+local function authorName(creator)
+    -- (what's in brackets is left out, unless it's the name, as where a library worked out who it was)
+    local name = StringUtil.removeParentheses((creator:gsub("^%s*%[([^%]]+)%]", "%1")))
+    name = StringUtil.trim(StringUtil.collapseWhitespace(name))
+    local before, after, is_other = "", "", false
+    while true do
+        local rest, last = name:match("^(.-),%s*([^,]*)$")
+        if not rest then
+            break
+        end
+        -- (e.g. "donor. DSI", for the library it was given to)
+        local said = StringUtil.trim(last:lower():match("^[%a ]*"))
+        -- a title only after both names, as it can be a forename
+        local has_forenames = rest:find(",", 1, true)
+        if OTHER_ROLES[said] then
+            is_other = true
+        elseif has_forenames and SUFFIXES[said] then
+            after = " " .. last
+        elseif has_forenames and said == "mrs" then
+            -- as it's often her husband's name that follows
+            before = "Mrs. "
+        elseif
+            last ~= ""
+            and not (last:find("%d") or ROLES[said] or said:find("^author of ") or (has_forenames and TITLES[said]))
+        then
+            break
+        end
+        name = rest
+    end
+    local surname, forenames = name:match("^([^,]+),%s*([^,]+)$")
+    if surname then
+        surname, forenames = StringUtil.trim(surname), StringUtil.trim(forenames)
+        -- (which a lord's end in already, e.g. "Byron, George Gordon Byron, Baron")
+        name = forenames:sub(-#surname - 1) == " " .. surname and forenames or forenames .. " " .. surname
+    end
+    return name ~= "" and before .. name .. after or "", is_other
+end
+
+-- the names of a book's authors, from its creators, or of whoever else is named where it has none
 local function authorNames(field)
-    local names, seen = {}, {}
+    local names, others, seen = {}, {}, {}
     for __, creator in ipairs(values(field)) do
-        for name in creator:gmatch("[^;]+") do
-            name = StringUtil.trim(StringUtil.collapseWhitespace(StringUtil.removeParentheses(name)))
-            -- leaving out when they lived and what they did
-            while true do
-                local rest, last = name:match("^(.-),%s*([^,]*)$")
-                if not (rest and (last:find("%d") or ROLES[last:lower():gsub("%.$", "")])) then
-                    break
-                end
-                name = rest
-            end
-            -- with their surname last
-            local surname, forenames = name:match("^([^,]+),%s*([^,]+)$")
-            if surname then
-                name = StringUtil.trim(forenames) .. " " .. StringUtil.trim(surname)
-            end
+        for part in creator:gmatch("[^;]+") do
+            local name, is_other = authorName(part)
             if name ~= "" and not seen[name] then
-                seen[name] = true
-                table.insert(names, name)
+                seen[name] = not is_other
+                table.insert(is_other and others or names, name)
             end
         end
     end
-    return table.concat(names, ", ")
+    return table.concat(#names > 0 and names or others, ", ")
 end
 
 -- the names of the languages Internet Archive says a book is in, e.g. "eng" or "ger;lat"
