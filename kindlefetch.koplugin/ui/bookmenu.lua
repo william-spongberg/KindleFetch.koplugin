@@ -21,6 +21,7 @@ local Screen = require("device").screen
 local TextWidget = require("ui/widget/textwidget")
 local CoverCache = require("cache.covercache")
 local CoverPlaceholder = require("ui.coverplaceholder")
+local partlyBold = require("ui.partlybold")
 local KindleFetchSettings = require("settings.settings")
 local LogUtil = require("util.logutil")
 local Guard = require("util.guard")
@@ -145,14 +146,7 @@ function BookMenu:createBookItemWidget(book, row_height)
     local details = formatBookDetails(book, self.source_name and self.source_name(book))
     details = details ~= "" and BD.auto(details) or ""
     if self.is_downloaded and self.is_downloaded(book) then
-        details = string.format(
-            "%s%s%s%s%s",
-            TextBoxWidget.PTF_HEADER,
-            details ~= "" and details .. " · " or "",
-            TextBoxWidget.PTF_BOLD_START,
-            _("Downloaded"),
-            TextBoxWidget.PTF_BOLD_END
-        )
+        details = partlyBold(details ~= "" and details .. " · " or "", _("Downloaded"), "")
     end
     -- wrapping in the room beside the cover, rather than running off the edge of the screen
     local details_widget = TextBoxWidget:new {

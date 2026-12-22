@@ -3,7 +3,6 @@ local Dispatcher = require("dispatcher")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local ButtonDialog = require("ui/widget/buttondialog")
 local ConfirmBox = require("ui/widget/confirmbox")
-local TextBoxWidget = require("ui/widget/textboxwidget")
 local Device = require("device")
 local UIManager = require("ui/uimanager")
 local BD = require("ui/bidi")
@@ -26,6 +25,7 @@ local WaitingMessage = require("ui.waitingmessage")
 local ZlibLogin = require("ui.zliblogin")
 local ErrorFixes = require("ui.errorfixes")
 local SecondTap = require("ui.secondtap")
+local partlyBold = require("ui.partlybold")
 local SearchBox = require("ui.searchbox")
 local ResultsView = require("ui.resultsview")
 local SearchSession = require("api.searchsession")
@@ -1135,15 +1135,7 @@ function KindleFetch:offerToRead(title, filepath)
     end
     -- centred, with the title in bold on a line of its own, so it stands out from the question
     dialog = ButtonDialog:new {
-        title = string.format(
-            "%s%s\n%s%s%s\n\n%s",
-            TextBoxWidget.PTF_HEADER,
-            _("Downloaded"),
-            TextBoxWidget.PTF_BOLD_START,
-            BD.auto(title),
-            TextBoxWidget.PTF_BOLD_END,
-            _("Would you like to read it now?")
-        ),
+        title = partlyBold(_("Downloaded") .. "\n", BD.auto(title), "\n\n" .. _("Would you like to read it now?")),
         title_align = "center",
         buttons = buttons,
     }

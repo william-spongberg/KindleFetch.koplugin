@@ -3263,6 +3263,15 @@ describe("KindleFetch", function()
             assert.are.equal("/mnt/us/documents/AC_DC.pdf", downloads[1].filepath)
         end)
 
+        -- which said "nilDownloaded"
+        it("offers to read it without bold on KOReader too old for that", function()
+            package.loaded["ui/widget/textboxwidget"].PTF_HEADER = nil
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
+            helper.tick()
+            assert.are.equal("Downloaded\nDune\n\nWould you like to read it now?", helper.lastShown().title)
+        end)
+
         it("offers to read the book once it has downloaded", function()
             selectBook("Dune")
             downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
