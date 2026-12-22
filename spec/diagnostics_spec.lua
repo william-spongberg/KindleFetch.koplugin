@@ -3,7 +3,7 @@ local helper = require("helper")
 describe("Diagnostics", function()
     local Diagnostics, Settings, LogUtil, data_dir, plugin_dir
     -- what each address answers with, as getBody returns it, and the addresses asked, in order
-    local answers, asked
+    local answers, asked, asked_with
     local can_fetch
 
     before_each(function()
@@ -30,7 +30,7 @@ describe("Diagnostics", function()
                 return can_fetch
             end,
         })
-        answers, asked = {}, {}
+        answers, asked, asked_with = {}, {}, {}
         helper.stub("util.httputil", {
             CANCELLED = "request cancelled",
             canCancel = function()
@@ -40,8 +40,9 @@ describe("Diagnostics", function()
                 helper.state.trap_widget = widget
             end,
             sayStatus = function() end,
-            getBody = function(url)
+            getBody = function(url, opts)
                 table.insert(asked, url)
+                asked_with[url] = opts
                 local answer = answers[url] or { nil, "could not resolve host" }
                 return answer[1], answer[2], answer[3]
             end,
@@ -223,6 +224,15 @@ describe("Diagnostics", function()
             assert.are.equal("http://192.168.1.10:8080/opds?library_id=Books", asked[#asked])
             local tested = viewer().text:match("\nConnection test:\n(.-)\n\n")
             assert.matches("\n  Books answered %(HTTP 200%)$", tested)
+        end)
+
+        -- as when logging in, or it's redirected back to the same address until curl gives up
+        it("keeps the cookie Z-Library's bot check sets", function()
+            Diagnostics.testConnection()
+
+            local opts = asked_with["https://z-lib.sk/eapi/info/languages"]
+            assert.are.same({ cookies = "", trusted = { "https://z-lib.sk" } }, opts)
+            assert.is_nil(asked_with["https://libgen.vg/"])
         end)
 
         -- rather than looking them up again, or changing them

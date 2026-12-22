@@ -174,56 +174,55 @@ function Diagnostics.show(tested)
     UIManager:show(viewer)
 end
 
--- the names of the libraries whose catalogues are tested, by their addresses (see testUrls)
-local library_names = {}
-
--- what to test: mirrors as they are (see UrlApi.peekLibgenUrls), and Z-Library's API, which answers without a cookie
-local function testUrls()
-    local urls = {}
+-- the sites to test, as { url, name, opts (see HttpUtil.getBody) }: mirrors as they are (see UrlApi.peekLibgenUrls)
+local function sitesToTest()
+    local sites = {}
+    local function add(url, name, opts)
+        table.insert(sites, { url = url, name = name or LogUtil.site(url), opts = opts })
+    end
     for __, url in ipairs(UrlApi.LIBGEN_PAGES) do
-        table.insert(urls, url)
+        add(url)
     end
     for __, url in ipairs(UrlApi:peekLibgenUrls()) do
-        table.insert(urls, url .. "/")
+        add(url .. "/")
     end
-    table.insert(urls, ARCHIVE_TEST_URL)
-    table.insert(urls, GUTENBERG_TEST_URL)
-    for __, url in ipairs(UrlApi:peekZlibUrls()) do
-        table.insert(urls, url .. "/eapi/info/languages")
+    add(ARCHIVE_TEST_URL)
+    add(GUTENBERG_TEST_URL)
+    -- its API, which needs no login for this, but redirects back for ever unless the cookie it sets is kept
+    local zlib_urls = UrlApi:peekZlibUrls()
+    for __, url in ipairs(zlib_urls) do
+        add(url .. "/eapi/info/languages", nil, { cookies = "", trusted = zlib_urls })
     end
-    -- and each library's catalogue, said by the library's name rather than its address (see result)
-    library_names = {}
+    -- and each library's catalogue, said by the library's name rather than its address
     for __, library in ipairs(KindleFetchSettings:getLibraries()) do
-        table.insert(urls, library.url)
-        library_names[library.url] = library.name
+        add(library.url, library.name)
     end
-    return urls
+    return sites
 end
 
--- how asking url went, as a line of the report: whatever it answered with, it can be connected to
-local function result(url, body, err, status)
-    local site = library_names[url] or LogUtil.site(url)
+-- how asking the site went, as a line of the report: whatever it answered with, it can be connected to
+local function result(site, body, err, status)
     if status then
-        return string.format("%s answered (HTTP %s)", site, tostring(status))
+        return string.format("%s answered (HTTP %s)", site.name, tostring(status))
     elseif body then
-        return site .. " answered"
+        return site.name .. " answered"
     end
-    return string.format("%s didn't answer: %s", site, tostring(err))
+    return string.format("%s didn't answer: %s", site.name, tostring(err))
 end
 
--- test each site (see testUrls) without holding KOReader up, then report how it went, or on Cancel how it went so far
+-- test each site (see sitesToTest) without holding KOReader up, then report how it went, or on Cancel how it did so far
 function Diagnostics.testConnection()
     local text = _("Testing the connection to the sites Kindle Fetch uses...")
     BackgroundTask.withMessage("testing the connection", text, function()
         local results = {}
-        for __, url in ipairs(testUrls()) do
-            local body, err, status = HttpUtil.getBody(url)
+        for __, site in ipairs(sitesToTest()) do
+            local body, err, status = HttpUtil.getBody(site.url, site.opts)
             if err == HttpUtil.CANCELLED then
-                LogUtil.info("the connection test was called off at", LogUtil.site(url))
-                table.insert(results, "(called off at " .. LogUtil.site(url) .. ")")
+                LogUtil.info("the connection test was called off at", site.name)
+                table.insert(results, "(called off at " .. site.name .. ")")
                 break
             end
-            table.insert(results, result(url, body, err, status))
+            table.insert(results, result(site, body, err, status))
         end
         return results
     end, function(results)
