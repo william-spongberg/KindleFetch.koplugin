@@ -53,6 +53,20 @@ describe("WaitingMessage", function()
         end)
     end)
 
+    -- which did nothing, though it's how to leave anything on Android
+    it("is closed by Back, where the wait can be called off", function()
+        helper.stubs.device.keys = true
+        CurlVersion.canFetch = function()
+            return true
+        end
+        local message = WaitingMessage.new("Searching Library Genesis...")
+        assert.are.same({ { { "Back" } } }, message.key_events.Close)
+        -- which has the dialog say so as it closes
+        message.tap_close_callback()
+        assert.is_true(message.cancelled)
+        assert.is_false(message.dismissable)
+    end)
+
     -- which landed beside the search box behind it, closing that too
     it("ignores a second tap on Cancel", function()
         CurlVersion.canFetch = function()

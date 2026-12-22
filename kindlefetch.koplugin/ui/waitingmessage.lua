@@ -80,6 +80,11 @@ function WaitingMessage.new(text)
         -- as KOReader's Home key closes it, which left the wait going, and what it was waiting for shown once over
         tap_close_callback = cancel,
     }
+    -- and as Back does, though a tap beside it doesn't (see dismissable)
+    if Device:hasKeys() then
+        message.key_events = message.key_events or {}
+        message.key_events.Close = { { Device.input.group.Back } }
+    end
     return addStatus(message, text, "title", function(self)
         -- which KOReader's dialogs have since v2025.08
         if self.reinit then
