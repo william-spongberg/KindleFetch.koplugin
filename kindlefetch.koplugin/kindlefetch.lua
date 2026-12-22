@@ -600,7 +600,7 @@ function KindleFetch:searchFrom(query, pages)
                 table.insert(failures, { source = source, err = err })
                 -- listed after the others' books
                 session:setFailed(source, err, pages[source])
-                if self.results_view then
+                if session.books and self.results_view then
                     self.results_view:refresh()
                     self:sayFailed(failures)
                 end
@@ -859,9 +859,7 @@ function KindleFetch:changeChoices(change)
             return
         end
         LogUtil.info(string.format("searching for %q again with the new choices", query))
-        if self.books_menu then
-            UIManager:close(self.books_menu)
-        end
+        self:closeResults()
         self:searchOnline(query, MultiSearch.firstPages(self:sitesToSearch()))
     end)
 end
@@ -885,6 +883,15 @@ function KindleFetch:showBooks(session)
     -- its menu, as KOReader shows it, and the view, once that's shown (not as view, which is KOReader's page in a book)
     self.books_menu = view:show()
     self.results_view = view
+end
+
+-- close the results, if open (only their X says so, see showBooks), as the next search has none until some are found
+function KindleFetch:closeResults()
+    local menu = self.books_menu
+    self.results_view, self.books_menu = nil, nil
+    if menu then
+        UIManager:close(menu)
+    end
 end
 
 -- load pages, or the next ones (see SearchSession.pagesToLoad), adding books as they're found, turning to the first
@@ -1022,9 +1029,7 @@ function KindleFetch:closeSearch()
         self.search:cancel()
     end
     self:closeWaitingMessage()
-    if self.books_menu then
-        UIManager:close(self.books_menu)
-    end
+    self:closeResults()
     if self.search_box then
         UIManager:close(self.search_box)
     end

@@ -2520,6 +2520,16 @@ describe("KindleFetch", function()
             assert.are.same({ "1984", "Homage to Catalonia" }, itemTexts(menus[2]))
         end)
 
+        -- which was said to have found no books, as the results before were taken to still be open
+        it("says why it failed, where it does", function()
+            button(searchAgain(menus[1]), "Languages…").callback()
+            search_results[1] = { nil, "request timed out" }
+            andSearch(choosers[1].on_closed, true)
+
+            assert.are.equal("Search failed: request timed out", helper.lastShown().text)
+            assert.are.same({ { "Try again" }, { "Choose sites…" } }, rowsOf(helper.lastShown().other_buttons))
+        end)
+
         it("leaves the results as they are when nothing has changed", function()
             button(searchAgain(menus[1]), "File types…").callback()
             choosers[1].on_closed(false)
@@ -3226,6 +3236,18 @@ describe("KindleFetch", function()
             -- which would otherwise hide it
             assert.is_true(helper.wasClosed(menus[1]))
             assert.is_true(helper.wasClosed(plugin.search_box))
+        end)
+
+        -- rather than that it found no books, as if these results were still open
+        it("says why the next search failed, once the folder has been shown", function()
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
+            helper.tick()
+            button(helper.lastShown(), "Show folder").callback()
+
+            search_results[1] = { nil, "request timed out" }
+            search(plugin, "emma")
+            assert.are.equal("Search failed: request timed out", helper.lastShown().text)
         end)
 
         it("adds the downloaded book to collections from what's open by then", function()
