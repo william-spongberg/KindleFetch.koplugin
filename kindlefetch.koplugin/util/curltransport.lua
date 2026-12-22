@@ -10,21 +10,13 @@ local _ = require("gettext")
 -- fetches pages and downloads files with curl, without holding KOReader up (see CurlUtil for the commands it runs)
 local CurlTransport = {}
 
--- the request's page with curl, given its form, cookies and login in a file, as any program can read command lines
-function CurlTransport.fetchPage(request, trap_widget)
+-- how many redirects a request with a form or cookies follows (see fetchPage)
+local MAX_REDIRECTS = 5
+
+-- the request's page with curl, given options and its login in a file, as any program can read command lines
+local function fetch(request, options, trap_widget)
     local request_url = request.url
     local config_file
-    local options = {}
-    if request.form or request.cookies then
-        -- curl keeps cookies for bot checks that set one and redirect back, only if given none, so ours go in a header
-        table.insert(options, { "cookie", "" })
-        if request.cookies and request.cookies ~= "" then
-            table.insert(options, { "header", "Cookie: " .. request.cookies })
-        end
-        if request.form then
-            table.insert(options, { "data", request:formBody() })
-        end
-    end
     for __, option in ipairs(CurlUtil.loginOptions(request) or {}) do
         table.insert(options, option)
     end
@@ -73,11 +65,45 @@ function CurlTransport.fetchPage(request, trap_widget)
     if exit_code ~= 0 or not status or status == 0 then
         return nil, CurlUtil.getErrorMeaning(exit_code)
     end
+    -- where it redirects to, when that isn't followed
+    local redirect_url = output:match("^(https?://%S+) ")
     if not body or body == "" then
-        return nil, T(_("empty response (HTTP %1)"), tostring(status)), status
+        return nil, T(_("empty response (HTTP %1)"), tostring(status)), status, redirect_url
     end
 
-    return body, nil, status
+    return body, nil, status, redirect_url
+end
+
+-- the request's page with curl, following redirects, but with a form or cookies only to where those can go
+function CurlTransport.fetchPage(request, trap_widget)
+    if not (request.form or request.cookies) then
+        return fetch(request, {}, trap_widget)
+    end
+
+    local cookie_file = CurlUtil.createCookieFile()
+    local body, err, status, redirect_url
+    for __ = 0, MAX_REDIRECTS do
+        -- curl keeps cookies for bot checks that set one and redirect back in its own file, so ours go in a header
+        local options = { { "no-location" }, { "cookie", cookie_file }, { "cookie-jar", cookie_file } }
+        if request.cookies and request.cookies ~= "" then
+            table.insert(options, { "header", "Cookie: " .. request.cookies })
+        end
+        if request.form then
+            table.insert(options, { "data", request:formBody() })
+        end
+        body, err, status, redirect_url = fetch(request, options, trap_widget)
+        if not (redirect_url and request:canGoTo(redirect_url)) then
+            break
+        end
+        request = Request.new(redirect_url, {
+            -- as browsers and curl do, which only post it again for these
+            form = (status == 307 or status == 308) and request.form or nil,
+            cookies = request.cookies,
+            trusted = request.trusted,
+        })
+    end
+    FileUtil.removeFile(cookie_file)
+    return body, err, status
 end
 
 -- download the request's file to path, holding KOReader up until it has: true, or nil and what went wrong

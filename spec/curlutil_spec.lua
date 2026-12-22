@@ -173,7 +173,7 @@ describe("CurlUtil", function()
             assert.are.equal(
                 "(curl -sL -o 'the page' 'https://libgen.example/index.php?req=dune' --compressed -A 'Mozilla/5.0' "
                     .. "-e 'https://libgen.example/' --connect-timeout 10 --max-time 60 "
-                    .. "--speed-limit 1 --speed-time 20 -w '%{http_code}'; "
+                    .. "--speed-limit 1 --speed-time 20 -w '%{redirect_url} %{http_code}'; "
                     .. 'echo " $?") 2>/dev/null',
                 CurlUtil.fetchCommand("https://libgen.example/index.php?req=dune", "the page", 10, 60)
             )
@@ -300,7 +300,7 @@ describe("CurlUtil", function()
             it("has curl read them, then removes the file, still printing curl's exit code", function()
                 local config_file = CurlUtil.createConfigFile({ { "data", "password=secret" } })
                 local cmd = CurlUtil.fetchCommand("https://z-lib.example/login", "page", 10, 60, config_file)
-                assert.matches(" -K '" .. config_file .. "' -w '%{http_code}'", cmd, 1, true)
+                assert.matches(" -K '" .. config_file .. "' -w '%{redirect_url} %{http_code}'", cmd, 1, true)
                 assert.is_nil(cmd:find("secret", 1, true))
 
                 -- in place of curl, something that answers with a status and exits as curl does when it times out

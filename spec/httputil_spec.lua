@@ -238,6 +238,22 @@ describe("HttpUtil", function()
         assert.are.equal("email=a%40b.c", requests[2].source.text)
     end)
 
+    it("doesn't send what may be a login on to another site it isn't trusted with", function()
+        local opts = { form = { { "password", "secret" } }, trusted = { "https://z-library.example" } }
+        local function redirectTo(location)
+            requests = {}
+            respond({ "", 1, 307, { location = location, ["set-cookie"] = "a=1" } }, { '{"success":1}', 1, 200 })
+            return HttpUtil.getBody("https://z-lib.example/eapi/user/login", opts)
+        end
+
+        assert.is_nil(redirectTo("https://z-lib.elsewhere.example/eapi/user/login"))
+        assert.are.equal(1, #requests)
+        assert.is_nil(redirectTo("http://z-library.example/eapi/user/login"))
+        assert.are.equal(1, #requests)
+        assert.are.equal('{"success":1}', redirectTo("https://z-library.example/eapi/user/login"))
+        assert.are.equal(2, #requests)
+    end)
+
     describe("with a curl that can fetch pages", function()
         local fetches
 
@@ -463,9 +479,11 @@ describe("HttpUtil", function()
                 cookies = "remix_userid=1",
             })
             assert.are.equal('{"success":1}', body)
-            assert.are.equal(
-                'cookie = ""\nheader = "Cookie: remix_userid=1"\ndata = "email=a%40b.c&password=secret"\n',
-                config
+            assert.matches(
+                '\nheader = "Cookie: remix_userid=1"\ndata = "email=a%40b.c&password=secret"\n',
+                config,
+                1,
+                true
             )
             assert.is_nil(fetches[1]:find("secret", 1, true))
         end)
@@ -492,14 +510,99 @@ describe("HttpUtil", function()
             end)
 
             HttpUtil.getBody("https://z-lib.example/eapi/user/login", { form = { { "email", "a@b.c" } } })
-            assert.are.equal('cookie = ""\ndata = "email=a%40b.c"\n', config)
+            local cookie_file = config:match('^no%-location\ncookie = "([^"]+)"\n')
+            assert.matches('\ncookie-jar = "' .. cookie_file .. '"\ndata = "email=a%40b.c"\n', config, 1, true)
+        end)
+
+        describe("redirected with a login", function()
+            local SITE, OTHER_SITE = "https://z-lib.example", "https://z-library.example"
+            local configs, redirects
+
+            -- curl sent on from the first addresses asked at to these, each { status, url }, then answered
+            before_each(function()
+                configs, redirects = {}, {}
+                helper.stubCommand("curl -sL -o", function(cmd)
+                    table.insert(fetches, cmd:match("^%(curl %-sL %-o '[^']+' '([^']+)'"))
+                    local config_file = cmd:match("%-K '([^']+)'")
+                    table.insert(configs, helper.readFile(config_file))
+                    -- as the shell running curl does, and curl with the cookies it was sent
+                    os.remove(config_file)
+                    helper.writeFile(configs[#configs]:match('\ncookie%-jar = "([^"]+)"'), "")
+                    local redirect = redirects[#fetches]
+                    if redirect then
+                        return string.format("%s %d 0\n", redirect[2], redirect[1])
+                    end
+                    helper.writeFile(cmd:match("%-o '([^']+)'"), '{"success":1}')
+                    return " 200 0\n"
+                end)
+            end)
+
+            local function login()
+                return HttpUtil.getBody(SITE .. "/eapi/user/login", {
+                    form = { { "password", "secret" } },
+                    cookies = "remix_userkey=abc",
+                    trusted = { SITE, OTHER_SITE },
+                })
+            end
+
+            it("follows it on the same site, as its bot checks do, and to another it's trusted with", function()
+                redirects = { { 307, SITE .. "/eapi/user/login?checked" }, { 308, OTHER_SITE .. "/eapi/user/login" } }
+
+                assert.are.equal('{"success":1}', login())
+                assert.are.same({
+                    SITE .. "/eapi/user/login",
+                    SITE .. "/eapi/user/login?checked",
+                    OTHER_SITE .. "/eapi/user/login",
+                }, fetches)
+                for _, config in ipairs(configs) do
+                    assert.matches('\ndata = "password=secret"\n', config, 1, true)
+                    assert.matches('\nheader = "Cookie: remix_userkey=abc"\n', config, 1, true)
+                end
+                -- the cookies its bot check set kept for the next, then removed with everything else
+                assert.are.equal(configs[1], configs[2])
+                assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp"))
+            end)
+
+            it("doesn't post it again where it's sent on to see something else, as browsers don't", function()
+                redirects = { { 302, SITE .. "/profile" } }
+                login()
+                assert.is_nil(configs[2]:find("data = ", 1, true))
+            end)
+
+            it("doesn't follow it anywhere else, or where it isn't encrypted", function()
+                for _, elsewhere in ipairs({
+                    "https://z-lib.elsewhere.example/login",
+                    "https://z-lib.example.evil.example/login",
+                    "https://z-lib.example:8443/login",
+                    "http://z-lib.example/login",
+                }) do
+                    fetches, redirects = {}, { { 307, elsewhere } }
+                    local body, _, status = login()
+                    assert.is_nil(body)
+                    assert.are.equal(307, status)
+                    assert.are.equal(1, #fetches)
+                end
+                assert.is_truthy(
+                    helper.logged("warn", "^z%-lib.example redirects to z%-lib.elsewhere.example, which isn't trusted")
+                )
+            end)
+
+            it("gives up on one that never ends", function()
+                for i = 1, 10 do
+                    redirects[i] = { 307, SITE .. "/" .. i }
+                end
+                local body, _, status = login()
+                assert.is_nil(body)
+                assert.are.equal(307, status)
+                assert.are.equal(6, #fetches)
+            end)
         end)
 
         -- which was said to have been called off, so nothing was said at all, and the password was left in a file
         it("says when curl couldn't be started, rather than that it was called off", function()
             local popen = io.popen
             io.popen = function(cmd, ...)
-                if cmd:find(" -w '%{http_code}'", 1, true) then
+                if cmd:find("%{http_code}", 1, true) then
                     return nil
                 end
                 return popen(cmd, ...)

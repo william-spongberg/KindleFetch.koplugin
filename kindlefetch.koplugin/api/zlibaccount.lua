@@ -62,6 +62,8 @@ function ZlibAccount:request(path, form, refresh)
         local body, err, status = HttpUtil.getBody(url .. path, {
             form = form,
             cookies = cookies or "",
+            -- where one redirects to another, as nowhere else is to be sent the password or key
+            trusted = urls,
         })
         -- called off, which says nothing about the addresses
         if err == HttpUtil.CANCELLED then

@@ -52,7 +52,8 @@ function fixtures.fakeWeb(helper)
     end
     HttpUtil.getBody = function(url, opts)
         table.insert(web.fetched, url)
-        table.insert(web.requests, { url = url, form = opts and opts.form, cookies = opts and opts.cookies })
+        opts = opts or {}
+        table.insert(web.requests, { url = url, form = opts.form, cookies = opts.cookies, trusted = opts.trusted })
         if isLookupPage(url) then
             -- (saying what went wrong, when it's given)
             local down = web.lookup_down or (url:find("open-slum.org", 1, true) and web.slum_down)
@@ -76,7 +77,7 @@ function fixtures.fakeWeb(helper)
         end
         local page, err, status = web.pages[url], nil, nil
         if type(page) == "function" then
-            page, err, status = page(opts or {})
+            page, err, status = page(opts)
         end
         if page or err then
             return page, err, status

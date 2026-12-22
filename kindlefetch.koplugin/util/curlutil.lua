@@ -216,6 +216,14 @@ function CurlUtil.createPageFile()
     return page_file
 end
 
+-- file curl keeps the cookies it's sent in, from one request to the next
+function CurlUtil.createCookieFile()
+    local cookie_file = tmpFile("curl_download", ".cookies")
+    FileUtil.removeFile(cookie_file)
+
+    return cookie_file
+end
+
 function CurlUtil.createExitFile()
     local exit_file = tmpFile("curl_download", ".exitcode")
     FileUtil.removeFile(exit_file)
@@ -330,7 +338,7 @@ function CurlUtil.loginOptions(request)
     return { { "user", login.username .. ":" .. login.password }, { "anyauth" } }
 end
 
--- a command that fetches a page to page_file (kept on an error status, for what it says), printing status and exit code
+-- a command that fetches a page to page_file (even an error's), printing where it redirects, its status and exit code
 function CurlUtil.fetchCommand(url, page_file, answer_timeout, page_timeout, config_file)
     local request = Request.new(url)
 
@@ -364,12 +372,12 @@ function CurlUtil.fetchCommand(url, page_file, answer_timeout, page_timeout, con
         return string.format(
             '(%s -w %s; exit_code=$?; rm -f %s; echo " $exit_code") 2>/dev/null',
             cmd,
-            ShellUtil.quote("%{http_code}"),
+            ShellUtil.quote("%{redirect_url} %{http_code}"),
             table.concat(config_files, " ")
         )
     end
 
-    return string.format('(%s -w %s; echo " $?") 2>/dev/null', cmd, ShellUtil.quote("%{http_code}"))
+    return string.format('(%s -w %s; echo " $?") 2>/dev/null', cmd, ShellUtil.quote("%{redirect_url} %{http_code}"))
 end
 
 -- file downloadMultiple has curl write each transfer's result to

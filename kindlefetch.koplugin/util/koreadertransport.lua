@@ -107,7 +107,9 @@ function KoreaderTransport.fetchPage(request)
 
         local cookie = ok and type(status) == "number" and status >= 300 and status < 400 and setCookie(headers)
         local location = type(headers) == "table" and headers.location
-        if not (cookie and type(location) == "string" and location:find("^https?://")) then
+        if
+            not (cookie and type(location) == "string" and location:find("^https?://") and request:canGoTo(location))
+        then
             break
         end
         cookies = (cookies and cookies ~= "" and cookies .. "; " or "") .. cookie

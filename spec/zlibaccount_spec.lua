@@ -132,6 +132,8 @@ describe("ZlibAccount", function()
             local data = ZlibAccount:request("/eapi/user/profile")
             assert.are.equal(1, data.user.downloads_today)
             assert.are.equal("remix_userid=42; remix_userkey=" .. KEY, web.requests[1].cookies)
+            -- which isn't sent on anywhere but Z-Library's addresses (see Request.canGoTo)
+            assert.are.same({ SITE }, web.requests[1].trusted)
         end)
 
         -- e.g. once it has been logged out of elsewhere

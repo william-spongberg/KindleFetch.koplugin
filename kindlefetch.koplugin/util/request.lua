@@ -34,6 +34,8 @@ function Request.new(url, opts)
         encrypted_dns = not is_local and KindleFetchSettings:getEncryptedDns() == true,
         form = opts.form,
         cookies = opts.cookies,
+        -- addresses on the sites those can follow redirects to, as well as url's own (see canGoTo)
+        trusted = opts.trusted or {},
     }, Request)
 end
 
@@ -64,6 +66,21 @@ end
 -- how long it can take to connect, in seconds: seconds, or not long on the local network
 function Request:connectTimeout(seconds)
     return self.is_local and math.min(Request.LOCAL_CONNECT_TIMEOUT, seconds) or seconds
+end
+
+-- whether its form and cookies, which can be a login, can follow a redirect to url: on its own site, or a trusted one
+function Request:canGoTo(url)
+    local site = StringUtil.siteOf(url)
+    if site and site == StringUtil.siteOf(self.url) then
+        return true
+    end
+    for __, trusted in ipairs(self.trusted) do
+        if site and site == StringUtil.siteOf(trusted) then
+            return true
+        end
+    end
+    LogUtil.warn(LogUtil.site(self.url), "redirects to", LogUtil.site(url) .. ", which isn't trusted with a login")
+    return false
 end
 
 -- the form posted, as it's sent, e.g. "message=dune&page=1", or nil where there's none
