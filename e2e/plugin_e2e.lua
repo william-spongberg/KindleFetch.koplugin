@@ -30,6 +30,21 @@ describe("KindleFetch", function()
         H.eq(1, copies, "copies of KindleFetch loaded")
     end)
 
+    it("is first in the Search menu", function()
+        local ui = H.fileManager()
+        ui.menu:onShowMenu()
+        H.pump()
+        local first
+        for _, tab in ipairs(ui.menu.tab_item_table) do
+            if tab.id == "search" or tab.icon == "appbar.search" then
+                first = tab[1].text
+            end
+        end
+        ui.menu:onCloseFileManagerMenu()
+        H.pump()
+        H.eq("Kindle Fetch", first, "first in the Search menu")
+    end)
+
     it("opens search from the Search menu", function()
         H.openMainMenu({ "Kindle Fetch", "Search" })
         local plugin = H.plugin()

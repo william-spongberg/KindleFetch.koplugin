@@ -782,6 +782,52 @@ describe("KindleFetch", function()
             end
         end
 
+        describe("place", function()
+            local SEPARATOR = "----------------------------"
+            local ORDERS = { "ui/elements/filemanager_menu_order", "ui/elements/reader_menu_order" }
+
+            before_each(function()
+                helper.state.data_dir = helper.tmpdir("data")
+                for _, name in ipairs(ORDERS) do
+                    package.loaded[name] = { search = { "search_settings", SEPARATOR, "opds" } }
+                end
+            end)
+            after_each(function()
+                for _, name in ipairs(ORDERS) do
+                    package.loaded[name] = nil
+                end
+            end)
+
+            -- KOReader lists plugins last, on the second page
+            it("is first in KOReader's Search menu, in the file browser and in a book", function()
+                local plugin = openUI()
+                plugin:addToMainMenu({})
+                -- (once, though KOReader asks for the menu again each time a book closes)
+                plugin:addToMainMenu({})
+                local first = { "kindlefetch", SEPARATOR, "search_settings", SEPARATOR, "opds" }
+                assert.are.same(first, package.loaded[ORDERS[1]].search)
+                assert.are.same({ "search_settings", SEPARATOR, "opds" }, package.loaded[ORDERS[2]].search)
+
+                plugin.ui.document = {}
+                plugin:addToMainMenu({})
+                assert.are.same(first, package.loaded[ORDERS[2]].search)
+            end)
+
+            it("is left to the user's own menu order, where there is one", function()
+                local plugin = openUI()
+                helper.writeFile(helper.state.data_dir .. "/settings/filemanager_menu_order.lua", "return {}")
+                plugin:addToMainMenu({})
+                assert.are.same({ "search_settings", SEPARATOR, "opds" }, package.loaded[ORDERS[1]].search)
+            end)
+
+            it("is KOReader's to choose where it orders its menu some other way", function()
+                package.loaded[ORDERS[1]] = {}
+                local menu_items = {}
+                openUI():addToMainMenu(menu_items)
+                assert.are.equal("search", menu_items.kindlefetch.sorting_hint)
+            end)
+        end)
+
         -- which is in the settings (see SettingsPage:goBack)
         it("doesn't offer to go back to the version before", function()
             helper.writeFile(plugin_dir .. ".previous/main.lua", "-- v0.3")

@@ -16,7 +16,7 @@ Want to contribute or see how it works? Read [DEVELOPMENT.md](DEVELOPMENT.md).
 2. Download `kindlefetch.koplugin.zip` with the button above, or an older version from [Releases](https://github.com/william-spongberg/KindleFetch.koplugin/releases).
 3. Unzip it into KOReader's `plugins` folder (e.g. `/mnt/us/koreader/plugins` on a Kindle) and restart KOReader.
 
-KindleFetch then appears under **Search → Kindle Fetch**. You can also bind it to a gesture in KOReader's gesture manager, to search the sites you used last, or only Internet Archive or Z-Library.
+**Kindle Fetch** is then at the top of KOReader's Search menu. You can also bind it to a gesture in KOReader's gesture manager, to search the sites you used last, or only Internet Archive or Z-Library.
 
 <img width="350" alt="Kindle Fetch in KOReader's search menu" src="docs/screenshots/01-search-menu.png" /> <img width="350" alt="Kindle Fetch's menu" src="docs/screenshots/02-kindlefetch-menu.png" />
 

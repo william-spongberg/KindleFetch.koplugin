@@ -1,3 +1,4 @@
+local DataStorage = require("datastorage")
 local Dispatcher = require("dispatcher")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local ButtonDialog = require("ui/widget/buttondialog")
@@ -15,6 +16,7 @@ local Book = require("api.book")
 local MultiSearch = require("api.multisearch")
 local Downloader = require("api.downloader")
 local HttpUtil = require("util.httputil")
+local FileUtil = require("util.fileutil")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
 local BookMenu = require("ui.bookmenu")
@@ -249,9 +251,27 @@ function KindleFetch:checkForUpdates()
     end)
 end
 
+-- put Kindle Fetch first in KOReader's Search menu, which lists plugins last, on its second page, unless the user has a
+-- menu order of their own (see KOReader's MenuSorter). menu is the file browser's or the book's: filemanager or reader
+local function putFirstInSearchMenu(menu)
+    local found, order = pcall(require, "ui/elements/" .. menu .. "_menu_order")
+    local search = found and type(order) == "table" and order.search
+    if type(search) ~= "table" or search[1] == "kindlefetch" then
+        return
+    end
+    if FileUtil.isValidFile(DataStorage:getSettingsDir() .. "/" .. menu .. "_menu_order.lua") then
+        return
+    end
+    table.insert(search, 1, "kindlefetch")
+    -- (a line under it)
+    table.insert(search, 2, "----------------------------")
+end
+
 function KindleFetch:addToMainMenu(menu_items)
+    putFirstInSearchMenu(self.ui.document and "reader" or "filemanager")
     menu_items.kindlefetch = {
         text = _("Kindle Fetch"),
+        -- where it's listed when it isn't put first
         sorting_hint = "search",
         sub_item_table = {
             {
