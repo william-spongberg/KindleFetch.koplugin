@@ -950,6 +950,13 @@ function KindleFetch:loadMoreBooks()
     })
 end
 
+-- go back to the search box behind the results, to change what's searched for
+function KindleFetch:changeQuery()
+    self.books_menu:onCloseAllMenus()
+    self.search_box:setInputText(self.session.query, nil, false)
+    self.search_box:onShowKeyboard()
+end
+
 -- close the results and the search box behind them, which would otherwise show again over what's gone to from them
 function KindleFetch:closeSearch()
     -- and calls off the sites still being searched, whose books would have nowhere to go

@@ -90,7 +90,7 @@ describe("Showing only some of the books found", function()
         end)
 
         -- and offers to change the settings and search again
-        H.tap(resultsMenuButton(menu, "Search again…"))
+        H.tap(resultsMenuButton(menu, "Change languages or file types…"))
         H.waitFor("what can be changed to search again", 10, function()
             return H.findButton("Languages…") and H.findButton("File types…")
         end)

@@ -291,6 +291,15 @@ function ResultsView:showMenu()
     local buttons = {
         {
             {
+                text = _("Search for something else…"),
+                callback = function()
+                    UIManager:close(dialog)
+                    view.plugin:changeQuery()
+                end,
+            },
+        },
+        {
+            {
                 text = _("Look through the books found…"),
                 callback = function()
                     UIManager:close(dialog)
@@ -328,7 +337,7 @@ function ResultsView:showMenu()
     end
     table.insert(buttons, {
         {
-            text = _("Search again…"),
+            text = _("Change languages or file types…"),
             callback = function()
                 UIManager:close(dialog)
                 view:searchAgain()

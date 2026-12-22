@@ -2238,11 +2238,11 @@ describe("KindleFetch", function()
     describe("changing what the books found can be in, from the results", function()
         local plugin
 
-        -- the results' menu's Search again, offering what can be changed, from the menu that's open
+        -- the results' menu's Change languages or file types, offering what can be changed, from the menu that's open
         local function searchAgain(menu)
             menu:onLeftButtonTap()
             local results_menu = helper.lastShown()
-            button(results_menu, "Search again…").callback()
+            button(results_menu, "Change languages or file types…").callback()
             assert.is_true(helper.wasClosed(results_menu))
             return helper.lastShown()
         end
@@ -2340,6 +2340,19 @@ describe("KindleFetch", function()
             menus[1].search_callback("")
             assert.are.same({ "1984", "Brave New World", "Animal Farm", "Load more" }, itemTexts(menus[1]))
             assert.are.equal("dystopia · 3+ books", menus[1].title)
+        end)
+
+        it("goes back to the search box, ready to change what was searched for, from the menu", function()
+            menus[1]:onLeftButtonTap()
+            local results_menu = helper.lastShown()
+            button(results_menu, "Search for something else…").callback()
+
+            assert.is_true(helper.wasClosed(results_menu))
+            assert.is_true(helper.wasClosed(menus[1]))
+            assert.is_false(helper.wasClosed(plugin.search_box))
+            assert.are.equal("dystopia", plugin.search_box:getInputText())
+            assert.is_true(plugin.search_box.cursor_at_end)
+            assert.is_true(plugin.search_box.keyboard_shown)
         end)
 
         it("says when none of the books have the text, leaving them as they were", function()
@@ -2464,12 +2477,13 @@ describe("KindleFetch", function()
 
         it("offers to show only the books from some of the sites, languages and file types found", function()
             assert.are.same({
+                "Search for something else…",
                 "Look through the books found…",
                 "Sites: All",
                 "Languages: All",
                 "File types: All",
                 "Downloaded: All",
-                "Search again…",
+                "Change languages or file types…",
             }, (resultsMenu()))
 
             filterButton("Sites:").callback()
@@ -2544,10 +2558,11 @@ describe("KindleFetch", function()
                 { { siteBook("Dune", "libgen", "English"), siteBook("Dune Messiah", "libgen", "English") } }
             search(plugin, "dune")
             assert.are.same({
+                "Search for something else…",
                 "Look through the books found…",
                 -- which takes looking in the download folder to know
                 "Downloaded: All",
-                "Search again…",
+                "Change languages or file types…",
             }, (resultsMenu()))
         end)
 
@@ -2559,11 +2574,12 @@ describe("KindleFetch", function()
             search_results[1] = { { dune, messiah } }
             search(plugin, "dune")
             assert.are.same({
+                "Search for something else…",
                 "Look through the books found…",
                 "Years: All",
                 "Sizes: All",
                 "Downloaded: All",
-                "Search again…",
+                "Change languages or file types…",
             }, (resultsMenu()))
 
             show("Years:", { "2000" })

@@ -52,7 +52,8 @@ The menu at the top left of the results hides books without searching again:
 - **Downloaded**: hide books you already have, or show only those.
 - **Look through the books found**: show only books whose title, author or file type contains some text. Tapping the page number does the same.
 - **Show all**: undo every filter.
-- **Search again**: change your preferred languages, file types or book types and search again.
+- **Change languages or file types**: change what you prefer and search again.
+- **Search for something else**: go back to the search box to change your words.
 
 Books that arrive later, from a slower site or from **Load more**, follow the same filters. A filter that would hide every book is ignored.
 
