@@ -12,8 +12,22 @@ local SafeMode = {}
 -- where the plugin is, from where this file was loaded, rather than asking PathUtil, which may be what doesn't work
 local PLUGIN_PATH = debug.getinfo(1, "S").source:match("^@(.+)/safemode%.lua$")
 
+local function askForRestart(version)
+    UIManager:askForRestart(
+        T(_("Kindle Fetch has gone back to v%1, which KOReader will use once it restarts."), version)
+    )
+end
+
 -- swap back to the version before, once confirmed, then offer to restart KOReader, which loads it as it starts
-local function goBack(previous_version)
+local function goBack()
+    -- rather than swapping them again, which would put back the version that can't start
+    local gone_back_to = Rollback.goneBackTo(PLUGIN_PATH)
+    if gone_back_to then
+        askForRestart(gone_back_to)
+        return
+    end
+
+    local previous_version = Rollback.previousVersion(PLUGIN_PATH) or "?"
     UIManager:show(ConfirmBox:new {
         text = T(_("Go back to Kindle Fetch v%1?"), previous_version),
         ok_text = _("Go back"),
@@ -26,16 +40,14 @@ local function goBack(previous_version)
                 })
                 return
             end
-            UIManager:askForRestart(
-                T(_("Kindle Fetch has gone back to v%1, which KOReader will use once it restarts."), previous_version)
-            )
+            askForRestart(previous_version)
         end,
     })
 end
 
 -- Kindle Fetch's menu, with only what's left, for the error it couldn't start with
 function SafeMode.addToMainMenu(menu_items, err)
-    local previous_version = PLUGIN_PATH and Rollback.previousVersion(PLUGIN_PATH)
+    local previous_version = PLUGIN_PATH and (Rollback.goneBackTo(PLUGIN_PATH) or Rollback.previousVersion(PLUGIN_PATH))
     -- the error, without where it happened, which is in crash.log
     local reason = tostring(err):match("^[^\n]*")
     menu_items.kindlefetch = {
@@ -56,9 +68,7 @@ function SafeMode.addToMainMenu(menu_items, err)
                     or _("Go back to the version before"),
                 -- one is only kept once Kindle Fetch has updated itself
                 enabled = previous_version ~= nil,
-                callback = function()
-                    goBack(previous_version)
-                end,
+                callback = goBack,
             },
         },
     }

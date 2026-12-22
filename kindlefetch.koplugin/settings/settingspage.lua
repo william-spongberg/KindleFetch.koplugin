@@ -245,12 +245,13 @@ function SettingsPage:settingsItems()
     }
 
     -- the version installed before the last update, while it's kept, in case this one doesn't work on this device
-    local previous_version = Rollback.previousVersion(PathUtil.getPluginPath())
+    local plugin_path = PathUtil.getPluginPath()
+    local previous_version = Rollback.goneBackTo(plugin_path) or Rollback.previousVersion(plugin_path)
     if previous_version then
         table.insert(items, {
             text = T(_("Go back to v%1"), previous_version),
             callback = function()
-                this:goBack(previous_version)
+                this:goBack()
             end,
         })
     end
@@ -258,7 +259,21 @@ function SettingsPage:settingsItems()
 end
 
 -- go back to the version installed before the last update (see Rollback), once KOReader has restarted
-function SettingsPage:goBack(previous_version)
+function SettingsPage:goBack()
+    local plugin_path = PathUtil.getPluginPath()
+    local function askForRestart(version)
+        UIManager:askForRestart(
+            T(_("Kindle Fetch has gone back to v%1, which KOReader will use once it restarts."), version)
+        )
+    end
+    -- rather than swapping them again, which would put back the version just left
+    local gone_back_to = Rollback.goneBackTo(plugin_path)
+    if gone_back_to then
+        askForRestart(gone_back_to)
+        return
+    end
+
+    local previous_version = Rollback.previousVersion(plugin_path) or "?"
     local current_version = Diagnostics.version() or "?"
     UIManager:show(ConfirmBox:new {
         text = T(
@@ -268,16 +283,14 @@ function SettingsPage:goBack(previous_version)
         ),
         ok_text = _("Go back"),
         ok_callback = function()
-            local ok, err = Rollback.goBack(PathUtil.getPluginPath())
+            local ok, err = Rollback.goBack(plugin_path)
             if not ok then
                 NotifyUtil.error(T(_("Going back failed: %1"), err))
                 return
             end
             -- so it isn't offered again every day, only when asked to check for updates
             KindleFetchSettings:setSkippedVersion(current_version)
-            UIManager:askForRestart(
-                T(_("Kindle Fetch has gone back to v%1, which KOReader will use once it restarts."), previous_version)
-            )
+            askForRestart(previous_version)
         end,
     })
 end

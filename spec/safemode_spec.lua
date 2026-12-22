@@ -65,6 +65,25 @@ describe("SafeMode", function()
         )
     end)
 
+    -- which put the version that can't start back, while saying it had gone back
+    it("only offers the restart when tapped again before restarting", function()
+        helper.writeFile(plugin_path .. ".previous/main.lua", "-- v0.3")
+        helper.writeFile(plugin_path .. ".previous/version.txt", "0.3\n")
+        local menu = loadBroken()
+        menu.sub_item_table[2].callback()
+        helper.lastShown().ok_callback()
+        local shown = #helper.state.shown
+        menu.sub_item_table[2].callback()
+        -- and from the menu of a book opened since
+        local go_back = loadBroken().sub_item_table[2]
+        assert.are.equal("Go back to v0.3", go_back.text)
+        go_back.callback()
+
+        assert.are.equal(shown, #helper.state.shown)
+        assert.are.equal("-- v0.3", helper.readFile(plugin_path .. "/main.lua"))
+        assert.are.equal(3, #helper.state.restart_prompts)
+    end)
+
     it("can't go back when no version is kept from before", function()
         local go_back = loadBroken().sub_item_table[2]
         assert.are.equal("Go back to the version before", go_back.text)

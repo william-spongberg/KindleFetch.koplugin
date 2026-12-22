@@ -742,6 +742,24 @@ describe("SettingsPage", function()
             assert.are.equal("0.4", Settings:getSkippedVersion())
         end)
 
+        -- which put the newer version back, while saying it had gone back
+        it("only offers the restart when tapped again before restarting", function()
+            SettingsPage:showSettings()
+            tap("Go back to v0.3")
+            helper.lastShown().ok_callback()
+            local shown = #helper.state.shown
+            tap("Go back to v0.3")
+            -- and once the settings are opened again
+            SettingsPage:showSettings()
+            tap("Go back to v0.3")
+
+            assert.are.equal(shown + 1, #helper.state.shown)
+            assert.are.equal("0.3\n", helper.readFile(plugin_dir .. "/version.txt"))
+            local restart = "Kindle Fetch has gone back to v0.3, which KOReader will use once it restarts."
+            assert.are.same({ restart, restart, restart }, helper.state.restart_prompts)
+            assert.are.equal("0.4", Settings:getSkippedVersion())
+        end)
+
         it("says why it couldn't", function()
             local rename = os.rename
             os.rename = function(from, to)

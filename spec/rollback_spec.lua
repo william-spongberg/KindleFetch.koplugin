@@ -35,6 +35,16 @@ describe("Rollback", function()
         assert.are.equal("-- v0.4", helper.readFile(plugin_path .. "/main.lua"))
     end)
 
+    it("says which version it has gone back to, until another is installed over it", function()
+        keepPrevious("0.3")
+        assert.is_nil(Rollback.goneBackTo(plugin_path))
+        Rollback.goBack(plugin_path)
+        assert.are.equal("0.3", Rollback.goneBackTo(plugin_path))
+
+        helper.writeFile(plugin_path .. "/version.txt", "0.5\n")
+        assert.is_nil(Rollback.goneBackTo(plugin_path))
+    end)
+
     it("leaves them as they were when the version before can't be moved into place", function()
         keepPrevious("0.3")
         local rename = os.rename

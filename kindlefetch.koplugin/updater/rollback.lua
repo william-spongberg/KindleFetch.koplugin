@@ -4,6 +4,9 @@ local logger = require("logger")
 -- the version before the last update, kept beside it to go back to, needing only KOReader, as SafeMode uses it
 local Rollback = {}
 
+-- the version gone back to since KOReader started
+local gone_back_to
+
 -- where the version before is kept
 function Rollback.previousPath(plugin_path)
     return plugin_path .. ".previous"
@@ -28,6 +31,11 @@ function Rollback.previousVersion(plugin_path)
     return readVersion(previous) or "?"
 end
 
+-- the version gone back to that KOReader hasn't restarted to use yet, or nil, as once another is installed over it
+function Rollback.goneBackTo(plugin_path)
+    return gone_back_to == (readVersion(plugin_path) or "?") and gone_back_to or nil
+end
+
 -- swap the installed and kept versions, to go forward again. returns true, or nil and why, leaving them as they were
 function Rollback.goBack(plugin_path)
     local previous = Rollback.previousPath(plugin_path)
@@ -48,6 +56,7 @@ function Rollback.goBack(plugin_path)
         end
         return nil, err
     end
+    gone_back_to = readVersion(plugin_path) or "?"
     ok, err = os.rename(swap, previous)
     if not ok then
         -- which leaves it gone back all the same, only without a version to go forward to
