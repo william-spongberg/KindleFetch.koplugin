@@ -66,6 +66,12 @@ local function ignoreSecondTap()
     Device.input:inhibitInputUntil(true)
 end
 
+-- or, on what closed something, on what was behind it, for a moment once that shows (Back, a key, doesn't need it)
+local function ignoreSecondTapBehind()
+    UIManager:forceRePaint()
+    Device.input:inhibitInputUntil(0.3)
+end
+
 -- on_download is called with the path chosen, and on_read, where given, with a book's that's there already
 function DownloadPrompt.new(book, filepath, on_download, on_read)
     local self = setmetatable({}, DownloadPrompt)
@@ -96,6 +102,7 @@ function DownloadPrompt.new(book, filepath, on_download, on_read)
     function self.outer_container.onTapOutside(__, __, ges)
         if ges.pos:notIntersectWith(parent_ref.frame.dimen) then
             parent_ref:close()
+            ignoreSecondTapBehind()
             return true
         end
         return false
@@ -158,6 +165,7 @@ function DownloadPrompt:buildButtons()
             id = "cancel",
             callback = function()
                 self:close()
+                ignoreSecondTapBehind()
             end,
         },
         {
@@ -188,6 +196,8 @@ end
 
 function DownloadPrompt:download()
     self:close()
+    -- (as something may be asked before its progress shows, such as turning on Wi-Fi)
+    Device.input:inhibitInputUntil(0.3)
 
     if self.on_download then
         self.on_download(self.filepath)
@@ -560,6 +570,7 @@ function DownloadPrompt:showFullscreenCover()
     }
     function self.fullscreen_container:onTapClose()
         parent_ref:closeFullscreenCover()
+        ignoreSecondTapBehind()
         return true
     end
     closeOnBack(self.fullscreen_container, function()

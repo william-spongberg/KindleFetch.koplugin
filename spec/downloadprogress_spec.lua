@@ -43,6 +43,21 @@ describe("DownloadProgress", function()
         assert.is_true(helper.state.input_inhibited)
     end)
 
+    it("ignores taps for a moment once cancelled or hidden with one, but not keys once hidden with Back", function()
+        widget:show()
+        widget.hide_button.callback()
+        assert.are.equal(0.3, helper.state.input_inhibited)
+
+        widget:toggleVisibility()
+        helper.state.input_inhibited = nil
+        widget.container:onClose()
+        assert.is_nil(helper.state.input_inhibited)
+
+        widget:toggleVisibility()
+        widget.cancel_button.callback()
+        assert.are.equal(0.3, helper.state.input_inhibited)
+    end)
+
     -- a fixed height cut the text off on screens with more dots to the inch, where its font is bigger
     it("makes room for its status, whatever the screen", function()
         assert.are.equal(widget.status_widget:getSize().h, widget.status_container.dimen.h)

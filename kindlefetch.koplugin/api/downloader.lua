@@ -298,6 +298,11 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
             ok_callback = function()
                 start(true)
             end,
+            -- so that a second tap on Download again doesn't answer it, nor one on its Cancel land on what's behind it
+            flush_events_on_show = true,
+            cancel_callback = function()
+                Device.input:inhibitInputUntil(0.3)
+            end,
         })
     end, open_existing)
 

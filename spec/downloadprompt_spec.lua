@@ -129,6 +129,39 @@ describe("DownloadPrompt", function()
         end
     )
 
+    -- which would open the book behind it, for one
+    it("ignores taps for a moment once closed with one, but not keys once closed with Back", function()
+        helper.stubs.device.keys = true
+        cacheCover()
+        local outside = { pos = helper.stubs.geometry:new { outside = true } }
+        for name, close in pairs({
+            cancel = function(prompt)
+                tapButton(prompt, "cancel")
+            end,
+            download = function(prompt)
+                tapButton(prompt, "download")
+            end,
+            outside = function(prompt)
+                prompt.outer_container:onTapOutside(nil, outside)
+            end,
+            cover = function(prompt)
+                prompt:showFullscreenCover()
+                prompt.fullscreen_container:onTapClose()
+            end,
+        }) do
+            local prompt = newPrompt()
+            prompt:show()
+            close(prompt)
+            assert.are.equal(0.3, helper.state.input_inhibited, name)
+        end
+
+        local prompt = newPrompt()
+        prompt:show()
+        helper.state.input_inhibited = nil
+        prompt.outer_container:onClose()
+        assert.is_nil(helper.state.input_inhibited)
+    end)
+
     it("closes on Back, or only the cover where that's enlarged", function()
         assert.is_nil(newPrompt().outer_container.key_events)
         helper.stubs.device.keys = true

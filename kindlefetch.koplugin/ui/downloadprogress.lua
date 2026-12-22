@@ -23,6 +23,12 @@ DownloadProgress.__index = DownloadProgress
 -- fixed width for the whole widget's contents to prevent overdrawing
 local CONTENT_WIDTH = Screen:scaleBySize(280)
 
+-- so that a second tap on Cancel or Hide doesn't land on what was behind them, for a moment once that shows
+local function ignoreSecondTap()
+    UIManager:forceRePaint()
+    Device.input:inhibitInputUntil(0.3)
+end
+
 -- on_cancel is called on Cancel; hidden starts it hidden, as when retrying a download whose progress was hidden
 function DownloadProgress.new(title, on_cancel, hidden)
     local self = setmetatable({}, DownloadProgress)
@@ -83,6 +89,7 @@ function DownloadProgress:build()
                     enabled = self.cancellable ~= false,
                     callback = function()
                         self:cancel()
+                        ignoreSecondTap()
                     end,
                 },
                 {
@@ -91,6 +98,7 @@ function DownloadProgress:build()
                     enabled = self.cancellable ~= false,
                     callback = function()
                         self:toggleVisibility()
+                        ignoreSecondTap()
                     end,
                 },
             },
