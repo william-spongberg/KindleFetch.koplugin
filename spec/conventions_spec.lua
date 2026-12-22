@@ -78,7 +78,8 @@ describe("The plugin's code", function()
 
     it("wraps what Trapper runs in Guard", function()
         local unguarded = {}
-        for _, line in ipairs(linesWith("Trapper:wrap%(")) do
+        -- (but for what's there for when Guard doesn't work)
+        for _, line in ipairs(linesWith("Trapper:wrap%(", { ["kindlefetch.koplugin/updater/rescue.lua"] = true })) do
             if not line:find("Trapper:wrap%(Guard%.wrap%(") then
                 table.insert(unguarded, line)
             end

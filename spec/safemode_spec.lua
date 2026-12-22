@@ -75,21 +75,65 @@ describe("SafeMode", function()
         assert.is_nil(helper.lastError())
     end)
 
-    it("says where to get one when the updater doesn't work either", function()
-        package.loaded["updater.pluginupdater"] = nil
-        package.preload["updater.pluginupdater"] = function()
-            error("module 'util.request' not found")
-        end
-        finally(function()
-            package.preload["updater.pluginupdater"] = nil
+    describe("when the updater doesn't work either", function()
+        before_each(function()
+            package.loaded["updater.pluginupdater"] = nil
+            package.preload["updater.pluginupdater"] = function()
+                error("module 'util.request' not found")
+            end
         end)
-        loadBroken().sub_item_table[2].callback()
 
-        assert.are.equal(
-            "Kindle Fetch can't install another version. Copy one over USB instead, from "
-                .. "github.com/william-spongberg/KindleFetch.koplugin/releases",
-            helper.lastError()
-        )
-        assert.is_truthy(helper.logged("err", "^could not list the versions to choose from:.*util.request"))
+        after_each(function()
+            package.preload["updater.pluginupdater"] = nil
+            package.preload["updater.rescue"] = nil
+        end)
+
+        -- choose another version, and accept what's offered instead
+        local function accept()
+            loadBroken().sub_item_table[2].callback()
+            local offer = helper.lastShown()
+            assert.are.equal(
+                "The versions to choose from can't be listed. Install the latest version of Kindle Fetch instead?",
+                offer.text
+            )
+            assert.is_truthy(helper.logged("err", "^could not list the versions to choose from:.*util.request"))
+            offer.ok_callback()
+        end
+
+        it("offers to install the latest version without it", function()
+            local installs = 0
+            helper.stub("updater.rescue", {
+                install = function()
+                    installs = installs + 1
+                end,
+            })
+            accept()
+            assert.are.equal(1, installs)
+            assert.is_nil(helper.lastError())
+        end)
+
+        it("says why that didn't work, and where to get one", function()
+            helper.stub("updater.rescue", {
+                install = function(failed)
+                    failed("it couldn't be downloaded (404)")
+                end,
+            })
+            accept()
+            assert.are.equal(
+                "Kindle Fetch can't install another version: it couldn't be downloaded (404)\n\n"
+                    .. "Copy one over USB instead, from github.com/william-spongberg/KindleFetch.koplugin/releases",
+                helper.lastError()
+            )
+        end)
+
+        it("says where to get one when that's broken too", function()
+            package.loaded["updater.rescue"] = nil
+            package.preload["updater.rescue"] = function()
+                error("rescue.lua:1: unexpected symbol")
+            end
+            accept()
+            assert.matches("^Kindle Fetch can't install another version: see crash.log for why\n", helper.lastError())
+            assert.is_truthy(helper.logged("err", "^could not install the latest version:.*unexpected symbol"))
+        end)
     end)
 end)

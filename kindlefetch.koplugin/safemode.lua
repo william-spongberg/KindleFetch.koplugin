@@ -1,6 +1,8 @@
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local UIManager = require("ui/uimanager")
+local ConfirmBox = require("ui/widget/confirmbox")
 local InfoMessage = require("ui/widget/infomessage")
+local NetworkMgr = require("ui/network/manager")
 local logger = require("logger")
 local T = require("ffi/util").template
 local _ = require("gettext")
@@ -17,6 +19,24 @@ local function warn(text)
     })
 end
 
+-- say why another version can't be installed from here, and where to get one
+local function sayCopyOver(why)
+    warn(
+        T(_("Kindle Fetch can't install another version: %1\n\nCopy one over USB instead, from %2"), why, RELEASES_URL)
+    )
+end
+
+-- install the latest version, without Kindle Fetch's own updater, which doesn't work either
+local function installLatest()
+    local ok, err = xpcall(function()
+        require("updater.rescue").install(sayCopyOver)
+    end, debug.traceback)
+    if not ok then
+        logger.err("KindleFetch:", "could not install the latest version:", err)
+        sayCopyOver(_("see crash.log for why"))
+    end
+end
+
 -- install another version, with Kindle Fetch's own updater, unless that's what doesn't work
 local function chooseVersion()
     local ok, err = xpcall(function()
@@ -24,7 +44,15 @@ local function chooseVersion()
     end, debug.traceback)
     if not ok then
         logger.err("KindleFetch:", "could not list the versions to choose from:", err)
-        warn(T(_("Kindle Fetch can't install another version. Copy one over USB instead, from %1"), RELEASES_URL))
+        UIManager:show(ConfirmBox:new {
+            text = _(
+                "The versions to choose from can't be listed. Install the latest version of Kindle Fetch instead?"
+            ),
+            ok_text = _("Install"),
+            ok_callback = function()
+                NetworkMgr:runWhenConnected(installLatest)
+            end,
+        })
     end
 end
 
