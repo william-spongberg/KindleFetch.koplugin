@@ -59,6 +59,20 @@ function Diagnostics.summary()
     )
 end
 
+-- a line of the log, with the user's own libraries by name rather than address, as the report is made to be shared
+local function withoutAddresses(line, libraries)
+    for __, library in ipairs(libraries) do
+        for __, url in ipairs({ library.url, library.search_url }) do
+            local site = LogUtil.site(url)
+            -- (with its port, or without, as curl's errors have it)
+            for __, address in ipairs({ site, (site:gsub(":%d+$", "")) }) do
+                line = line:gsub(address:gsub("%W", "%%%0"), (library.name:gsub("%%", "%%%%")))
+            end
+        end
+    end
+    return line
+end
+
 -- the report, with tested's results (see testConnection), in English for whoever helps, and no way into Z-Library
 function Diagnostics.report(tested)
     local lines = { Diagnostics.summary() }
@@ -119,7 +133,7 @@ function Diagnostics.report(tested)
     table.insert(lines, "")
     table.insert(lines, "Recent log:")
     for __, line in ipairs(LogUtil.recent()) do
-        table.insert(lines, line)
+        table.insert(lines, (withoutAddresses(line, KindleFetchSettings:getLibraries())))
     end
     return table.concat(lines, "\n")
 end

@@ -105,6 +105,23 @@ describe("Diagnostics", function()
             assert.is_nil(log:find("fetching a page", 1, true))
         end)
 
+        -- which is made to be attached to an issue, for anyone to read
+        it("has the libraries added by their names in the log, rather than their addresses", function()
+            LogUtil.warn("could not fetch from", "192.168.1.10:8080", "error: failed to connect to 192.168.1.10")
+            Settings:setLibraries({
+                {
+                    id = "a1",
+                    name = "100% Mine",
+                    url = "http://192.168.1.10:8080/opds",
+                    kind = "calibre",
+                    search_url = "http://192.168.1.10:8080/opds/search/{searchTerms}",
+                },
+            })
+            local report = Diagnostics.report()
+            assert.matches("could not fetch from 100% Mine error: failed to connect to 100% Mine", report, 1, true)
+            assert.is_nil(report:find("192.168", 1, true))
+        end)
+
         -- by their names and kinds, as their addresses can be someone's own, and never how they're logged into
         it("says which libraries have been added, without their addresses or logins", function()
             Settings:setLibraries({
