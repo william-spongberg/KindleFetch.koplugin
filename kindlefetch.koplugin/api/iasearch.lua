@@ -298,8 +298,14 @@ local function isInLanguages(field, terms)
     return #languages == 0
 end
 
--- the books in the preferred file types, the number of results on the page and in all, from the search's JSON, or nil;
--- only those in the languages with these codes, where given, as the search was for any
+-- whether what's known of a book is where it's read from (see parseBook)
+local function isReadable(doc)
+    return type(doc) == "table" and #values(doc.identifier) > 0 and #values(doc.title) > 0 and #values(doc.format) > 0
+end
+
+-- the books in the preferred file types, the number of results on the page and in all, from the search's JSON, or nil
+-- (and why not where none of them could be read); only those in the languages with these codes, where given, as the
+-- search was for any
 function IaSearch.parseResults(body, file_types, languages)
     local ok, data = pcall(JSON.decode, body)
     local response = ok and type(data) == "table" and data.response
@@ -309,13 +315,19 @@ function IaSearch.parseResults(body, file_types, languages)
 
     local language_terms = languages and languageTerms(languages)
     local books = {}
+    local any_readable = #response.docs == 0
     for __, doc in ipairs(response.docs) do
+        any_readable = any_readable or isReadable(doc)
         local wanted = not language_terms or type(doc) ~= "table" or isInLanguages(doc.language, language_terms)
         local book = wanted and parseBook(doc, file_types)
         if book then
             table.insert(books, book)
             LogUtil.debug("new book found", book)
         end
+    end
+    if not any_readable then
+        LogUtil.warn("couldn't read any of", #response.docs, "results")
+        return nil, Errors.UNREADABLE
     end
     return books, #response.docs, tonumber(response.numFound) or 0
 end
@@ -330,12 +342,12 @@ function IaSearch:searchUrl(search)
     return terms and SITE .. "/advancedsearch.php?" .. IaSearch.buildParams(terms, search.page)
 end
 
--- the books on a page of results, how many it had, the page after (or nil) and how many in all, or nil if it isn't one
+-- the books on a page of results, how many it had, the page after (or nil) and how many in all, or nil (and why not)
 function IaSearch:parsePage(body, __, search)
     local any_language = select(2, IaSearch.buildQuery(search.query, search.languages, search.file_types, search.scope))
     local books, results, total = IaSearch.parseResults(body, search.file_types, any_language and search.languages)
     if not books then
-        return nil
+        return nil, results
     end
     return books, results, search.page * RESULTS_PER_PAGE < total and search.page + 1 or nil, total
 end

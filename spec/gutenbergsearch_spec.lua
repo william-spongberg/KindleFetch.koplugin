@@ -233,6 +233,20 @@ describe("GutenbergSearch", function()
         it("isn't fooled by what isn't the catalogue's feed", function()
             assert.is_nil(GutenbergSearch.parseResults("<html>Bad Gateway</html>", { "en" }, { "epub" }))
         end)
+
+        -- rather than that it found nothing
+        it("says when none of what's listed can be read, as when the catalogue has changed", function()
+            local changed = entry(1342, "Pride and Prejudice", "Jane Austen"):gsub("1342%.opds</id>", "1342</id>")
+            local books, err = GutenbergSearch.parseResults(feed({ AUTHORS, changed }), { "en" }, { "epub" })
+            assert.is_nil(books)
+            assert.are.equal(require("util.errors").UNREADABLE, err)
+
+            local nothing = "<entry>\n<id>https://www.gutenberg.org/ebooks.opds/</id>\n<title>No records found.</title>"
+                .. "</entry>"
+            for _, found in ipairs({ { nothing }, { AUTHORS }, {}, { changed, entry(1, "Emma", "Jane Austen") } }) do
+                assert.is_table((GutenbergSearch.parseResults(feed(found), { "en" }, { "epub" })))
+            end
+        end)
     end)
 
     describe("search", function()
@@ -347,6 +361,14 @@ describe("GutenbergSearch", function()
             local url, err = GutenbergSearch:findDownloadLink(book("epub"))
             assert.is_nil(url)
             assert.are.equal("Project Gutenberg doesn't have this book as EPUB", err)
+        end)
+
+        -- e.g. one asking whether you're a person
+        it("says when a page that isn't the book's entry came in its place", function()
+            web.pages["https://www.gutenberg.org/ebooks/1342.opds"] = "<html>Are you human?</html>"
+            local url, err = GutenbergSearch:findDownloadLink(book("epub"))
+            assert.is_nil(url)
+            assert.are.equal("unexpected response from Project Gutenberg", err)
         end)
 
         it("says when the catalogue didn't answer", function()

@@ -125,7 +125,7 @@ local function authorsOf(entry)
 end
 
 -- the books in the languages and file type chosen, how many books (not authors or recordings) it lists, and if there
--- are more
+-- are more, or nil where it isn't a catalogue, or nil and why not where nothing it lists could be read
 function GutenbergSearch.parseResults(body, languages, file_types)
     if not body:find("<feed", 1, true) then
         return nil
@@ -135,10 +135,14 @@ function GutenbergSearch.parseResults(body, languages, file_types)
     -- (those the settings don't offer too)
     local any_language = #languages >= #KindleFetchSettings:getAvailableLanguages()
 
-    local books, results = {}, 0
+    local books, results, unread = {}, 0, 0
     for entry in body:gmatch("<entry>(.-)</entry>") do
         local id = tonumber(entry:match("<id>https?://www%.gutenberg%.org/ebooks/(%d+)%.opds</id>"))
         local title = text(entry:match("<title>(.-)</title>"))
+        -- (but for what leads to authors or subjects, or says there are no books)
+        if not (id and title ~= "") and not entry:find("<id>https?://www%.gutenberg%.org/ebooks[%./]%a") then
+            unread = unread + 1
+        end
         if id and title ~= "" and not entry:find(RECORDING_ICON, 1, true) then
             results = results + 1
             local language, name = titleLanguage(title)
@@ -160,6 +164,10 @@ function GutenbergSearch.parseResults(body, languages, file_types)
             end
         end
     end
+    if results == 0 and unread > 0 then
+        LogUtil.warn("couldn't read any of", unread, "entries")
+        return nil, Errors.UNREADABLE
+    end
     return books, results, body:find('rel="next"', 1, true) ~= nil
 end
 
@@ -172,7 +180,7 @@ function GutenbergSearch:searchUrl(search)
     return GutenbergSearch.buildUrl(search.query, search.page, search.languages)
 end
 
--- the books on a page of the catalogue's results, how many it lists and the page after, or nil where it isn't one
+-- the books on a page of the catalogue's results, how many it lists and the page after, or nil (see parseResults)
 function GutenbergSearch:parsePage(body, __, search)
     local books, results, more = GutenbergSearch.parseResults(body, search.languages, search.file_types)
     return books, results, more and search.page + 1 or nil
@@ -208,7 +216,8 @@ function GutenbergSearch:findDownloadLink(book)
     if err == HttpUtil.CANCELLED then
         return nil, err
     end
-    if not body or (status and status >= 400) then
+    -- (or a page asking if you're a person in its place)
+    if not body or (status and status >= 400) or not body:find("<feed", 1, true) then
         return nil, self:explainFailure(body, err, status)
     end
     -- (one its search didn't tell apart from books, see RECORDING_ICON)

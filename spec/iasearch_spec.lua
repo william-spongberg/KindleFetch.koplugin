@@ -328,6 +328,16 @@ describe("IaSearch", function()
             assert.are.equal(4, results_read)
         end)
 
+        -- rather than that it found nothing
+        it("says when none of the results can be read, as when they've changed", function()
+            for _, field in ipairs({ "identifier", "title", "format" }) do
+                results({ doc({ [field] = false }), doc({ [field] = false }) })
+                local books, err = IaSearch:search("emma", 1)
+                assert.is_nil(books)
+                assert.are.equal(require("util.errors").UNREADABLE, err)
+            end
+        end)
+
         it("carries on from the next page while there are more results", function()
             results({ doc() }, 120, 2)
             local _, _, next_page = IaSearch:search("emma", 2)
