@@ -367,6 +367,19 @@ for _, layout in ipairs(LAYOUTS) do
                 end)
             end)
 
+            -- which KOReader's dialog looks for a way to close on
+            it("closes the offer on Back or a tap outside, without turning it down", function()
+                latestRelease("v0.4")
+                checkForUpdates()
+                local prompt = helper.lastShown()
+                assert.is_true(prompt:onCloseDialog())
+                assert.is_true(helper.wasClosed(prompt))
+                assert.is_nil(Settings:getSkippedVersion())
+
+                checkForUpdates()
+                assert.are_not.equal(prompt, helper.lastShown())
+            end)
+
             describe("once an update is turned down", function()
                 before_each(function()
                     latestRelease("v0.4")

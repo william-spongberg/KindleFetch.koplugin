@@ -295,6 +295,11 @@ local function promptPluginUpdate(plugin_path, installed_version, available_upda
         input_type = "text",
         input = message,
         readonly = true,
+        -- on Back or a tap outside, which only puts it off, rather than turning it down
+        onCloseDialog = function(self)
+            UIManager:close(self)
+            return true
+        end,
         buttons = {
             {
                 {

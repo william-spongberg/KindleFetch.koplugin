@@ -186,6 +186,11 @@ local function promptCurlUpdate(current_version, min_version)
         input_type = "text",
         input = message,
         readonly = true,
+        -- on Back or a tap outside, which only puts it off, rather than turning it down
+        onCloseDialog = function(self)
+            UIManager:close(self)
+            return true
+        end,
         buttons = {
             {
                 {
