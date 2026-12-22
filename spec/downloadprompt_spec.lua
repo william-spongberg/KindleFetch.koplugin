@@ -434,6 +434,16 @@ describe("DownloadPrompt", function()
             assert.are.equal(prompt.cover, prompt.header[1])
         end)
 
+        it("only refreshes where the prompt is as it arrives", function()
+            book.image_url = "https://covers.example/dune.jpg"
+            local prompt = newPrompt()
+            prompt:show()
+            prompt.frame.dimen = { x = 100, y = 200, w = 400, h = 350 }
+            cacheCover()
+            prompt.outer_container:onKindleFetchCoversDownloaded()
+            assert.are.same({ "ui", prompt.frame.dimen }, helper.state.refresh)
+        end)
+
         -- which arrive several times a second while the search results behind it load theirs
         it("isn't redrawn when other books' covers arrive", function()
             book.image_url = "https://covers.example/dune.jpg"

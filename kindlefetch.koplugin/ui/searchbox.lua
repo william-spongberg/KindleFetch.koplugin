@@ -190,6 +190,13 @@ function SearchBox:show()
     UIManager:show(self.dialog)
 end
 
+-- show what has changed in the search box, refreshing only where it is
+function SearchBox:refresh()
+    UIManager:setDirty(self.dialog, function()
+        return "ui", self.dialog.dialog_frame.dimen
+    end)
+end
+
 -- have the sites added (ticked where they're searched) and removed since the box opened, as in the settings over it
 function SearchBox:updateSites()
     local offered, ticked, sources = MultiSearch.sources(), KindleFetchSettings:getSearchSources(), {}
@@ -243,7 +250,7 @@ function SearchBox:updateSitesButton()
         local scope_button = self.dialog.button_table:getButtonById("scope")
         scope_button:setText(self:scopeButtonText(), scope_button.width)
         scope_button:enableDisable(self:canNarrow())
-        UIManager:setDirty(self.dialog, "ui")
+        self:refresh()
     end
 end
 
@@ -252,7 +259,7 @@ function SearchBox:updateRecent()
     local recent = self.dialog.button_table and self.dialog.button_table:getButtonById("recent")
     if recent then
         recent:enableDisable(#KindleFetchSettings:getRecentSearches() > 0)
-        UIManager:setDirty(self.dialog, "ui")
+        self:refresh()
     end
 end
 
@@ -331,7 +338,9 @@ function SearchBox:chooseSites(on_search)
                     tick(source, not ticked)
                     local button = dialog.buttontable:getButtonById(source)
                     button:setText(label(source), button.width)
-                    UIManager:setDirty(dialog, "ui")
+                    UIManager:setDirty(dialog, function()
+                        return "ui", dialog.movable.dimen
+                    end)
                 end,
             },
         })
@@ -391,7 +400,7 @@ function SearchBox:chooseScope()
                 LogUtil.info("searching", scope and "by " .. scope or "all", "from now on")
                 local scope_button = box.dialog.button_table:getButtonById("scope")
                 scope_button:setText(box:scopeButtonText(), scope_button.width)
-                UIManager:setDirty(box.dialog, "ui")
+                box:refresh()
             end,
         })
     end

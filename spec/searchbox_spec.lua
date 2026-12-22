@@ -149,6 +149,26 @@ describe("SearchBox", function()
         end)
     end)
 
+    -- as the whole screen takes longer, and flickers, on e-ink
+    it("only refreshes where it and its lists are as what they say changes", function()
+        local box = SearchBox.new({
+            needsLogin = function()
+                return false
+            end,
+        }, "herbert")
+        helper.state.refreshes = {}
+        tapSite(box, "gutenberg")
+        box:chooseScope()
+        helper.lastShown().buttons[1][3].callback()
+
+        local list, frame = { "ui", helper.lastShown().movable.dimen }, { "ui", box.dialog.dialog_frame.dimen }
+        assert.are.equal(3, #helper.state.refreshes)
+        for i, expected in ipairs({ frame, list, frame }) do
+            assert.are.equal(expected[1], helper.state.refreshes[i][1])
+            assert.are.equal(expected[2].w, helper.state.refreshes[i][2].w)
+        end
+    end)
+
     -- which did nothing there, without saying so
     describe("Search in", function()
         local plugin

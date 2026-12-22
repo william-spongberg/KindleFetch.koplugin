@@ -293,7 +293,9 @@ end
 function DownloadPrompt:refreshCover()
     self:buildCover()
     self.body[1] = self:buildContent()
-    UIManager:setDirty(self.outer_container, "ui")
+    UIManager:setDirty(self.outer_container, function()
+        return "ui", self.frame.dimen
+    end)
 
     -- stop saying the full-size cover is loading once it's arrived, or couldn't be downloaded
     if not CoverCache:isFullSizeComing(self.book) then
@@ -533,7 +535,12 @@ function DownloadPrompt:choosePath()
             self:buildButtons()
             self.frame[1] = self:layOut()
 
-            UIManager:setDirty(self.outer_container, "ui")
+            -- where it is and was, with what was behind it, as it may be smaller now (which KOReader only sees afresh)
+            local was = self.frame.dimen
+            self.frame.dimen = nil
+            UIManager:setDirty("all", function()
+                return "ui", was and was:combine(self.frame.dimen) or self.frame.dimen
+            end)
             UIManager:forceRePaint()
         end,
     }:chooseDir()

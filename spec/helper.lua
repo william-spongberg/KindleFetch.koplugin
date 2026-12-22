@@ -522,6 +522,8 @@ local function createStubs(state)
             o.init = function(self)
                 self[1] = { dimen = { h = state.above_keyboard or 400 } }
                 self.dialog_frame = {
+                    -- (where it's shown)
+                    dimen = { x = 60, y = 100, w = 480, h = 250 },
                     getSize = function()
                         return { h = 100 + 50 * #(self.buttons or {}) }
                     end,
@@ -1042,6 +1044,8 @@ function helper.reset()
     local ButtonDialog = package.loaded["ui/widget/buttondialog"]
     function ButtonDialog:init()
         local dialog = self
+        -- (where it's shown)
+        self.movable = { dimen = helper.stubs.geometry:new { x = 100, y = 200, w = 400, h = 300 } }
         self.buttontable = {
             getButtonById = function(_, id)
                 for _, row in ipairs(dialog.buttons or {}) do
