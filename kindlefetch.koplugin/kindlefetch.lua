@@ -416,7 +416,10 @@ function KindleFetch:setupUI(query, scope, sources, search_now)
     -- its dialog, as KOReader shows it
     self.search_box = self.box.dialog
     self.box:show()
-    if query and search_now then
+    if not query then
+        -- ready to type in, unless what's searched for is there already
+        self.search_box:onShowKeyboard()
+    elseif search_now then
         self:performSearch()
     end
 end

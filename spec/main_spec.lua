@@ -893,6 +893,15 @@ describe("KindleFetch", function()
             assert.is_nil(button(plugin.search_box, "Recent").is_enter_default)
         end)
 
+        it("opens the search box ready to type in, unless what's searched for is there already", function()
+            local plugin = openUI()
+            plugin:setupUI()
+            assert.is_true(plugin.search_box.keyboard_shown)
+
+            plugin:searchFor("Jane Austen", "author")
+            assert.is_nil(plugin.search_box.keyboard_shown)
+        end)
+
         -- which KOReader's input dialog does by pressing the button with the id "close"
         it("closes the search box on Back, or a tap beside it", function()
             local plugin = openUI()
