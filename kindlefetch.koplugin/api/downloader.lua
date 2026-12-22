@@ -216,14 +216,11 @@ function Downloader:_startOnceConnected(book, filepath, callback, overwrite)
     end)
 end
 
--- why a book can't download to filepath, or nil: its folder is gone or read-only, or another shares its .part file
+-- why a book can't download to filepath, or nil: it can't be saved there, or another book shares its .part file
 function Downloader:cantDownloadTo(filepath)
-    local folder, name = filepath:match("^(.*)/([^/]*)$")
-    folder = folder ~= "" and folder or "/"
-    local ok, err = FileUtil.checkWritableDir(folder)
-    if not ok then
-        LogUtil.warn("can't download to", folder, "as", err)
-        return T(_("books can't be saved in %1, as %2, so choose another folder"), folder, err)
+    local err = Transfer.cantSaveTo(filepath)
+    if err then
+        return err
     end
     -- (whatever their capitals, as most e-readers' storage and SD cards ignore them)
     local taken, wanted = false, StringUtil.lower(filepath)
@@ -234,7 +231,7 @@ function Downloader:cantDownloadTo(filepath)
         LogUtil.warn("another book is already downloading to", filepath)
         return T(
             _("another book is already downloading as %1, so wait for it to finish, or choose another folder"),
-            name
+            filepath:match("[^/]*$")
         )
     end
 end

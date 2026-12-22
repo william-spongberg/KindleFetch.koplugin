@@ -92,6 +92,7 @@ describe("HttpDownload", function()
             ["wantwrite"] = 28,
             ["certificate verify failed"] = 60,
             ["the certificate isn't for libgen.example"] = 51,
+            ["No space left on device"] = 23,
             ["something else"] = 56,
         }) do
             answer(nil, nil, luasocket_err)

@@ -37,6 +37,8 @@ local SERVER_FAILURES = { [6] = true, [7] = true, [28] = true, [52] = true, [56]
 -- and when the connection drops partway, which it doesn't try again after itself, how many times to carry on from there
 local DROPPED = { [16] = true, [18] = true, [52] = true, [56] = true, [92] = true }
 local MAX_DROPS = 2
+-- what it ends with when it couldn't be written: all, part or none of it arriving
+local STORAGE_FAILURES = { [0] = true, [18] = true, [23] = true }
 -- how often a download that's waiting for Wi-Fi checks whether it's back, as KOReader doesn't say so on every device
 local RECONNECT_POLL_INTERVAL = 2
 
@@ -49,6 +51,17 @@ local function expectedFile(listed)
         md5 = md5 and md5:lower() or nil,
         bytes = bytes and bytes > 0 and bytes or nil,
     }
+end
+
+-- why a book can't be saved at filepath, or nil: its folder is gone, read-only or full
+function Transfer.cantSaveTo(filepath)
+    local folder = filepath:match("^(.*)/[^/]*$")
+    folder = folder ~= "" and folder or "/"
+    local ok, err = FileUtil.checkWritableDir(folder)
+    if not ok then
+        LogUtil.warn("can't download to", folder, "as", err)
+        return T(_("books can't be saved in %1, as %2, so choose another folder"), folder, err)
+    end
 end
 
 -- the download of fields.book from fields.site to fields.filepath, shown by fields.progress_widget, then on_over (see
@@ -434,6 +447,11 @@ function Transfer:poll()
         LogUtil.info(LogUtil.site(self.download_url), "is still too busy, so giving up on it")
         self.process:stop()
         exit_code = 22
+    elseif not exit_code and bytes_downloaded == 0 and not FileUtil.isValidDirectory(self.part_path:match("^.*/")) then
+        -- e.g. with the SD card it's on, which curl may not notice, and would carry on to the end
+        LogUtil.info("the folder being downloaded to is gone, so stopping")
+        self.process:stop()
+        exit_code = 23
     end
     if exit_code then
         local final_size = FileUtil.getSize(part_path)
@@ -515,8 +533,11 @@ function Transfer:poll()
             return
         end
 
+        -- (before making room by removing what arrived)
+        local storage_err = STORAGE_FAILURES[exit_code] and Transfer.cantSaveTo(part_path)
         FileUtil.removeFile(part_path)
-        local err = exit_code == 0 and _("download produced empty file")
+        local err = storage_err
+            or exit_code == 0 and _("download produced empty file")
             or CurlUtil.explainExitCode(exit_code, self.download_url)
         if http_status == 401 and self.site.library then
             -- a library that turned its login down (see OpdsSearch)
@@ -540,8 +561,12 @@ function Transfer:poll()
                 bytes_downloaded or 0
             )
         )
+        local storage_err = Transfer.cantSaveTo(part_path)
         FileUtil.removeFile(part_path)
-        self:finish(false, _("download process ended unexpectedly"))
+        if not storage_err and not FileUtil.checkWritableDir(self.headers_file:match("^.*/")) then
+            storage_err = _("KOReader's own storage is full, so make some room on it")
+        end
+        self:finish(false, storage_err or _("download process ended unexpectedly"))
         return
     end
 
@@ -565,8 +590,8 @@ function Transfer:finish(ok, err)
     end
     if ok and not os.rename(self.part_path, self.filepath) then
         LogUtil.warn("could not move the downloaded book from", self.part_path, "to", self.filepath)
+        ok, err = false, Transfer.cantSaveTo(self.part_path) or _("could not save the book")
         FileUtil.removeFile(self.part_path)
-        ok, err = false, _("could not save the book")
         self.state = Transfer.FAILED
     end
     UIManager:forceRePaint()

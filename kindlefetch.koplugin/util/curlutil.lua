@@ -129,6 +129,7 @@ local LUASOCKET_ERRORS = {
     { "tls", 35 },
     { "closed", 56 },
     { "connection reset", 56 },
+    { "no space left on device", 23 },
 }
 
 -- the exit code curl would give for what KOReader's own HTTP says went wrong, or nil where curl has no words of its own

@@ -322,6 +322,69 @@ describe("Transfer", function()
         assert.are.equal("partial file transfer (download interrupted)", results[2].err)
     end)
 
+    describe("when the book can't be saved", function()
+        local full
+        local dune
+
+        before_each(function()
+            full = {}
+            local FileUtil = require("util.fileutil")
+            FileUtil.checkWritableDir = function(folder)
+                if not FileUtil.isValidDirectory(folder) then
+                    return nil, "it doesn't exist"
+                end
+                return not full[folder:gsub("/$", "")] or nil, "it's full"
+            end
+            helper.run("mkdir " .. helper.quote(data_dir .. "/Books"))
+            dune = transfer()
+            dune.filepath = data_dir .. "/Books/Dune.epub"
+            dune.part_path = dune.filepath .. ".part"
+            dune:download("https://books.example/dune.epub")
+        end)
+
+        local function saysFolderIs(what)
+            local err = "books can't be saved in " .. data_dir .. "/Books, as " .. what .. ", so choose another folder"
+            assert.are.same({ { ok = false, err = err } }, results)
+        end
+
+        it("says when the storage is full, however it ends", function()
+            for _, exit_code in ipairs({ 23, "" }) do
+                results = {}
+                full = { [data_dir .. "/Books"] = true }
+                curlWrote(1000, exit_code, 2000)
+                -- (with nowhere to write its exit code)
+                require("util.backgroundprocess").isPidRunning = function()
+                    return false
+                end
+                helper.runScheduled()
+                saysFolderIs("it's full")
+                assert.is_false(helper.exists(dune.part_path))
+                dune:download("https://books.example/dune.epub")
+            end
+        end)
+
+        it("says when KOReader's own storage is full", function()
+            full = { [data_dir .. "/settings/tmp"] = true }
+            curlWrote(1000, "")
+            require("util.backgroundprocess").isPidRunning = function()
+                return false
+            end
+            helper.runScheduled()
+            assert.are.equal("KOReader's own storage is full, so make some room on it", results[1].err)
+        end)
+
+        -- rather than once the rest of the book has downloaded, to nowhere
+        it("stops as soon as the folder is gone, as with its SD card", function()
+            curlWrote(1000, "", 2000)
+            helper.tick()
+            assert.are.same({}, results)
+            helper.run("rm -r " .. helper.quote(data_dir .. "/Books"))
+            helper.tick()
+            assert.are.same({ 1001 }, killed)
+            saysFolderIs("it doesn't exist")
+        end)
+    end)
+
     -- (the site saying how big it is, unless unsized)
     local function halfArrived(unsized)
         curlWrote(1000, 0)

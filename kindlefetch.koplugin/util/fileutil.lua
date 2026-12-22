@@ -6,6 +6,9 @@ local _ = require("gettext")
 
 local FileUtil = {}
 
+-- how many bytes there has to be room for in a folder that's saved in (see checkWritableDir)
+local MIN_ROOM = 64 * 1024
+
 -- return the size in bytes of the file at path, or 0 if it doesn't exist / can't be opened yet
 function FileUtil.getSize(path)
     if not StringUtil.assertValidString(path) then
@@ -128,16 +131,20 @@ function FileUtil.removeDir(path)
     return os.remove(path)
 end
 
--- whether files can be saved in a folder: true, or nil and why not (gone, e.g. with its SD card out, or unwritable)
+-- whether files can be saved in a folder: true, or nil and why not: gone, e.g. with its SD card out, unwritable or full
 function FileUtil.checkWritableDir(path)
     if not FileUtil.isValidDirectory(path) then
         return nil, _("it doesn't exist")
     end
     local check_path = path .. "/.kindlefetch_write_check"
     local ok, err = FileUtil.writeFile(check_path, "")
+    -- (an empty file can be written even when it's full)
+    local has_room = ok and FileUtil.writeFile(check_path, string.rep("\0", MIN_ROOM))
     FileUtil.removeFile(check_path)
     if not ok then
         return nil, T(_("it can't be written to (%1)"), tostring(err))
+    elseif not has_room then
+        return nil, _("it's full")
     end
     return true
 end

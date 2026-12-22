@@ -120,6 +120,23 @@ describe("FileUtil", function()
         end)
     end)
 
+    describe("checkWritableDir", function()
+        it("says why books can't be saved in a folder, leaving nothing in it", function()
+            assert.is_true(FileUtil.checkWritableDir(dir))
+            assert.are.same({ nil, "it doesn't exist" }, { FileUtil.checkWritableDir(dir .. "/missing") })
+            assert.are.same({}, helper.readDir(dir))
+        end)
+
+        -- when an empty file can still be written
+        it("says when it's full", function()
+            local writeFile = FileUtil.writeFile
+            FileUtil.writeFile = function(path, content)
+                return writeFile(content == "" and path or "/dev/full", content)
+            end
+            assert.are.same({ nil, "it's full" }, { FileUtil.checkWritableDir(dir) })
+        end)
+    end)
+
     describe("unusedPath", function()
         it("numbers the name, before its file type, until no file has it", function()
             assert.are.equal(dir .. "/Mr. Mercedes (2).epub", FileUtil.unusedPath(dir .. "/Mr. Mercedes.epub"))
