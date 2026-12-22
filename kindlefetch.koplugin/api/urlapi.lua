@@ -306,6 +306,16 @@ function UrlApi:restLibgenUrl(url)
     return restUrl(url, LIBGEN_KEY)
 end
 
+-- the same for the mirror a link is on, once the file at it couldn't be downloaded, though its pages answer
+function UrlApi:restLibgenLink(link)
+    for __, url in ipairs(self:peekLibgenUrls()) do
+        if link:sub(1, #url + 1) == url .. "/" then
+            LogUtil.info("trying mirror", LogUtil.site(url), "after the others for a while, as its file failed")
+            return restUrl(url, LIBGEN_KEY)
+        end
+    end
+end
+
 -- Z-Library's addresses, which it moves between as they're taken down, looked up again on refresh (see getUrls)
 function UrlApi:getZlibUrls(refresh)
     return self:getSiteUrls(ZLIB_KEY, ZLIB_PAGES, ZLIB_FALLBACK_URLS, refresh, "Z-Library")

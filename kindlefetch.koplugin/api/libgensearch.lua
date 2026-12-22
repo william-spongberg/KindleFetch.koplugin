@@ -621,4 +621,9 @@ function LibgenSearch:findDownloadLink(book, retrying)
         mirror_failed
 end
 
+-- so that the book is asked for on another mirror when it's tried again
+function LibgenSearch:linkFailed(link)
+    UrlApi:restLibgenLink(link)
+end
+
 return LibgenSearch

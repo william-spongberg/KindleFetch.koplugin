@@ -951,6 +951,35 @@ describe("Downloader", function()
             assert.are.equal(getUrl(mirrors[2]), spawned[2].url)
         end)
 
+        -- which went back to the same one, as its page with the link had just answered
+        it("asks another mirror for the book first when it's tried again after one's file failed", function()
+            hasBook(mirrors[2])
+            for i, failure in ipairs({ "an error", "a web page" }) do
+                require("cache.urlcache"):clear()
+                results = {}
+                download()
+                assert.are.equal(getUrl(mirrors[1]), spawned[#spawned].url)
+                if i == 1 then
+                    helper.writeFile(spawned[#spawned].headers_file, "HTTP/2 404 \r\ncontent-length: 9\r\n\r\n")
+                    helper.writeFile(spawned[#spawned].exit_file, "22")
+                else
+                    helper.writeFile(spawned[#spawned].path, "<!DOCTYPE html><html>Too busy</html>")
+                    helper.writeFile(spawned[#spawned].exit_file, "0")
+                end
+                helper.runScheduled()
+                assert.is_false(results[1].ok, failure)
+
+                download()
+                assert.are.equal(getUrl(mirrors[2]), spawned[#spawned].url)
+                assert.are.equal(mirrors[1], UrlApi:getLibgenUrls()[#mirrors])
+                curlWrote(MB, 0)
+                helper.runScheduled()
+                os.remove(filepath)
+                -- (as if it had been long enough ago for the mirror to be tried first again)
+                helper.state.time = os.time() + 2 * 60 * 60
+            end
+        end)
+
         it("scrapes the mirrors again when every mirror fails", function()
             -- every mirror is down until they have been scraped again
             web.pages[adsUrl(mirrors[1])] = function()

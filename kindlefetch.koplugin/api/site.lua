@@ -174,4 +174,7 @@ function Site:findDownloadLink()
     error(self.NAME .. " can't find download links")
 end
 
+-- the file at a download link it gave couldn't be downloaded, or wasn't the book, for sites that have others to give
+function Site:linkFailed() end
+
 return Site

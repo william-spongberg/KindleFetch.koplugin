@@ -8,12 +8,15 @@ describe("Searching", function()
 
         local menu = H.search(H.SEARCH_QUERY)
         assert(#H.books(menu) > 0, "no books found")
-        -- and trying the one that couldn't be found after the others, as it may only not have been for a moment
+        -- and trying the one that couldn't be found after one that worked, as it may only not have been for a moment
         local mirrors = require("api.urlapi"):getLibgenUrls()
-        for _, mirror in ipairs(mirrors) do
+        local place
+        for i, mirror in ipairs(mirrors) do
             assert(mirror ~= broken[2], broken[2] .. " is still one of the mirrors")
+            place = mirror == broken[1] and i or place
         end
-        H.eq(broken[1], mirrors[#mirrors], "last mirror")
+        assert(place, broken[1] .. " isn't one of the mirrors any more")
+        assert(place > 1, broken[1] .. " is still the first mirror tried")
     end)
 
     it("finds books on Library Genesis", function()

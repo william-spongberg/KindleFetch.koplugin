@@ -53,7 +53,8 @@ end
 
 -- the download of fields.book from fields.site to fields.filepath, shown by fields.progress_widget, then on_over (see
 -- close) and callback(ok, err, filepath, hidden), hidden being whether its progress was; on_pause() is called when it
--- starts or stops waiting for Wi-Fi, and on_relink(failed_url, hidden), where given, asks for another link
+-- starts or stops waiting for Wi-Fi, on_link_failed(url), where given, when the site fails to send the book, and
+-- on_relink(failed_url, hidden), where given, asks for another link
 function Transfer.new(fields)
     local transfer = setmetatable(fields, Transfer)
     transfer.state = Transfer.FINDING_LINK
@@ -218,6 +219,9 @@ function Transfer:retry(exit_code, http_status, bad_book)
 
     -- (or doesn't carry on after the connection dropped, as links stop working after a while)
     local server_failed = http_status and http_status >= 500 or SERVER_FAILURES[exit_code] or self.drops > 0
+    if self.on_link_failed and (bad_book or server_failed or http_status) then
+        self.on_link_failed(self.download_url)
+    end
     if self.on_relink and (bad_book or server_failed) then
         LogUtil.info(
             "asking for another download link, as the server the link went to",

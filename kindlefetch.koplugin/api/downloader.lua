@@ -119,6 +119,9 @@ function Downloader:_startDownload(book, filepath, callback, retrying, failed_ur
         on_pause = function()
             Downloader:updateAwake()
         end,
+        on_link_failed = function(link)
+            site:linkFailed(link)
+        end,
     }
 
     progress_widget:show()
