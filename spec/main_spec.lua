@@ -554,6 +554,33 @@ describe("KindleFetch", function()
             assert.are.equal(1, cancelled_downloads)
             assert.is_truthy(helper.logged("info", "^cancelling downloads, as KOReader is closing"))
         end)
+
+        -- whose list of files doesn't pass Close on, so sharing storage over USB from it left curl writing there
+        it("cancels downloads as the file browser goes, but not to open a book", function()
+            local plugin = openUI()
+            assert.is_nil(plugin:onCloseWidget())
+            assert.are.equal(1, cancelled_downloads)
+
+            -- as KOReader's file browser says it's making way for a book
+            plugin.ui.tearing_down = true
+            plugin:onCloseWidget()
+            assert.are.equal(1, cancelled_downloads)
+        end)
+
+        it("carries on with downloads as a book closes", function()
+            local plugin = KindleFetch:new {
+                ui = {
+                    document = {},
+                    menu = {
+                        registerToMainMenu = function() end,
+                    },
+                },
+            }
+            -- as KOReader has let go of it by then
+            plugin.ui.document = nil
+            plugin:onCloseWidget()
+            assert.are.equal(0, cancelled_downloads)
+        end)
     end)
 
     -- to make sense of a crash.log from someone's device

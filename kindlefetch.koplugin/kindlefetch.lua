@@ -127,6 +127,13 @@ end
 KindleFetch.onRestart = KindleFetch.onExit
 KindleFetch.onClose = KindleFetch.onExit
 
+-- or as the file browser goes, as its list of files keeps Close to itself, but not to open a book (which it says it is)
+function KindleFetch:onCloseWidget()
+    if self.in_file_browser and not self.ui.tearing_down then
+        self:onExit()
+    end
+end
+
 -- downloads wait while the device sleeps or Wi-Fi is off, carrying on once it's back (again without returning true)
 function KindleFetch:onSuspend()
     Downloader:onSuspend()
@@ -203,6 +210,8 @@ function KindleFetch:init()
     -- load settings
     KindleFetchSettings:load()
     latest = self
+    -- rather than a book, which is gone from self.ui by the time it closes (see onCloseWidget)
+    self.in_file_browser = self.ui.document == nil
     -- and offer the libraries added to search with the other sites
     Libraries.register()
 
