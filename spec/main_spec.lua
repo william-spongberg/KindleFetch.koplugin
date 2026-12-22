@@ -1763,6 +1763,35 @@ describe("KindleFetch", function()
             assert.are.equal(1, #menus)
         end)
 
+        -- as on a Kindle whose curl hasn't been updated, where only the first site's were found
+        it("shows every site's books where KOReader's HTTP searches them in turn, without a Cancel", function()
+            can_cancel = false
+            search_results[1] = { { book("Dune") } }
+            site_results.archive = { { { book("Emma") } } }
+            searchSites("x")
+
+            assert.is_true(helper.wasClosed(helper.state.shown[2]))
+            assert.are.same({ "Dune", "Emma" }, itemTexts(menus[1]))
+
+            -- nor loaded more from than the first
+            search_results[1], site_results.archive[1] = { { book("Dune") }, nil, 2 }, { { book("Emma") }, nil, 2 }
+            search_results[2], site_results.archive[2] = { { book("Dune Messiah") } }, { { book("Persuasion") } }
+            searchSites("y")
+            local items = menus[2].item_table
+            andSearch(items[#items].callback)
+            assert.are.same({ "Dune", "Emma", "Dune Messiah", "Persuasion" }, itemTexts(menus[2]))
+        end)
+
+        it("calls off the sites not searched yet once the message is closed, without a Cancel", function()
+            can_cancel = false
+            search_results[1] = function()
+                require("ui/uimanager"):close(helper.state.shown[2])
+                return { book("Dune") }
+            end
+            searchSites("x")
+            assert.are.same({}, archive_searches)
+        end)
+
         it("says which site each book was found on", function()
             local dune, emma = book("Dune"), book("Emma")
             dune.source, emma.source = "libgen", "archive"
@@ -2847,8 +2876,12 @@ describe("KindleFetch", function()
         end)
 
         it("says it's loading more until they're found, with a button to call it off", function()
-            search_results[2] = { { book("Children of Dune") }, nil, 4 }
             local shown = #helper.state.shown
+            local can_call_off
+            search_results[2] = function()
+                can_call_off = helper.state.shown[shown + 1].dismiss_callback ~= nil
+                return { book("Children of Dune") }, nil, 4
+            end
             loadMore()
 
             local message = helper.state.shown[shown + 1]
@@ -2856,7 +2889,7 @@ describe("KindleFetch", function()
             assert.are.equal("Cancel", message.buttons[1][1].text)
             assert.is_true(helper.wasClosed(message))
             -- which calls it off through the stand-in it waits with (see MultiSearch)
-            assert.are.equal(message.dismiss_callback ~= nil, true)
+            assert.is_true(can_call_off)
             assert.are_not.equal(message, trap_widgets[2])
         end)
 

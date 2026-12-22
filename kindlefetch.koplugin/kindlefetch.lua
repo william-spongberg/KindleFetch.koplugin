@@ -830,10 +830,7 @@ function KindleFetch:startSearch(query, pages, waiting_text, handlers)
             end
         end,
         on_done = function()
-            if message and not message.closed and not message.cancelled then
-                message.closed = true
-                UIManager:close(message)
-            end
+            WaitingMessage.close(message)
             if self.search == search then
                 handlers.on_done()
             end
@@ -850,12 +847,8 @@ end
 
 -- close the message saying the search is going on, once books have been found, or the search has finished
 function KindleFetch:closeWaitingMessage()
-    local message = self.waiting_message
+    WaitingMessage.close(self.waiting_message)
     self.waiting_message = nil
-    if message and not message.closed and not message.cancelled then
-        message.closed = true
-        UIManager:close(message)
-    end
 end
 
 -- change sites, languages, file types or book types with change, searching again in place of the results once changed

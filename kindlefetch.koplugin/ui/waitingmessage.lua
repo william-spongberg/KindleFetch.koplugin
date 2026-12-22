@@ -6,6 +6,15 @@ local _ = require("gettext")
 
 local WaitingMessage = {}
 
+-- close message (or none) once the wait is over, without calling it off, as KOReader's InfoMessage does as it closes
+function WaitingMessage.close(message)
+    if message and not message.closed and not message.cancelled then
+        message.closed = true
+        message.dismiss_callback = nil
+        UIManager:close(message)
+    end
+end
+
 -- say what's waited for under the text (see HttpUtil.sayStatus); nil keeps the last, as redrawing would flash
 local function addStatus(message, text, field, rebuild)
     function message:setStatus(status)

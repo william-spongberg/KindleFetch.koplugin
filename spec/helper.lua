@@ -370,6 +370,9 @@ local function createStubs(state)
             for i = #self._window_stack, 1, -1 do
                 if self._window_stack[i].widget == widget then
                     table.remove(self._window_stack, i)
+                    if widget.onCloseWidget then
+                        widget:onCloseWidget()
+                    end
                 end
             end
         end,
@@ -925,6 +928,12 @@ function helper.reset()
     end
     for _, module_name in ipairs(WIDGET_MODULES) do
         package.loaded[module_name] = widgetClass()
+    end
+    -- KOReader's says it was dismissed whenever it closes, not only once it's tapped
+    package.loaded["ui/widget/infomessage"].onCloseWidget = function(self)
+        if self.dismiss_callback then
+            self.dismiss_callback()
+        end
     end
     -- buttons that can't be tapped until they're enabled again, as KOReader's are dimmed
     local Button = package.loaded["ui/widget/button"]

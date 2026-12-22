@@ -33,10 +33,7 @@ function BackgroundTask.withMessage(what, text, work, on_done, finally)
     local message
     local function close()
         HttpUtil.setTrapWidget(nil)
-        if message and not message.cancelled and not message.closed then
-            message.closed = true
-            UIManager:close(message)
-        end
+        WaitingMessage.close(message)
         if finally then
             finally()
         end

@@ -47,6 +47,28 @@ describe("WaitingMessage", function()
         assert.are.equal("Searching Library Genesis...\n\nLooking up Library Genesis mirrors...", message.title)
     end)
 
+    -- which KOReader's InfoMessage would, saying it was dismissed whenever it closes
+    it("doesn't call off what it was waiting for as it closes", function()
+        CurlVersion.canFetch = function()
+            return false
+        end
+        local message = WaitingMessage.new("Searching Library Genesis...")
+        local called_off = false
+        message.dismiss_callback = function()
+            called_off = true
+        end
+        require("ui/uimanager"):show(message)
+
+        WaitingMessage.close(message)
+        assert.is_true(helper.wasClosed(message))
+        assert.is_true(message.closed)
+        assert.is_false(called_off)
+        -- once, and nothing where nothing was waited for
+        WaitingMessage.close(message)
+        WaitingMessage.close(nil)
+        assert.are.equal(1, #helper.state.closed)
+    end)
+
     it("says nothing more once it has closed", function()
         CurlVersion.canFetch = function()
             return true
