@@ -490,21 +490,21 @@ function CurlUtil.getResultsFile(config_file)
     return config_file .. ".results"
 end
 
--- exit code of each file downloaded by downloadMultiple, by path
+-- exit code of each file downloaded by downloadMultiple, by path, then the HTTP status it was sent with
 function CurlUtil.getTransferResults(results_file)
-    local results = {}
+    local results, statuses = {}, {}
     local f = io.open(results_file, "r")
     if not f then
-        return results
+        return results, statuses
     end
     for line in f:lines() do
-        local exit_code, path = line:match("^(%d+) (.+)$")
+        local exit_code, status, path = line:match("^(%d+) (%d+) (.+)$")
         if exit_code then
-            results[path] = tonumber(exit_code)
+            results[path], statuses[path] = tonumber(exit_code), tonumber(status)
         end
     end
     f:close()
-    return results
+    return results, statuses
 end
 
 -- whether a file from downloadMultiple downloaded, going by curl's exit code when it didn't say for each file
@@ -698,7 +698,7 @@ function CurlUtil.downloadMultiple(download_urls, filepaths, background, num_par
     cmd = CurlUtil.enableParallel(cmd, num_parallel_jobs)
     cmd = CurlUtil.applyEncryptedDns(cmd, batch)
     -- each file's result, as some may fail, to stderr where curl can, which is unbuffered, so each shows once done
-    local write_out = "%{exitcode} %{filename_effective}\\n"
+    local write_out = "%{exitcode} %{http_code} %{filename_effective}\\n"
     if CurlVersion.isAtLeast("7.63.0") then
         cmd = string.format(
             "%s -w %s 2> %s",

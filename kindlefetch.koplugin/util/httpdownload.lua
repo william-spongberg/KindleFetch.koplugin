@@ -76,9 +76,9 @@ local function download(url, path, opts)
     end
     -- what curl -f gives up with for an error
     if type(code) ~= "number" or code >= 400 then
-        return 22
+        return 22, code
     end
-    return 0
+    return 0, code
 end
 
 -- run fn in its own process (see BackgroundProcess.run), returning the pid and its exit file, or nil and why
@@ -114,14 +114,14 @@ function HttpDownload.startMultiple(download_urls, filepaths, opts)
     local pid, exit_file = start(function()
         local last_failure = 0
         for i, download_url in ipairs(download_urls) do
-            local exit_code = download(download_url, filepaths[i], opts)
+            local exit_code, status = download(download_url, filepaths[i], opts)
             if exit_code ~= 0 then
                 last_failure = exit_code
                 FileUtil.removeFile(filepaths[i])
             end
             local f = io.open(results_file, "a")
             if f then
-                f:write(string.format("%d %s\n", exit_code, filepaths[i]))
+                f:write(string.format("%d %d %s\n", exit_code, tonumber(status) or 0, filepaths[i]))
                 f:close()
             end
         end

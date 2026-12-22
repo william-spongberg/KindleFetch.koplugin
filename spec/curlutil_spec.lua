@@ -805,7 +805,7 @@ describe("CurlUtil", function()
                         helper.writeFile(output, bodies[i])
                     end
                     if transfer_exit_codes then
-                        table.insert(results, transfer_exit_codes[i] .. " " .. output)
+                        table.insert(results, transfer_exit_codes[i] .. " 200 " .. output)
                     end
                 end
                 helper.writeFile(cmd:match("%-w '[^']*' 2?> '([^']+)'"), table.concat(results, "\n"))
@@ -833,7 +833,7 @@ describe("CurlUtil", function()
             assert.matches("--parallel --parallel-max 4", cmd, 1, true)
             -- stalled files are given up on
             assert.matches("--connect-timeout 15 --max-time 30", cmd, 1, true)
-            assert.matches("%{exitcode} %{filename_effective}\\n'", cmd, 1, true)
+            assert.matches("%{exitcode} %{http_code} %{filename_effective}\\n'", cmd, 1, true)
             assert.matches("-e 'https://covers.example/'", cmd, 1, true)
             assert.matches("--retry 2", cmd, 1, true)
         end)
@@ -878,13 +878,13 @@ describe("CurlUtil", function()
 
             -- its stderr isn't buffered, unlike its stdout
             helper.stubCommand("curl --version", "curl 7.63.0 (x86_64-pc-linux-gnu) libcurl/7.63.0\n")
-            assert.matches("-w '%{stderr}%{exitcode} %{filename_effective}\\n' 2> '", command(), 1, true)
+            assert.matches("-w '%{stderr}%{exitcode} %{http_code} %{filename_effective}\\n' 2> '", command(), 1, true)
             assert.is_true(helper.exists(paths[3]))
 
             -- older curls can only write them out together, once they've all finished
             helper.stubCommand("curl --version", "curl 7.62.0 (x86_64-pc-linux-gnu) libcurl/7.62.0\n")
             require("util.curlversion").forgetVersion()
-            assert.matches("-w '%{exitcode} %{filename_effective}\\n' > '", command(), 1, true)
+            assert.matches("-w '%{exitcode} %{http_code} %{filename_effective}\\n' > '", command(), 1, true)
             assert.is_true(helper.exists(paths[3]))
         end)
 
