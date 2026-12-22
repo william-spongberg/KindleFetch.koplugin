@@ -16,19 +16,24 @@ local MAX_REDIRECTS = 5
 -- the request's page with curl, given options and its login in a file, as any program can read command lines
 local function fetch(request, options, trap_widget)
     local request_url = request.url
-    local config_file
+    local config_file, err
     for __, option in ipairs(CurlUtil.loginOptions(request) or {}) do
         table.insert(options, option)
     end
     if #options > 0 then
-        config_file = CurlUtil.createConfigFile(options)
+        config_file, err = CurlUtil.createConfigFile(options)
         if not config_file then
-            return nil, _("could not write the request for curl")
+            return nil, err
         end
     end
 
     local page_file = CurlUtil.createPageFile()
-    local cmd = CurlUtil.fetchCommand(request_url, page_file, Request.ANSWER_TIMEOUT, Request.PAGE_TIMEOUT, config_file)
+    local cmd, cmd_err =
+        CurlUtil.fetchCommand(request_url, page_file, Request.ANSWER_TIMEOUT, Request.PAGE_TIMEOUT, config_file)
+    if not cmd then
+        FileUtil.removeFile(config_file)
+        return nil, cmd_err
+    end
 
     local completed, output
     if Trapper:isWrapped() then

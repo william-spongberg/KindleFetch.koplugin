@@ -17,6 +17,7 @@ local CurlUtil = {}
 local TMP_DIR = DataStorage:getSettingsDir() .. "/tmp/"
 -- how long a page can send nothing before it's given up on, as Library Genesis' mirrors can connect then never answer
 local FETCH_STALL_TIME = 20
+local CONFIG_FAILED = _("could not write the request for curl")
 local CURL_ERRORS = {
     [1] = _("unsupported protocol"),
     [3] = _("malformed URL"),
@@ -66,6 +67,15 @@ local function tmpFile(name, extension)
     ensureTmpDir()
     tmp_files_created = tmp_files_created + 1
     return string.format("%s%s_%d_%d%s", TMP_DIR, name, os.time(), tmp_files_created, extension)
+end
+
+-- write a file to give curl: true, or nil and why, leaving none of it, as it can have a password in it
+local function writeForCurl(path, content)
+    local written, err = FileUtil.writeFile(path, content)
+    if not written then
+        FileUtil.removeFile(path)
+    end
+    return written, err
 end
 
 -- remove the files left by downloads still running when KOReader last closed, only at the start, while none are in use
@@ -292,21 +302,22 @@ function CurlUtil.applyEncryptedDns(curl_cmd, request)
     return curl_cmd
 end
 
--- curl_cmd through the request's proxy, in a config file (returned, to remove), as any program can read command lines
+-- curl_cmd through the request's proxy, in a config file (returned, to remove), as any program can read command lines,
+-- or nil and why where that couldn't be written, as going without the proxy would show who's asking
 function CurlUtil.applyProxy(curl_cmd, request)
     local proxy = request.proxy
     if not proxy then
         return curl_cmd
     end
-    local config_file = CurlUtil.createConfigFile({ { "proxy", proxy } })
+    local config_file, err = CurlUtil.createConfigFile({ { "proxy", proxy } })
     if not config_file then
-        LogUtil.warn("could not give curl the proxy, so it's going without")
-        return curl_cmd
+        return nil, err
     end
     return string.format("%s -K %s", curl_cmd, ShellUtil.quote(config_file)), config_file
 end
 
--- a file of curl options (each name and value, or name) kept off its command line; nil if a value has a line break
+-- a file of curl options (each name and value, or name) kept off its command line; or nil and why, where a value has a
+-- line break or the file can't be written, as when the device's storage is full
 function CurlUtil.createConfigFile(options)
     local lines = {}
     for __, option in ipairs(options) do
@@ -316,19 +327,19 @@ function CurlUtil.createConfigFile(options)
         else
             value = tostring(value)
             if value:find("%c") then
-                return nil
+                LogUtil.warn("could not give curl its option", name .. ", as it has a line break in it")
+                return nil, CONFIG_FAILED
             end
             table.insert(lines, string.format('%s = "%s"', name, (value:gsub('[\\"]', "\\%0"))))
         end
     end
 
     local config_file = tmpFile("curl_download", ".config")
-    local f = io.open(config_file, "w")
-    if not f then
-        return nil
+    local written, err = writeForCurl(config_file, table.concat(lines, "\n") .. "\n")
+    if not written then
+        LogUtil.warn("could not write curl's options to", config_file .. ":", err)
+        return nil, CONFIG_FAILED
     end
-    f:write(table.concat(lines, "\n"), "\n")
-    f:close()
     return config_file
 end
 
@@ -346,7 +357,8 @@ function CurlUtil.loginOptions(request)
     return options
 end
 
--- a command fetching a page to page_file (even an error's), printing its address, redirect if not followed and results
+-- a command fetching a page to page_file (even an error's), printing its address, redirect if not followed and results,
+-- or nil and why
 function CurlUtil.fetchCommand(url, page_file, answer_timeout, page_timeout, config_file)
     local request = Request.new(url)
 
@@ -369,6 +381,9 @@ function CurlUtil.fetchCommand(url, page_file, answer_timeout, page_timeout, con
     local config_files = {}
     local proxy_config
     cmd, proxy_config = CurlUtil.applyProxy(cmd, request)
+    if not cmd then
+        return nil, proxy_config
+    end
     if proxy_config then
         table.insert(config_files, ShellUtil.quote(proxy_config))
     end
@@ -422,7 +437,8 @@ function CurlUtil.isTransferComplete(results, filepath, exit_code)
     return exit_code == 0 and FileUtil.getSize(filepath) > 0
 end
 
--- the command downloading url to filepath and its exit file; opts.resume carries on from what's there, also on retries
+-- the command downloading url to filepath and its exit file, or nil and why; opts.resume carries on from what's there,
+-- also on retries
 local function downloadCommand(download_url, filepath, max_time, opts)
     opts = opts or {}
     local request = Request.new(download_url)
@@ -449,19 +465,22 @@ local function downloadCommand(download_url, filepath, max_time, opts)
     local config_files = {}
     local proxy_config
     cmd, proxy_config = CurlUtil.applyProxy(cmd, request)
+    if not cmd then
+        return nil, proxy_config
+    end
     if proxy_config then
         table.insert(config_files, proxy_config)
     end
     -- and the library's login, where it's on a library's site that needs one (see loginOptions)
     local login = CurlUtil.loginOptions(request)
     if login then
-        local login_config = CurlUtil.createConfigFile(login)
-        if login_config then
-            cmd = string.format("%s -K %s", cmd, ShellUtil.quote(login_config))
-            table.insert(config_files, login_config)
-        else
-            LogUtil.warn("could not give curl the library's login, so it's going without")
+        local login_config, err = CurlUtil.createConfigFile(login)
+        if not login_config then
+            FileUtil.removeFile(proxy_config)
+            return nil, err
         end
+        cmd = string.format("%s -K %s", cmd, ShellUtil.quote(login_config))
+        table.insert(config_files, login_config)
     end
 
     local exit_file = CurlUtil.createExitFile()
@@ -475,6 +494,9 @@ end
 -- download url to filepath in the background, returning its pid and the file its exit code is saved in, or nil and why
 function CurlUtil.startDownload(download_url, filepath, max_time, opts)
     local cmd, exit_file = downloadCommand(download_url, filepath, max_time, opts)
+    if not cmd then
+        return nil, exit_file
+    end
     local pid, err = BackgroundProcess.spawn(BackgroundProcess.echoPid(cmd))
     if not pid then
         return nil, err
@@ -485,6 +507,9 @@ end
 -- download url to filepath, holding KOReader up until it has: true, or nil and what went wrong, leaving nothing behind
 function CurlUtil.download(download_url, filepath, max_time, opts)
     local cmd, exit_file = downloadCommand(download_url, filepath, max_time, opts)
+    if not cmd then
+        return nil, exit_file
+    end
     os.execute(cmd)
 
     local exit_code = BackgroundProcess.getExitCode(exit_file)
@@ -531,11 +556,21 @@ function CurlUtil.downloadMultiple(download_urls, filepaths, background, num_par
     local function quote(value)
         return (value:gsub("\\", "\\\\"):gsub('"', '\\"'))
     end
+    local function giveUp(err)
+        if background then
+            return nil, nil, nil, err
+        end
+        return 0
+    end
     local batch = Request.batch(download_urls)
     local lines = {}
     -- the proxy, where they go through one, with the files rather than on curl's command line (see applyProxy)
     local proxy = batch.proxy
-    if proxy and not proxy:find("%c") then
+    if proxy then
+        if proxy:find("%c") then
+            LogUtil.warn("could not give curl the proxy, as it has a line break in it")
+            return giveUp(CONFIG_FAILED)
+        end
         table.insert(lines, string.format('proxy = "%s"\n', quote(proxy)))
     end
     -- and the library's login, given once for all (see Request.batch)
@@ -558,20 +593,10 @@ function CurlUtil.downloadMultiple(download_urls, filepaths, background, num_par
 
     -- which can't be written when the device's storage is full, or read-only
     local config_file = tmpFile("curl_download_config", ".txt")
-    local f, open_err = io.open(config_file, "w")
-    local written, write_err = false, open_err
-    if f then
-        written, write_err = f:write(table.concat(lines))
-        local closed, close_err = f:close()
-        written, write_err = written and closed, write_err or close_err
-    end
+    local written, write_err = writeForCurl(config_file, table.concat(lines))
     if not written then
         LogUtil.warn("could not write curl's list of files to download to", config_file .. ":", write_err)
-        FileUtil.removeFile(config_file)
-        if background then
-            return nil, nil, nil, _("could not write the list of files for curl")
-        end
-        return 0
+        return giveUp(_("could not write the list of files for curl"))
     end
 
     local results_file = CurlUtil.getResultsFile(config_file)

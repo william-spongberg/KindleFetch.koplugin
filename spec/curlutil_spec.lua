@@ -199,6 +199,21 @@ describe("CurlUtil", function()
             assert.matches("; rm -f '" .. config_file .. "'; ", cmd, 1, true)
         end)
 
+        -- as the proxy can be there for sites, or the network, not to see who's asking
+        it("doesn't ask without the proxy where curl can't be told of it", function()
+            installedCurl("curl 8.21.0 (arm-unknown-linux-musleabihf) libcurl/8.21.0")
+            helper.stubs.http.PROXY = "http://proxy.example:3128"
+            helper.writeFile(data_dir .. "/settings/tmp", "not a folder")
+
+            local cmd, err = CurlUtil.fetchCommand("https://libgen.example", "page", 10, 60)
+            assert.is_nil(cmd)
+            assert.are.equal("could not write the request for curl", err)
+            local body
+            body, err = require("util.httputil").getBody("https://libgen.example")
+            assert.is_nil(body)
+            assert.are.equal("could not write the request for curl", err)
+        end)
+
         it("goes without a proxy where there's none", function()
             local cmd = CurlUtil.fetchCommand("https://libgen.example", "page", 10, 60)
             assert.is_nil(cmd:find("-K", 1, true))
@@ -306,6 +321,17 @@ describe("CurlUtil", function()
             it("writes an option without a value by its name alone", function()
                 local config_file = CurlUtil.createConfigFile({ { "user", "will:secret" }, { "anyauth" } })
                 assert.are.equal('user = "will:secret"\nanyauth\n', helper.readFile(config_file))
+            end)
+
+            it("says when it can't be written in full, leaving none of it, as when the storage is full", function()
+                local open = io.open
+                io.open = function(path, mode)
+                    return open(path:find("%.config$") and "/dev/full" or path, mode)
+                end
+                local config_file, err = CurlUtil.createConfigFile({ { "user", "will:secret" } })
+                io.open = open
+                assert.is_nil(config_file)
+                assert.are.equal("could not write the request for curl", err)
             end)
 
             -- which would end the option early, and could start another
@@ -590,6 +616,24 @@ describe("CurlUtil", function()
 
             assert.is_true(CurlUtil.download("https://libgen.example/get.php", filepath))
             assert.are.equal("http://proxy.example:8080", proxyGiven(helper.state.executed[#helper.state.executed]))
+        end)
+
+        it("doesn't download without the proxy, or a library's login, where curl can't be told of it", function()
+            require("util.librarysites").add("http://nas:8080/opds", { username = "will", password = "secret" })
+            helper.stubs.http.PROXY = "http://proxy.example:8080"
+            helper.writeFile(data_dir .. "/settings/tmp", "not a folder")
+
+            for _, url in ipairs({ "https://libgen.example/get.php", "http://nas:8080/get/epub/1" }) do
+                local ok, err = CurlUtil.download(url, filepath)
+                assert.is_nil(ok)
+                assert.are.equal("could not write the request for curl", err)
+                assert.are.same(
+                    { nil, "could not write the request for curl" },
+                    { CurlUtil.startDownload(url, filepath) }
+                )
+            end
+            assert.are.same({}, helper.state.executed)
+            assert.are.same({}, helper.state.popen_calls)
         end)
 
         -- in a file of its own, rather than on its command line, removed with the proxy's once curl has finished
@@ -893,6 +937,14 @@ describe("CurlUtil", function()
             assert.are_not.equal(first_config, second_config)
             assert.are_not.equal(CurlUtil.getResultsFile(first_config), CurlUtil.getResultsFile(second_config))
             assert.matches('output = "' .. paths[2] .. '"', helper.readFile(first_config), 1, true)
+        end)
+
+        it("doesn't start curl with a proxy it can't be given", function()
+            helper.stubs.http.PROXY = "http://proxy.example:3128\noutput = x"
+            local pid, _, _, err = CurlUtil.downloadMultiple(urls, paths, true, 4, false, 15)
+            assert.is_nil(pid)
+            assert.are.equal("could not write the request for curl", err)
+            assert.are.same({}, helper.state.popen_calls)
         end)
 
         -- e.g. once the device's storage is full, when KOReader exited on writing it
