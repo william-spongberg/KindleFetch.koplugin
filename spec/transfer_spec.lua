@@ -9,7 +9,7 @@ describe("Transfer", function()
     local function progressWidget()
         return {
             update = function(self, _, text)
-                self.text = text
+                self.text = text or self.text
             end,
             close = function(self)
                 self.closed = true
@@ -246,16 +246,73 @@ describe("Transfer", function()
             end
         end)
 
-        it("can be cancelled before it carries on", function()
+        -- rather than once it would have, when it was still listed until then
+        it("can be cancelled at once before it carries on", function()
             local dune = transfer()
             dune:download(LINK)
             curlWrote(1000, 56, 2000)
             helper.tick()
-            widget.cancelled = true
-            helper.runScheduled()
-            assert.are.equal(1, #spawned)
+            dune:onCancel()
             assert.are.same({ { ok = false, err = "request cancelled" } }, results)
             assert.is_false(helper.exists(dune.part_path))
+            helper.runScheduled()
+            assert.are.equal(1, #spawned)
+            assert.are.equal(1, #results)
+        end)
+
+        -- have curl end with exit_code each time, until it fails: how many seconds were waited, and what was said
+        local function waitedOut(dune, exit_code)
+            local waited, said = 0, nil
+            local scheduleIn = dune.pollIn
+            dune.pollIn = function(self, seconds)
+                if self.state == Transfer.PAUSED then
+                    waited, said = waited + seconds, widget.text
+                end
+                scheduleIn(self, seconds)
+            end
+            failEachTime(dune, function()
+                curlWrote(1000, exit_code, 2000)
+            end)
+            return waited, said
+        end
+
+        -- as with a phone's Wi-Fi in a tunnel
+        it("waits a few minutes for the site to be reached again", function()
+            for _, exit_code in ipairs({ 6, 7, 28 }) do
+                spawned, results = {}, {}
+                local dune = transfer()
+                dune:download(LINK)
+                local waited, said = waitedOut(dune, exit_code)
+                assert.is_true(waited >= 120 and waited <= 300)
+                assert.are.equal("The connection dropped, trying again...", said)
+                assert.is_false(results[1].ok)
+            end
+        end)
+
+        it("has as many goes again once more has arrived", function()
+            local dune = transfer()
+            dune:download(LINK)
+            for arrived = 1000, 8000, 1000 do
+                curlWrote(arrived, 56, 10000)
+                helper.tick()
+                assert.are.equal(Transfer.PAUSED, dune.state)
+                helper.tick()
+            end
+            curlWrote(10000, 0)
+            helper.runScheduled()
+            assert.are.same({ { ok = true } }, results)
+        end)
+
+        -- whose page has another certificate than the site's, rather than curl being at fault
+        it("says the Wi-Fi may need logging into where another page comes in the site's place", function()
+            local dune = transfer()
+            dune:download(LINK)
+            local _, said = waitedOut(dune, 60)
+            assert.are.equal("The Wi-Fi may need logging into, trying again...", said)
+            assert.are.same({ { ok = false, err = require("util.errors").WIFI_LOGIN } }, results)
+            for _, curl in ipairs(spawned) do
+                assert.are.equal(LINK, curl.url)
+            end
         end)
 
         -- as the link may have stopped working since

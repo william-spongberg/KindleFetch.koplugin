@@ -3,13 +3,14 @@ local _ = require("gettext")
 -- what went wrong where the code told acts on it, not just says it: compared by value, and said one way everywhere
 local Errors = {}
 
--- what fixes each error, by kind (see ErrorFixes), where something does
-local fixes = {}
+-- what fixes each error, by kind (see ErrorFixes), where something does, and which errors these are
+local fixes, known = {}, {}
 
 -- an error called name, said as message, which fix fixes where given
 local function define(name, message, fix)
     Errors[name] = message
     fixes[message] = fix
+    known[message] = name
 end
 
 -- called off with a Cancel button, which isn't said, as it was asked for
@@ -136,6 +137,13 @@ define(
 -- the kind of fix for err (see ErrorFixes), or nil where nothing fixes it
 function Errors.fixOf(err)
     return fixes[err]
+end
+
+-- whether err may be that the connection failed: all that say so, and those that aren't here, as a site's own words are
+local CONNECTION_ERRORS =
+    { NO_CONNECTION = true, WIFI_LOGIN = true, ZLIB_UNFOUND = true, UNFOUND = true, LIBRARY_UNREACHABLE = true }
+function Errors.maybeConnection(err)
+    return known[err] == nil or CONNECTION_ERRORS[known[err]] == true
 end
 
 -- whether err is that something wasn't sent, as it couldn't be sent safely

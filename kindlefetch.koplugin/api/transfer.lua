@@ -39,6 +39,11 @@ local SERVER_FAILURES = { [6] = true, [7] = true, [28] = true, [52] = true, [56]
 -- again after itself, how many times to carry on from there
 local DROPPED = { [6] = true, [7] = true, [16] = true, [18] = true, [52] = true, [56] = true, [92] = true }
 local MAX_DROPS = 2
+-- and where nothing answers though the Wi-Fi is on, as with a phone's in a tunnel, or something else does in the site's
+-- place, as a hotel's does once its login runs out, how long to wait before each go: a few minutes in all
+local OUT_OF_REACH = { [6] = true, [7] = true, [28] = true, [51] = true, [60] = true }
+local NOT_THE_SITE = { [51] = true, [60] = true }
+local OUTAGE_WAITS = { 2, 5, 10, 15, 30, 30, 30, 30 }
 -- what it ends with when it couldn't be written: all, part or none of it arriving
 local STORAGE_FAILURES = { [0] = true, [18] = true, [23] = true }
 -- how often a download that's waiting for Wi-Fi checks whether it's back, as KOReader doesn't say so on every device
@@ -207,6 +212,26 @@ function Transfer:pause(why, status)
     end
 end
 
+function Transfer:callOff()
+    LogUtil.info(
+        string.format("download of %q cancelled at %d bytes", self.book.title, FileUtil.getSize(self.part_path))
+    )
+    if self.process then
+        self.process:kill()
+        FileUtil.removeFile(self.part_path)
+    end
+    self:finish(false, Errors.CANCELLED)
+end
+
+-- stop as soon as Cancel is tapped, being called off at once where nothing's going on until it's next checked on
+function Transfer:onCancel()
+    if self.state == Transfer.PAUSED or self.waiting_to_start then
+        self:callOff()
+    elseif self.process then
+        self.process:kill()
+    end
+end
+
 -- say a paused download is waiting for Wi-Fi, which can take hours (see on_pause in new)
 function Transfer:awaitWifi()
     if self.awaiting_wifi then
@@ -217,19 +242,21 @@ function Transfer:awaitWifi()
     self.on_pause()
 end
 
--- before it has a link, call start(hidden) in its place once connected, hidden being whether its progress is by then
-function Transfer:whenConnected(start)
-    if self.progress_widget.cancelled then
-        self:close(Transfer.FAILED)
-        self.callback(false, Errors.CANCELLED)
+-- before it has a link, call start(hidden) in its place once connected, hidden being whether its progress is by then,
+-- after a moment where pause
+function Transfer:whenConnected(start, pause)
+    if self:isOver() then
         return
-    elseif NetworkMgr:isConnected() then
+    end
+    -- (having waited for a moment first, as it may only just be)
+    if NetworkMgr:isConnected() and (self.waiting_to_start or not pause) then
         self:close(Transfer.FAILED)
         start(not self.progress_widget.is_visible)
         return
     end
+    self.waiting_to_start = true
     Guard.scheduleIn(RECONNECT_POLL_INTERVAL, "waiting for Wi-Fi to download a book", function()
-        self:whenConnected(start)
+        self:whenConnected(start, pause)
     end, function(err)
         self:abandon(err)
     end)
@@ -440,16 +467,37 @@ function Transfer:isBusyForLong()
     return self.busy_polls * DOWNLOAD_POLL_INTERVAL >= MAX_BUSY_WAIT
 end
 
+-- when the connection drops partway, carry on from there in a moment: whether it will
+function Transfer:carryOnLater(exit_code, size)
+    -- (nothing having arrived since Wi-Fi came back counts too)
+    local partway = self.resumed or size > 0
+    -- as many times again once more has arrived
+    if size > (self.furthest or 0) then
+        self.furthest = size
+        self.drops = 0
+    end
+    local waits = OUT_OF_REACH[exit_code] and OUTAGE_WAITS
+    if not partway or not (waits or DROPPED[exit_code]) or self.drops >= (waits and #waits or MAX_DROPS) then
+        return false
+    end
+    self.drops = self.drops + 1
+    self:pause(
+        "the connection dropped",
+        NOT_THE_SITE[exit_code] and _("The Wi-Fi may need logging into, trying again...")
+            or _("The connection dropped, trying again...")
+    )
+    self:pollIn(waits and waits[self.drops] or RECONNECT_POLL_INTERVAL)
+    return true
+end
+
 -- check on the download until it's over, showing its progress, then finish with whether it worked
 function Transfer:poll()
+    if self:isOver() then
+        return
+    end
     local book, part_path, progress_widget = self.book, self.part_path, self.progress_widget
     if progress_widget.cancelled then
-        LogUtil.info(
-            string.format("download of %q cancelled at %d bytes", book.title, FileUtil.getSize(part_path) or 0)
-        )
-        self.process:kill()
-        FileUtil.removeFile(part_path)
-        self:finish(false, Errors.CANCELLED)
+        self:callOff()
         return
     end
 
@@ -600,16 +648,13 @@ function Transfer:poll()
             return
         end
 
-        -- the connection dropped partway, so carry on from there in a moment
-        local partway = self.resumed or final_size and final_size > 0
-        if DROPPED[exit_code] and partway and self.drops < MAX_DROPS then
-            self.drops = self.drops + 1
-            self:pause("the connection dropped", _("The connection dropped, trying again..."))
-            self:pollIn(RECONNECT_POLL_INTERVAL)
+        if self:carryOnLater(exit_code, final_size) then
             return
         end
 
-        if self:retry(exit_code, http_status) then
+        -- (whose certificate was right for what has arrived)
+        local not_the_site = NOT_THE_SITE[exit_code] and (self.furthest or 0) > 0
+        if not not_the_site and self:retry(exit_code, http_status) then
             return
         end
 
@@ -623,6 +668,8 @@ function Transfer:poll()
         if http_status == 401 and self.site.library then
             -- a library that turned its login down (see OpdsSearch)
             err = Errors.LIBRARY_LOGIN
+        elseif not_the_site then
+            err = Errors.WIFI_LOGIN
         elseif http_status then
             -- its servers failing, as they do while very busy, rather than e.g. the book not being there
             err = (http_status >= 500 or http_status == 429)
@@ -671,7 +718,9 @@ function Transfer:finish(ok, err)
         FileUtil.removeFile(self.part_path)
         self.state = Transfer.FAILED
     end
-    self:tidyUp()
+    if self.download_url then
+        self:tidyUp()
+    end
     UIManager:forceRePaint()
     self.callback(ok, err, self.filepath, not self.progress_widget.is_visible, renamed)
 end

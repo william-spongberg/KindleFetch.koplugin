@@ -300,8 +300,7 @@ describe("Downloader", function()
 
             it("keeps it when downloading over it fails", function()
                 confirm.ok_callback()
-                curlWrote(MB / 2, 28)
-                helper.runScheduled()
+                curlKeepsWriting(MB / 2, 28)
 
                 assert.are.same({ { ok = false, err = "request timed out" } }, results)
                 assert.are.equal("another edition of Dune", helper.readFile(filepath))
@@ -356,7 +355,7 @@ describe("Downloader", function()
             assert.are.same({
                 {
                     ok = false,
-                    err = "another book is already downloading as Dune.epub, so wait for it to finish, or choose "
+                    err = "“Dune.epub” is already downloading, so wait for it to finish, or choose "
                         .. "another folder",
                 },
             }, results)
@@ -371,7 +370,7 @@ describe("Downloader", function()
             Downloader:downloadBook(other_edition, data_dir .. "/DUNE.epub", onResult)
             prompts[2].on_download(data_dir .. "/DUNE.epub")
 
-            assert.matches("^another book is already downloading as DUNE%.epub", results[1].err)
+            assert.matches("^“DUNE%.epub” is already downloading", results[1].err)
             assert.are.equal(1, #spawned)
         end)
 
@@ -1263,7 +1262,7 @@ describe("Downloader", function()
             first()
             helper.stubs.network.when_connected()
             assert.are.equal(1, #spawned)
-            assert.matches("^another book is already downloading as Dune%.epub", results[1].err)
+            assert.matches("^“Dune%.epub” is already downloading", results[1].err)
         end)
 
         -- which KOReader says nothing about, so that Download seemed to do nothing
@@ -1307,12 +1306,100 @@ describe("Downloader", function()
                 assert.is_false(progress().is_visible)
             end)
 
-            it("can be cancelled", function()
+            it("can be cancelled at once", function()
                 progress():cancel()
-                helper.runScheduled()
                 assert.are.same({ { ok = false, err = "request cancelled" } }, results)
                 assert.are.same({}, spawned)
                 assert.are.same({}, Downloader:getActiveDownloads())
+            end)
+        end)
+
+        describe("when the link can't be looked up", function()
+            local network, answers, looked_up
+
+            before_each(function()
+                network = helper.stubs.network
+                answers, looked_up = {}, 0
+                require("api.sites")[book.source].findDownloadLink = function()
+                    looked_up = looked_up + 1
+                    local answer = table.remove(answers, 1)
+                    if type(answer) == "function" then
+                        answer = answer()
+                    end
+                    return not answer and "https://books.example/dune.epub" or nil, answer
+                end
+            end)
+
+            -- rather than fail, as with the cover closed right after tapping Download
+            it("waits for Wi-Fi where it went off meanwhile, staying hidden where it was", function()
+                answers = {
+                    function()
+                        network.connected = false
+                        progress():toggleVisibility()
+                        return "Library Genesis didn't answer (failed receiving network data)"
+                    end,
+                }
+                download()
+                assert.are.same({}, results)
+                assert.are.equal("Waiting for Wi-Fi...", progress().status_text)
+                assert.is_false(progress().is_visible)
+                helper.tick()
+                assert.are.equal(1, looked_up)
+
+                network.connected = true
+                helper.tick()
+                assert.are.equal(2, looked_up)
+                assert.is_false(progress().is_visible)
+                curlWrote(MB, 0)
+                helper.runScheduled()
+                assert.are.same({ { ok = true } }, results)
+            end)
+
+            -- as names can't be yet
+            it("tries a few times more once Wi-Fi is back, or the device awake", function()
+                local err = "Library Genesis didn't answer (could not resolve host)"
+                local function wake()
+                    Downloader:onSuspend()
+                    Downloader:onResume()
+                    return err
+                end
+                answers = { wake, err, err }
+                download()
+                helper.tick()
+                helper.tick()
+                helper.tick()
+                assert.are.equal(4, looked_up)
+                assert.are.equal(1, #spawned)
+                -- (its server may not be found at first either)
+                curlWrote(0, 6)
+                helper.tick()
+                assert.are.same({}, results)
+                progress():cancel()
+
+                results = {}
+                answers = { wake, err, err, err, err }
+                download()
+                helper.runScheduled()
+                assert.are.equal(8, looked_up)
+                assert.are.same({ { ok = false, err = err } }, results)
+            end)
+
+            it("fails at once where that isn't why", function()
+                local Errors = require("util.errors")
+                answers = {
+                    function()
+                        Downloader:onSuspend()
+                        return Errors.LOGGED_OUT
+                    end,
+                }
+                download()
+                assert.are.same({ { ok = false, err = Errors.LOGGED_OUT } }, results)
+
+                results = {}
+                answers = { "Library Genesis didn't answer (request timed out)" }
+                download()
+                assert.are.equal(2, looked_up)
+                assert.are.equal(1, #results)
             end)
         end)
 
