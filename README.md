@@ -74,7 +74,7 @@ To search again instead, the same menu has **Change sites, languages or file typ
 
    <img width="350" alt="Download prompt" src="docs/screenshots/07-download-prompt.png" /> <img width="350" alt="Fullscreen cover" src="docs/screenshots/08-download-cover.png" /> <img width="350" alt="Being offered to read a book that's downloaded already" src="docs/screenshots/09-download-again.png" />
 
-2. Tap **Hide** to keep downloading in the background, or **Cancel** to stop. Check on hidden downloads from **Kindle Fetch → Downloads**, or by tapping the book again. The last 10 finished are listed there too, to read, until KOReader closes.
+2. Tap **Hide** to keep downloading in the background, or **Cancel** to stop. Check on hidden downloads from **Kindle Fetch → Downloads**, or by tapping the book again. It keeps up with them while it's open, and lists the last 10 finished, to read, until KOReader closes.
 
    <img width="350" alt="Download progress" src="docs/screenshots/10-download-progress.png" /> <img width="350" alt="Downloading a book, hiding it and reopening it" src="docs/gifs/downloading.gif" />
 

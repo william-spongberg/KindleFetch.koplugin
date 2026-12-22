@@ -115,7 +115,7 @@ describe("Downloading", function()
             local listed = H.find(function(widget)
                 return widget.onTapSelectButton
                     and widget.text
-                    and widget.text:find(book.display_title or book.title .. " · ", 1, true)
+                    and widget.text:find(book.display_title or book.title, 1, true)
             end)
             if listed then
                 H.tap(listed)

@@ -106,7 +106,7 @@ describe("KindleFetch", function()
         for _, row in ipairs(rows) do
             local row_texts = {}
             for _, b in ipairs(row) do
-                table.insert(row_texts, b.text)
+                table.insert(row_texts, (b.text:gsub("\u{00A0}", " ")))
             end
             table.insert(texts, row_texts)
         end
@@ -426,7 +426,10 @@ describe("KindleFetch", function()
                 return active_downloads
             end,
             addFinished = function(_, finished_book, filepath)
-                table.insert(finished_downloads, { title = finished_book.title, filepath = filepath })
+                table.insert(
+                    finished_downloads,
+                    { id = finished_book.id, title = finished_book.title, filepath = filepath }
+                )
             end,
             getFinishedDownloads = function()
                 return finished_downloads
@@ -895,8 +898,8 @@ describe("KindleFetch", function()
             end)
 
             it("lists the books that have downloaded after those that are, to read them", function()
-                downloading("Emma", 0.456)
-                finished_downloads = { { title = "Dune", filepath = "/mnt/us/books/Dune.epub" } }
+                downloading("Emma", 0.456, "45% · 0.5 / 1.1 MB")
+                finished_downloads = { { id = "dune", title = "Dune", filepath = "/mnt/us/books/Dune.epub" } }
                 menuItem(openUI(), "Downloads (1)").callback()
                 local dialog = helper.lastShown()
                 assert.are.same({ { "Emma · 45%" }, { "Dune · Downloaded" } }, rowsOf(dialog.buttons))
@@ -931,8 +934,8 @@ describe("KindleFetch", function()
                 local dialog = helper.lastShown()
                 assert.are.equal("Downloads", dialog.title)
                 assert.are.same(
-                    { "Dune · 45%", "Emma · Waiting for Library Genesis...", "Persuasion · 2.0 MB" },
-                    { dialog.buttons[1][1].text, dialog.buttons[2][1].text, dialog.buttons[3][1].text }
+                    { { "Dune · 45%" }, { "Emma · Waiting for Library Genesis..." }, { "Persuasion · 2.0 MB" } },
+                    rowsOf(dialog.buttons)
                 )
 
                 dialog.buttons[2][1].callback()
@@ -3301,7 +3304,8 @@ describe("KindleFetch", function()
 
             assert.are.equal("Downloaded “Dune”", helper.lastNotification())
             assert.are.equal(shown, #helper.state.shown)
-            assert.are.same({ { title = "Dune", filepath = "/mnt/us/books/Dune.epub" } }, finished_downloads)
+            assert.are.equal(1, #finished_downloads)
+            assert.are.equal("/mnt/us/books/Dune.epub", finished_downloads[1].filepath)
         end)
 
         -- as a file with its name was put there while it downloaded

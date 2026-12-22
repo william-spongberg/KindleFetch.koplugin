@@ -50,6 +50,21 @@ function StringUtil.collapseDashes(text)
     return text:gsub("-+", "-")
 end
 
+-- text, cut short with an ellipsis where it's wider than max_width letters, with e.g. Chinese ones counting as two
+function StringUtil.shorten(text, max_width)
+    local width, fits = 0, 0
+    for position, char in text:gmatch("()([%z\1-\127\194-\244][\128-\191]*)") do
+        width = width + (char:byte() >= 0xE3 and 2 or 1)
+        if width > max_width then
+            return (text:sub(1, fits):gsub("%s+$", "")) .. "…"
+        elseif width < max_width then
+            -- (leaving room for the ellipsis)
+            fits = position + #char - 1
+        end
+    end
+    return text
+end
+
 -- text in small letters, whatever its alphabet, as KOReader's util.stringLower has it, which came in v2026.03
 function StringUtil.lower(text)
     if util.stringLower then

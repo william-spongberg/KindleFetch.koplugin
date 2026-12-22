@@ -160,6 +160,7 @@ kindlefetch.koplugin/
 │   ├── coverplaceholder.lua  # Placeholder while a cover downloads
 │   ├── downloadprompt.lua    # Book details, cover and save location, to download or read it
 │   ├── downloadprogress.lua  # Progress with Hide and Cancel
+│   ├── downloadlist.lua      # Downloads in progress and finished, updated while open
 │   ├── waitingmessage.lua    # "Waiting for…" message with Cancel
 │   ├── backgroundtask.lua    # Runs network work without blocking KOReader
 │   ├── errorfixes.lua        # The fix buttons offered with errors

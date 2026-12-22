@@ -1047,6 +1047,7 @@ function helper.reset()
         -- (where it's shown)
         self.movable = { dimen = helper.stubs.geometry:new { x = 100, y = 200, w = 400, h = 300 } }
         self.buttontable = {
+            refocusWidget = function() end,
             getButtonById = function(_, id)
                 for _, row in ipairs(dialog.buttons or {}) do
                     for _, b in ipairs(row) do
@@ -1061,6 +1062,11 @@ function helper.reset()
             end,
         }
     end
+    function ButtonDialog:getButtonById(id)
+        return self.buttontable:getButtonById(id)
+    end
+    function ButtonDialog:refocusWidget() end
+    function ButtonDialog:getScrolledOffset() end
     -- a tap on one of its buttons (see helper.tap), or beside it
     function ButtonDialog:handleEvent(event)
         if event.tapped then

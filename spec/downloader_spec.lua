@@ -1988,7 +1988,7 @@ describe("Downloader", function()
         local function finish(title)
             local path = dir .. "/" .. title .. ".epub"
             helper.writeFile(path, title)
-            Downloader:addFinished({ title = title }, path)
+            Downloader:addFinished({ id = title:lower(), title = title }, path)
             return path
         end
 
@@ -2009,7 +2009,7 @@ describe("Downloader", function()
             local dune = finish("Dune")
             finish("Emma")
             assert.are.same({ "Emma", "Dune" }, titles())
-            assert.are.equal(dune, Downloader:getFinishedDownloads()[2].filepath)
+            assert.are.same({ id = "dune", title = "Dune", filepath = dune }, Downloader:getFinishedDownloads()[2])
 
             finish("Dune")
             assert.are.same({ "Dune", "Emma" }, titles())

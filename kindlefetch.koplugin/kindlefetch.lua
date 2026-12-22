@@ -21,6 +21,7 @@ local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
 local BookMenu = require("ui.bookmenu")
 local BookChooser = require("ui.bookchooser")
+local DownloadList = require("ui.downloadlist")
 local WaitingMessage = require("ui.waitingmessage")
 local ZlibLogin = require("ui.zliblogin")
 local ErrorFixes = require("ui.errorfixes")
@@ -360,40 +361,9 @@ function KindleFetch:showDownloads()
         return
     end
 
-    local dialog
-    local buttons = {}
-    for __, download in ipairs(downloads) do
-        -- how far along it is, or what it's doing when that isn't known
-        local percentage = download.widget.percentage or 0
-        local progress = percentage > 0 and string.format("%d%%", math.floor(percentage * 100))
-            or download.widget.status_text
-        table.insert(buttons, {
-            {
-                text = BD.auto(download.title) .. " · " .. progress,
-                callback = function()
-                    UIManager:close(dialog)
-                    Downloader:showDownload(download.id)
-                end,
-            },
-        })
-    end
-    for __, download in ipairs(finished) do
-        table.insert(buttons, {
-            {
-                text = BD.auto(download.title) .. " · " .. _("Downloaded"),
-                callback = function()
-                    UIManager:close(dialog)
-                    self:offerToRead(download.title, download.filepath)
-                end,
-            },
-        })
-    end
-    dialog = ButtonDialog:new {
-        title = _("Downloads"),
-        title_align = "center",
-        buttons = buttons,
-    }
-    SecondTap.show(dialog)
+    DownloadList.show(function(title, filepath)
+        self:offerToRead(title, filepath)
+    end)
 end
 
 -- the searches made recently, to choose one to search for again

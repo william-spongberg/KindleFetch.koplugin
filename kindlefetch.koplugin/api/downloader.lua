@@ -391,7 +391,7 @@ function Downloader:addFinished(book, filepath)
             table.remove(finished, i)
         end
     end
-    table.insert(finished, 1, { title = book.display_title or book.title, filepath = filepath })
+    table.insert(finished, 1, { id = book.id, title = book.display_title or book.title, filepath = filepath })
     finished[MAX_FINISHED + 1] = nil
 end
 
