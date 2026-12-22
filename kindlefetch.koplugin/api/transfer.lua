@@ -3,6 +3,7 @@ local BD = require("ui/bidi")
 local NetworkMgr = require("ui/network/manager")
 local LogUtil = require("util.logutil")
 local FileUtil = require("util.fileutil")
+local Book = require("api.book")
 local CurlUtil = require("util.curlutil")
 local BackgroundProcess = require("util.backgroundprocess")
 local FileCheck = require("util.filecheck")
@@ -538,17 +539,20 @@ function Transfer:poll()
     end
     local total_size = self.total_size
 
+    -- about how big the site lists it as, where that isn't known until it's all there, as with KOReader's own HTTP
+    local is_listed = not total_size
+    local size_shown = total_size or self.expected.bytes or Book.parseSize(book.file_size)
     -- cap at 99% while still in progress and under the total size
-    if total_size and total_size > 0 and bytes_downloaded <= total_size then
-        local percentage = math.min(bytes_downloaded / total_size, 0.99)
+    if size_shown and size_shown > 0 and bytes_downloaded > 0 and bytes_downloaded <= size_shown then
+        local percentage = math.min(bytes_downloaded / size_shown, 0.99)
         progress_widget:update(
             percentage,
             stalled and T(_("Stalled at %1%, retrying..."), math.floor(percentage * 100))
                 or string.format(
-                    _("%d%% · %s / %s"),
+                    is_listed and _("%d%% · %s of about %s") or _("%d%% · %s / %s"),
                     math.floor(percentage * 100),
-                    sizeText(bytes_downloaded, total_size, true),
-                    sizeText(total_size, total_size)
+                    sizeText(bytes_downloaded, size_shown, true),
+                    sizeText(size_shown, size_shown)
                 )
         )
     elseif bytes_downloaded > 0 then

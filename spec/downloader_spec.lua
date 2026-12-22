@@ -844,6 +844,22 @@ describe("Downloader", function()
             assert.are.equal("512 kB", widget.status_widget.text)
         end)
 
+        -- as with KOReader's own HTTP, which only says once it's all there
+        it("shows about how far it is by the size the site lists, when it's unknown", function()
+            remote_size = nil
+            book.file_size = "2.0 MB"
+            download()
+            local widget = progress()
+
+            curlWrote(MB / 2)
+            helper.tick()
+            assert.are.equal("25% · 0.5 of about 2.0 MB", widget.status_widget.text)
+
+            curlWrote(3 * MB)
+            helper.tick()
+            assert.are.equal("3.0 MB", widget.status_widget.text)
+        end)
+
         describe("checking what arrived is the book", function()
             it("checks it's the file listed, by its md5", function()
                 download()
