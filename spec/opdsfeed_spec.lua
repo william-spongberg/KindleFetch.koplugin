@@ -100,6 +100,9 @@ describe("LanguageCodes", function()
         end
         assert.are.equal("German", LanguageCodes.find("ger", languages).text)
         assert.are.equal("German", LanguageCodes.find("deu", languages).text)
+        for _, value in ipairs({ "tgl", "tl", "Tagalog", "fil" }) do
+            assert.are.equal("Filipino", LanguageCodes.find(value, languages).text)
+        end
     end)
 
     it("doesn't find one the settings don't offer", function()

@@ -109,6 +109,9 @@ describe("IaSearch", function()
             local languages = ' AND (language:("eng" OR "English" OR "en" OR "ger" OR "deu" OR "German" OR "de")'
                 .. " OR (mediatype:texts AND NOT language:[* TO *]))"
             assert.are.equal(languages, search:sub(-#languages))
+            -- which most of its books in Filipino are said to be in
+            search = IaSearch.buildQuery("emma", { "fil" }, { "epub" })
+            assert.is_truthy(search:find('(language:("fil" OR "tgl" OR "Filipino" OR "Tagalog" OR "tl")', 1, true))
         end)
 
         it("doesn't narrow the search down by language when every language is chosen", function()

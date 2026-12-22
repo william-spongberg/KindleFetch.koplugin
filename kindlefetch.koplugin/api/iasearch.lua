@@ -59,6 +59,9 @@ local function languageTerms(codes)
             end
         end
         add(code)
+        for __, name in ipairs(LanguageCodes.OTHER_NAMES[code] or {}) do
+            add(name)
+        end
     end
     return terms
 end

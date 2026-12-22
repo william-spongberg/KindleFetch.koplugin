@@ -28,6 +28,40 @@ local FILES = {
     -- (none of which the catalogue lists, see findFile)
     txt = {},
 }
+-- the languages it has books in that the settings don't offer, as it names them
+local OTHER_LANGUAGES = {}
+for __, name in ipairs({
+    "Aleut",
+    "Arapaho",
+    "Bodo",
+    "Breton",
+    "Caló",
+    "Cebuano",
+    "Friulian",
+    "Gaelic, Scottish",
+    "Gamilaraay",
+    "Greek, Ancient",
+    "Icelandic",
+    "Iloko",
+    "Interlingua",
+    "Inuktitut",
+    "Kashubian",
+    "Khasi",
+    "Maori",
+    "Mayan Languages",
+    "Middle English",
+    "Nahuatl",
+    "Napoletano-Calabrese",
+    "Navajo",
+    "North American Indian",
+    "Occitan",
+    "Ojibwa",
+    "Old English",
+    "Sanskrit",
+    "Tagabawa",
+}) do
+    OTHER_LANGUAGES[name] = true
+end
 -- part of the picture (a loudspeaker) its search gives its recordings, e.g. audiobooks, which nothing else there tells
 -- apart from books
 local RECORDING_ICON = "eNq1lUtsXFcZx3/n3HMfc+dhz9gZ221tx00ndjMp"
@@ -52,20 +86,19 @@ local function preferredFileType(file_types)
 end
 
 -- the language the catalogue adds after titles not in English, and the title without it; else English and the title
+-- (one the settings don't offer has only its name, as the catalogue gives it)
 local function titleLanguage(title)
+    local languages = KindleFetchSettings:getAvailableLanguages()
     local name, said = title:match("^(.-)%s*%(([^()]+)%)$")
-    if name then
-        for __, language in ipairs(KindleFetchSettings:getAvailableLanguages()) do
-            if language.text == said then
-                return language, name
-            end
-        end
+    if name and OTHER_LANGUAGES[said] then
+        return { text = said }, name
     end
-    for __, language in ipairs(KindleFetchSettings:getAvailableLanguages()) do
-        if language.code == "en" then
-            return language, title
-        end
+    -- (by its name, rather than e.g. "(No)" as the code it is too)
+    local language = name and #said > 3 and said:find("^[%a ]+$") and LanguageCodes.find(said, languages)
+    if language then
+        return language, name
     end
+    return LanguageCodes.find("en", languages), title
 end
 
 -- the search's address, in the language chosen where only one is, as the catalogue can't be asked for several at once
@@ -99,6 +132,8 @@ function GutenbergSearch.parseResults(body, languages, file_types)
     end
     local file_type = preferredFileType(file_types)
     local wanted = LanguageCodes.wanted(languages)
+    -- (those the settings don't offer too)
+    local any_language = #languages >= #KindleFetchSettings:getAvailableLanguages()
 
     local books, results = {}, 0
     for entry in body:gmatch("<entry>(.-)</entry>") do
@@ -107,7 +142,7 @@ function GutenbergSearch.parseResults(body, languages, file_types)
         if id and title ~= "" and not entry:find(RECORDING_ICON, 1, true) then
             results = results + 1
             local language, name = titleLanguage(title)
-            if language and wanted[language.code] and file_type then
+            if (any_language or wanted[language.code]) and file_type then
                 -- (named after its id where there's nothing in its title to name its file after)
                 local book_id = SOURCE .. "_" .. id
                 table.insert(

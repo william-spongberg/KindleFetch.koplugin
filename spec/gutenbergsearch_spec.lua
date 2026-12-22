@@ -139,12 +139,44 @@ describe("GutenbergSearch", function()
         -- rather than leaving the book out, as one in no language chosen
         it("takes brackets at the end of a title that aren't a language as part of it, in English", function()
             local books = GutenbergSearch.parseResults(
-                feed({ entry(1, "Poems (Selected)", "Someone") }),
+                feed({ entry(1, "Poems (Selected)", "Someone"), entry(2, "Yes? (No)", "Someone") }),
                 { "en" },
                 { "epub" }
             )
-            assert.are.equal(1, #books)
+            assert.are.equal(2, #books)
             assert.are.equal("English", books[1].language)
+            assert.are.equal("English", books[2].language)
+        end)
+
+        it("doesn't take books in languages the settings don't offer to be in English", function()
+            local entries = feed({
+                entry(22895, "Ang Mga Karanasan (Cebuano)", ""),
+                entry(17007, "Íslenzkar þjóðsögur (Icelandic)", ""),
+                entry(35461, "Leabhar (Gaelic, Scottish)", ""),
+            })
+            assert.are.same({}, (GutenbergSearch.parseResults(entries, { "en", "es" }, { "epub" })))
+
+            local every = {}
+            for _, language in ipairs(Settings:getAvailableLanguages()) do
+                table.insert(every, language.code)
+            end
+            local books = GutenbergSearch.parseResults(entries, every, { "epub" })
+            assert.are.same(
+                { "Cebuano", "Icelandic", "Gaelic, Scottish" },
+                { books[1].language, books[2].language, books[3].language }
+            )
+            assert.are.equal("Leabhar", books[3].display_title)
+        end)
+
+        it("takes what the settings call something else to be in that", function()
+            local books = GutenbergSearch.parseResults(
+                feed({ entry(20228, "Noli Me Tangere (Tagalog)", "José Rizal"), entry(1, "A Book (Farsi)", "") }),
+                { "fil", "fa" },
+                { "epub" }
+            )
+            assert.are.same({ "Filipino", "Persian" }, { books[1].language, books[2].language })
+            assert.are.equal("Noli Me Tangere", books[1].display_title)
+            assert.matches("%%20l%.tl$", GutenbergSearch.buildUrl("rizal", 1, { "fil" }))
         end)
 
         -- as a search that names one lists them first
