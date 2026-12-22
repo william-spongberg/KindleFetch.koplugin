@@ -1505,6 +1505,8 @@ describe("KindleFetch", function()
             assert.are.same({ { "Choose sites…" } }, rowsOf(explanation.other_buttons))
             assert.is_true(explanation.no_ok_button)
             assert.are.equal("Close", explanation.cancel_text)
+            explanation.cancel_callback()
+            assert.are.equal(0.3, helper.state.input_inhibited)
             assert.are.equal(0, #menus)
             assert.are.equal(0, #helper.state.notifications)
         end)
@@ -3264,6 +3266,18 @@ describe("KindleFetch", function()
             assert.are.same({ "openFile", "/mnt/us/documents/Dune.epub" }, opened)
             assert.is_true(helper.wasClosed(menus[1]))
             assert.is_true(helper.wasClosed(plugin.search_box))
+        end)
+
+        -- which opened the book, or chose another from the results behind
+        it("ignores a tap meant for the progress before it, and a second one as it closes", function()
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
+            helper.state.input_inhibited = nil
+            helper.tick()
+            assert.is_true(helper.state.input_inhibited)
+
+            button(helper.lastShown(), "Not now").callback()
+            assert.are.equal(0.3, helper.state.input_inhibited)
         end)
 
         it("closes the offer to read the book when it isn't wanted now", function()

@@ -1,5 +1,6 @@
 local ButtonDialog = require("ui/widget/buttondialog")
 local InfoMessage = require("ui/widget/infomessage")
+local Device = require("device")
 local UIManager = require("ui/uimanager")
 local HttpUtil = require("util.httputil")
 local _ = require("gettext")
@@ -69,6 +70,8 @@ function WaitingMessage.new(text)
                     text = _("Cancel"),
                     callback = function()
                         UIManager:close(message)
+                        -- so a second tap doesn't land on what's behind, e.g. beside the search box, closing it
+                        Device.input:inhibitInputUntil(0.3)
                         cancel()
                     end,
                 },

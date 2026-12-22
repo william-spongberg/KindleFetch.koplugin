@@ -53,6 +53,22 @@ describe("WaitingMessage", function()
         end)
     end)
 
+    -- which landed beside the search box behind it, closing that too
+    it("ignores a second tap on Cancel", function()
+        CurlVersion.canFetch = function()
+            return true
+        end
+        local message = WaitingMessage.new("Searching Library Genesis...")
+        local called_off = false
+        message.dismiss_callback = function()
+            called_off = true
+        end
+        message.buttons[1][1].callback()
+        assert.is_true(helper.wasClosed(message))
+        assert.is_true(called_off)
+        assert.are.equal(0.3, helper.state.input_inhibited)
+    end)
+
     -- as it's about to say something else or close, and laying it out again in between would only flash
     it("keeps saying the last, rather than going back to what it said before", function()
         CurlVersion.canFetch = function()

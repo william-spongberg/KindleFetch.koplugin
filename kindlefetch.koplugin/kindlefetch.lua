@@ -798,6 +798,10 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
         icon = found_nothing and "notice-info" or nil,
         no_ok_button = true,
         cancel_text = _("Close"),
+        -- (see offerToRead)
+        cancel_callback = function()
+            Device.input:inhibitInputUntil(0.3)
+        end,
         other_buttons = other_buttons,
         other_buttons_first = true,
     })
@@ -1093,6 +1097,8 @@ function KindleFetch:offerToRead(title, filepath)
     local dialog
     local function close()
         UIManager:close(dialog)
+        -- so a second tap doesn't land on what's behind, e.g. another book in the results
+        Device.input:inhibitInputUntil(0.3)
     end
     local buttons = {
         {
@@ -1128,6 +1134,8 @@ function KindleFetch:offerToRead(title, filepath)
         buttons = buttons,
     }
     UIManager:show(dialog)
+    -- nor a tap meant for Hide, beneath the progress it takes the place of, open the book
+    Device.input:inhibitInputUntil(true)
 end
 
 -- close all that's open over ui (KOReader's file browser or a book), hiding the progress of what's still downloading

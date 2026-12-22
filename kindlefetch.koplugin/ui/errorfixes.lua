@@ -1,3 +1,4 @@
+local Device = require("device")
 local NetworkMgr = require("ui/network/manager")
 local UIManager = require("ui/uimanager")
 local ConfirmBox = require("ui/widget/confirmbox")
@@ -113,6 +114,10 @@ function ErrorFixes.show(text, err, retry, other_rows)
         icon = "notice-warning",
         no_ok_button = true,
         cancel_text = _("Close"),
+        -- so a second tap doesn't land on what's behind, e.g. beside the search box, closing it
+        cancel_callback = function()
+            Device.input:inhibitInputUntil(0.3)
+        end,
         other_buttons = rows,
         -- (what can be done about it, before closing it)
         other_buttons_first = true,
