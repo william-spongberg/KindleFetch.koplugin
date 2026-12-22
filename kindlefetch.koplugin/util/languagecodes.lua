@@ -97,13 +97,26 @@ LanguageCodes.CODES = {
     tg = { "tgk" },
     sn = { "sna" },
     su = { "sun" },
-    nb = { "nob" },
+    nb = { "nob", "nor" },
     mg = { "mlg" },
     xh = { "xho" },
     ha = { "hau" },
     sd = { "snd" },
     ny = { "nya" },
 }
+
+-- the languages books in these are mostly said to be in instead, e.g. just Chinese, by their codes in the settings
+LanguageCodes.SAID_AS = { ["zh-Hant"] = "zh", nb = "no" }
+
+-- the languages (as codes in the settings) books are wanted in where those with codes are chosen, as { [code] = true }
+function LanguageCodes.wanted(codes)
+    local wanted = {}
+    for __, code in ipairs(codes) do
+        wanted[code] = true
+        wanted[LanguageCodes.SAID_AS[code] or code] = true
+    end
+    return wanted
+end
 
 -- the names of the languages in each list given to names, worked out once a list (see names)
 local names_of = setmetatable({}, { __mode = "k" })

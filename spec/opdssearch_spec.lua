@@ -376,6 +376,17 @@ describe("OpdsSearch", function()
             assert.are.equal(2, #site:search("dream", 1))
         end)
 
+        it("finds books only marked as Norwegian where just Norwegian Bokmål is chosen", function()
+            local site = calibreWebLibrary()
+            web.pages["http://nas:8083/opds/search/sult"] = calibreWebFeed({
+                calibreWebEntry(1, "Sult", {}, { "nor" }, { { "EPUB", 1000, "application/epub+zip" } }),
+            })
+            Settings:setPreferredLanguages({ "nb" })
+            assert.are.equal(1, #site:search("sult", 1))
+            Settings:setPreferredLanguages({ "sv" })
+            assert.are.equal(0, #site:search("sult", 1))
+        end)
+
         -- as Calibre and Calibre-Web give an AZW3 (KF8), which KOReader opens saved as an AZW
         it("takes a book in AZW3 to be in AZW", function()
             Settings:setPreferredFileTypes({ "azw" })

@@ -126,6 +126,16 @@ describe("GutenbergSearch", function()
             })
         end)
 
+        -- which is all it says of any
+        it("keeps books in Chinese and Norwegian where Traditional Chinese and Norwegian Bokmål are chosen", function()
+            local entries =
+                feed({ entry(24264, "紅樓夢 (Chinese)", "Xueqin Cao"), entry(30027, "Sult (Norwegian)", "") })
+            local books = GutenbergSearch.parseResults(entries, { "en", "zh-Hant" }, { "epub" })
+            assert.are.same({ 1, "Chinese" }, { #books, books[1].language })
+            books = GutenbergSearch.parseResults(entries, { "en", "nb" }, { "epub" })
+            assert.are.same({ 1, "Norwegian" }, { #books, books[1].language })
+        end)
+
         -- rather than leaving the book out, as one in no language chosen
         it("takes brackets at the end of a title that aren't a language as part of it, in English", function()
             local books = GutenbergSearch.parseResults(
@@ -200,6 +210,8 @@ describe("GutenbergSearch", function()
                 "https://www.gutenberg.org/ebooks/search.opds/?query=dickens%20l.de",
                 GutenbergSearch.buildUrl("dickens", 1, { "de" })
             )
+            assert.matches("%%20l%.zh$", GutenbergSearch.buildUrl("dickens", 1, { "zh-Hant" }))
+            assert.matches("%%20l%.no$", GutenbergSearch.buildUrl("dickens", 1, { "nb" }))
             assert.are.equal(
                 "https://www.gutenberg.org/ebooks/search.opds/?query=dickens&start_index=26",
                 GutenbergSearch.buildUrl("dickens", 2, { "en", "fr" })

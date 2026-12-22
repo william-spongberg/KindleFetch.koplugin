@@ -284,12 +284,7 @@ function OpdsSearch:parseResults(body, url, languages, file_types)
     if not feed then
         return nil
     end
-    local wanted = {}
-    for __, code in ipairs(languages) do
-        wanted[code] = true
-        -- and what it's written in, as books in Traditional Chinese (zh-Hant) are mostly marked as just Chinese (zho)
-        wanted[code:match("^%a+")] = true
-    end
+    local wanted = LanguageCodes.wanted(languages)
     local books = {}
     for __, entry in ipairs(feed.entries) do
         local book = self:parseBook(entry, url, wanted, file_types)

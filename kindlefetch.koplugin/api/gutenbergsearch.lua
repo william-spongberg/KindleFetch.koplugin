@@ -5,6 +5,7 @@ local HttpUtil = require("util.httputil")
 local KindleFetchSettings = require("settings.settings")
 local Site = require("api.site")
 local Book = require("api.book")
+local LanguageCodes = require("util.languagecodes")
 local Errors = require("util.errors")
 local T = require("ffi/util").template
 local _ = require("gettext")
@@ -70,8 +71,8 @@ end
 -- the search's address, in the language chosen where only one is, as the catalogue can't be asked for several at once
 function GutenbergSearch.buildUrl(query, page, languages)
     local search = query
-    if #languages == 1 and languages[1]:find("^%a%a%a?$") then
-        search = search .. " l." .. languages[1]
+    if #languages == 1 then
+        search = search .. " l." .. (LanguageCodes.SAID_AS[languages[1]] or languages[1])
     end
     local params = { "query=" .. util.urlEncode(search) }
     if page > 1 then
@@ -97,10 +98,7 @@ function GutenbergSearch.parseResults(body, languages, file_types)
         return nil
     end
     local file_type = preferredFileType(file_types)
-    local wanted = {}
-    for __, code in ipairs(languages) do
-        wanted[code] = true
-    end
+    local wanted = LanguageCodes.wanted(languages)
 
     local books, results = {}, 0
     for entry in body:gmatch("<entry>(.-)</entry>") do
