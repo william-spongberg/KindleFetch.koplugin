@@ -1011,6 +1011,17 @@ describe("Downloader", function()
             assert.are.equal(1, web.scrapes)
         end)
 
+        it("says the Wi-Fi may need logging into when another site answers for every mirror", function()
+            for _, mirror in ipairs(mirrors) do
+                web.pages[adsUrl(mirror)] = function()
+                    return "<html>Welcome</html>", nil, 200, "http://hotspot.hotel/login"
+                end
+            end
+
+            download()
+            assert.are.same({ { ok = false, err = require("util.errors").WIFI_LOGIN } }, results)
+        end)
+
         -- as all mirrors did with their shared database down, taken as no book, so the broken one stayed first
         it("tries the next mirror when one answers with an error page, and forgets it", function()
             web.pages[adsUrl(mirrors[1])] = function()

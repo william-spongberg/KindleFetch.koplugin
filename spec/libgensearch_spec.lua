@@ -947,6 +947,33 @@ describe("LibgenSearch", function()
             assert.is_truthy(helper.logged("warn", "^none of the mirrors' names could be looked up"))
         end)
 
+        describe("when another site answers for the mirrors", function()
+            local function redirected()
+                return "<html>Welcome</html>", nil, 200, "http://hotspot.hotel/login"
+            end
+
+            it("says the Wi-Fi may need logging into", function()
+                for _, mirror in ipairs(mirrors) do
+                    web.pages[searchUrl(mirror)] = redirected
+                end
+                local books, err = LibgenSearch:search("dune", 1)
+                assert.is_nil(books)
+                assert.are.equal(require("util.errors").WIFI_LOGIN, err)
+            end)
+
+            it("says what went wrong with one that answered itself, where one did", function()
+                for _, mirror in ipairs(mirrors) do
+                    web.pages[searchUrl(mirror)] = redirected
+                end
+                web.pages[searchUrl(mirrors[1])] = function()
+                    return "<html>Internal Server Error</html>", nil, 500
+                end
+                local books, err = LibgenSearch:search("dune", 1)
+                assert.is_nil(books)
+                assert.are.equal("Library Genesis answered with an error (HTTP 500), try again later", err)
+            end)
+        end)
+
         -- when it's less clear that the network is blocking them
         it("says what went wrong with the last mirror when only some can't be found", function()
             web.pages[searchUrl(mirrors[1])] = function()

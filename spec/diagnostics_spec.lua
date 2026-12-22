@@ -44,7 +44,7 @@ describe("Diagnostics", function()
                 table.insert(asked, url)
                 asked_with[url] = opts
                 local answer = answers[url] or { nil, "could not resolve host" }
-                return answer[1], answer[2], answer[3]
+                return answer[1], answer[2], answer[3], answer[4]
             end,
         })
 
@@ -224,6 +224,53 @@ describe("Diagnostics", function()
             assert.are.equal("http://192.168.1.10:8080/opds?library_id=Books", asked[#asked])
             local tested = viewer().text:match("\nConnection test:\n(.-)\n\n")
             assert.matches("\n  Books answered %(HTTP 200%)$", tested)
+        end)
+
+        -- which said they all answered, however it was sent
+        it("says when the Wi-Fi's login page answers for the sites", function()
+            Settings:setLibraries({
+                {
+                    id = "a1",
+                    name = "Books",
+                    url = "http://192.168.1.10/opds",
+                    kind = "calibre",
+                    search_url = "http://192.168.1.10/opds/search/{searchTerms}",
+                },
+            })
+            answers["https://open-slum.org/status.json"] =
+                { "<html><form>Room</form></html>", nil, 200, "http://hotspot.hotel/login?to=open-slum.org" }
+            -- as KOReader's own HTTP says it
+            answers["https://en.wikipedia.org/wiki/Library_Genesis"] = { "moved", nil, 302 }
+            answers["https://libgen.vg/"] = { "<html><form>Room number</form></html>", nil, 200 }
+            answers["http://192.168.1.10/opds"] = { "<html><form>Log in</form></html>", nil, 200 }
+            Diagnostics.testConnection()
+
+            local tested = viewer().text:match("\nConnection test:\n(.-)\n\n")
+            assert.matches(
+                "  open-slum.org didn't answer: it was redirected to hotspot.hotel (HTTP 200)\n"
+                    .. "  en.wikipedia.org didn't answer: another page came instead (HTTP 302)\n"
+                    .. "  libgen.vg didn't answer: another page came instead (HTTP 200)\n",
+                tested,
+                1,
+                true
+            )
+            assert.matches(
+                "  Books answered %(HTTP 200%)\n  The Wi%-Fi may need logging into first, in a web browser$",
+                tested
+            )
+        end)
+
+        -- as one that has gone can redirect to whoever has its name now
+        it("doesn't put one site's redirect down to the Wi-Fi when others answer", function()
+            answers["https://open-slum.org/status.json"] = { "{}", nil, 200, "https://open-slum.org/status.json" }
+            answers["https://libgen.vg/"] = { "<html></html>", nil, 200, "https://casino.example/" }
+            answers["https://libgen.li/"] = { "<html></html>", nil, 200, "http://libgen.gl/" }
+            Diagnostics.testConnection()
+
+            local tested = viewer().text:match("\nConnection test:\n(.-)\n\n")
+            assert.matches("\n  libgen.vg didn't answer: it was redirected to casino.example ", tested, 1, true)
+            assert.matches("\n  libgen.li answered (HTTP 200)\n", tested, 1, true)
+            assert.is_nil(tested:find("Wi-Fi", 1, true))
         end)
 
         -- as when logging in, or it's redirected back to the same address until curl gives up

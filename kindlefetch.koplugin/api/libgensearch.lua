@@ -354,7 +354,7 @@ local function fetchResults(params)
             tried[url] = true
             tried_count = tried_count + 1
             sayTrying(url, index, #to_try, before)
-            local html, err, status = HttpUtil.getBody(string.format("%s/index.php?%s", url, params))
+            local html, err, status, final_url = HttpUtil.getBody(string.format("%s/index.php?%s", url, params))
             -- the search was called off, which says nothing about the mirrors
             if err == HttpUtil.CANCELLED then
                 return nil, err
@@ -404,12 +404,17 @@ local function fetchResults(params)
                         LogUtil.excerpt(html)
                     )
                 end
-                -- with the status it answered with, as for the other sites
-                answer_err = status
-                        and status >= 400
-                        and T(_("Library Genesis answered with an error (HTTP %1), try again later"), status)
-                    or err
-                    or _("unexpected response from Library Genesis")
+                if UrlApi.isAnotherSites(url, html, status, final_url) then
+                    -- unless another mirror answered itself, so it's only this one that has gone elsewhere
+                    answer_err = answer_err or Errors.WIFI_LOGIN
+                else
+                    -- with the status it answered with, as for the other sites
+                    answer_err = status
+                            and status >= 400
+                            and T(_("Library Genesis answered with an error (HTTP %1), try again later"), status)
+                        or err
+                        or _("unexpected response from Library Genesis")
+                end
                 UrlApi:deleteLibgenUrl(url)
             else
                 table.insert(unanswered, url)
@@ -541,7 +546,7 @@ function LibgenSearch:findDownloadLink(book, retrying)
         sayTrying(url, index, #base_urls, before)
         -- load ads page (to get key for download page) by the book's id, its md5
         local ads_page = string.format("%s/ads.php?md5=%s", url, book.id)
-        local html, err, status = HttpUtil.getBody(ads_page)
+        local html, err, status, final_url = HttpUtil.getBody(ads_page)
         -- called off, which says nothing about the mirrors
         if err == HttpUtil.CANCELLED then
             return nil, err
@@ -568,6 +573,17 @@ function LibgenSearch:findDownloadLink(book, retrying)
         elseif html and isBusy(html) then
             LogUtil.warn("found Library Genesis' database too busy on", LogUtil.site(url))
             busy = true
+        elseif UrlApi.isAnotherSites(url, html, status, final_url) then
+            LogUtil.warn(
+                "another site's page came instead of",
+                LogUtil.site(url) .. "'s download page: HTTP",
+                status,
+                LogUtil.excerpt(html or "")
+            )
+            -- unless another mirror answered itself, so it's only this one that has gone elsewhere
+            last_err = index - #unanswered > 1 and last_err or Errors.WIFI_LOGIN
+            mirror_failed = true
+            UrlApi:deleteLibgenUrl(url)
         elseif html and status and status >= 400 then
             LogUtil.warn(
                 "error page from",

@@ -439,4 +439,37 @@ describe("UrlApi", function()
             assert.are.equal(2, #http.requests)
         end)
     end)
+
+    describe("another site answering", function()
+        local MIRROR = "https://libgen.vg/index.php?req=dune"
+        local LOGIN = "<!DOCTYPE html><html><body>Welcome <form>Room number</form></body></html>"
+
+        it("is a redirect to one, or a page asking for something that doesn't name the site", function()
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, LOGIN, 200, "http://hotspot.hotel/login?to=libgen.vg"))
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, "Gone", 404, "https://casino.example/"))
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, LOGIN, 200, MIRROR))
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, LOGIN, 200))
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, "<html>Log in</html>", 511))
+            assert.is_true(
+                UrlApi.isAnotherSites(
+                    MIRROR,
+                    '<html><meta http-equiv="refresh" content="0;url=http://a.b"></html>',
+                    200
+                )
+            )
+            -- KOReader's own HTTP, which doesn't say where to
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, "moved", 302))
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, nil, 302))
+        end)
+
+        it("isn't one of a site's addresses redirecting to another, an error, or the site's page changing", function()
+            assert.is_false(UrlApi.isAnotherSites(MIRROR, LOGIN, 502, MIRROR))
+            assert.is_false(UrlApi.isAnotherSites(MIRROR, nil, nil))
+            assert.is_false(UrlApi.isAnotherSites(MIRROR, "<html>Welcome</html>", 200, MIRROR))
+            assert.is_false(UrlApi.isAnotherSites(MIRROR, "<html><form>LibGen</form></html>", 200, MIRROR))
+            assert.is_false(UrlApi.isAnotherSites(MIRROR, "{}", 200, "http://libgen.li/index.php"))
+            assert.is_false(UrlApi.isAnotherSites("https://z-lib.sk/eapi", "{}", 200, "https://z-library.sk/eapi"))
+            assert.is_false(UrlApi.isAnotherSites("https://archive.org/a", "{}", 200, "https://www.archive.org/a"))
+        end)
+    end)
 end)

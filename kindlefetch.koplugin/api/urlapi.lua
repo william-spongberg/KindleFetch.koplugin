@@ -2,6 +2,7 @@ local HttpUtil = require("util.httputil")
 local CurlUtil = require("util.curlutil")
 local UrlCache = require("cache.urlcache")
 local LogUtil = require("util.logutil")
+local StringUtil = require("util.stringutil")
 local Errors = require("util.errors")
 local JSON = require("json")
 local T = require("ffi/util").template
@@ -340,6 +341,39 @@ end
 function UrlApi:restZlibUrl(url)
     LogUtil.info("trying Z-Library's address", LogUtil.site(url), "after the others for a while, as it didn't answer")
     return restUrl(url, ZLIB_KEY)
+end
+
+-- the name a web address's site goes by at any of its addresses, e.g. "libgen" for libgen.li and "archive" for
+-- www.archive.org
+local function siteName(url)
+    local host = (StringUtil.siteOf(url) or ""):match("://(.*):%d+$") or ""
+    return isZlibName(host) and "z-lib" or host:match("([^.]+)%.%a[^.]*$") or host
+end
+
+-- what a page asking to log into the Wi-Fi has, or goes on to one with, which an error page hasn't
+local LOGIN_SIGNS = { "<form", "<input", "<button", "http%-equiv=[\"']?refresh", "location%.", "log ?in", "wi%-?fi" }
+
+-- whether what answered for url isn't its site, as when Wi-Fi sends its own page for every site until it's logged into:
+-- redirected to another (not another of its addresses), or a page asking for something that doesn't name the site
+function UrlApi.isAnotherSites(url, body, status, final_url)
+    -- (511 is for just this)
+    if status == 511 or final_url and siteName(final_url) ~= siteName(url) then
+        return true
+    end
+    -- KOReader's own HTTP doesn't follow a redirect from a secure site to one that isn't, nor say where it was to
+    if status and status >= 300 then
+        return status < 400
+    end
+    local page = body and body:lower() or ""
+    if not page:find("<html", 1, true) or page:find(siteName(url), 1, true) then
+        return false
+    end
+    for __, sign in ipairs(LOGIN_SIGNS) do
+        if page:find(sign) then
+            return true
+        end
+    end
+    return false
 end
 
 return UrlApi

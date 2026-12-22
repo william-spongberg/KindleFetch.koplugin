@@ -20,6 +20,11 @@ define("START_FAILED", _("could not start curl"))
 define("UNEXPECTED", _("something went wrong, see crash.log"))
 -- neither the mirrors nor the pages listing them answered at all, as when the device isn't connected to the internet
 define("NO_CONNECTION", _("no internet connection"), "connect")
+-- another site answered for the one asked, as a hotel's Wi-Fi does until it's logged into (see UrlApi.isAnotherSites)
+define(
+    "WIFI_LOGIN",
+    _("another page came instead of the site's, so the Wi-Fi may need logging into first, in a web browser")
+)
 -- Z-Library no longer accepts the account's key, e.g. once logged out of elsewhere, or there isn't one
 define("LOGGED_OUT", _("Z-Library has logged Kindle Fetch out, so log in again"), "log_in")
 -- a Kindle's own curl, which is too old to connect to Library Genesis

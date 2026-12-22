@@ -174,7 +174,7 @@ function Diagnostics.show(tested)
     UIManager:show(viewer)
 end
 
--- the sites to test, as { url, name, opts (see HttpUtil.getBody) }: mirrors as they are (see UrlApi.peekLibgenUrls)
+-- the sites to test, as { url, name, opts (see HttpUtil.getBody), library }: mirrors as they are (see UrlApi)
 local function sitesToTest()
     local sites = {}
     local function add(url, name, opts)
@@ -196,16 +196,21 @@ local function sitesToTest()
     -- and each library's catalogue, said by the library's name rather than its address
     for __, library in ipairs(KindleFetchSettings:getLibraries()) do
         add(library.url, library.name)
+        sites[#sites].library = true
     end
     return sites
 end
 
--- how asking the site went, as a line of the report: whatever it answered with, it can be connected to
-local function result(site, body, err, status)
-    if status then
-        return string.format("%s answered (HTTP %s)", site.name, tostring(status))
-    elseif body then
-        return site.name .. " answered"
+-- how asking the site went, as a line of the report: whatever it answered with, it can be connected to; another says
+-- something else answered for it (see UrlApi.isAnotherSites)
+local function result(site, body, err, status, final_url, another)
+    local http = status and string.format(" (HTTP %s)", tostring(status)) or ""
+    if another then
+        local other = final_url and LogUtil.site(final_url) or site.name
+        local instead = other ~= site.name and "it was redirected to " .. other or "another page came instead"
+        return string.format("%s didn't answer: %s%s", site.name, instead, http)
+    elseif body or status then
+        return string.format("%s answered%s", site.name, http)
     end
     return string.format("%s didn't answer: %s", site.name, tostring(err))
 end
@@ -215,14 +220,23 @@ function Diagnostics.testConnection()
     local text = _("Testing the connection to the sites Kindle Fetch uses...")
     BackgroundTask.withMessage("testing the connection", text, function()
         local results = {}
+        -- whether any site answered itself, and whether something else answered for any
+        local itself, redirected = false, false
         for __, site in ipairs(sitesToTest()) do
-            local body, err, status = HttpUtil.getBody(site.url, site.opts)
+            local body, err, status, final_url = HttpUtil.getBody(site.url, site.opts)
             if err == HttpUtil.CANCELLED then
                 LogUtil.info("the connection test was called off at", site.name)
                 table.insert(results, "(called off at " .. site.name .. ")")
                 break
             end
-            table.insert(results, result(site, body, err, status))
+            -- (a library can be anywhere, have any page, and be on this network, so it says nothing about the Wi-Fi)
+            local another = not site.library and UrlApi.isAnotherSites(site.url, body, status, final_url)
+            table.insert(results, result(site, body, err, status, final_url, another))
+            redirected = redirected or another
+            itself = itself or status ~= nil and not another and not site.library
+        end
+        if redirected and not itself then
+            table.insert(results, "The Wi-Fi may need logging into first, in a web browser")
         end
         return results
     end, function(results)

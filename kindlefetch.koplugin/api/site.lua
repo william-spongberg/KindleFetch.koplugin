@@ -2,6 +2,8 @@ local LogUtil = require("util.logutil")
 local HttpUtil = require("util.httputil")
 local KindleFetchSettings = require("settings.settings")
 local SearchCache = require("cache.searchcache")
+local UrlApi = require("api.urlapi")
+local Errors = require("util.errors")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
@@ -89,9 +91,12 @@ function Site:search(query, page, scope)
     return books, err, next_page, results_read
 end
 
--- what went wrong when the site answered with body (and status), or didn't answer at all (err)
-function Site:explainFailure(body, err, status)
-    if body and status and status >= 400 then
+-- what went wrong when the site answered with body (and status), or didn't answer at all (err), asked at url and ending
+-- up at final_url where given
+function Site:explainFailure(body, err, status, url, final_url)
+    if UrlApi.isAnotherSites(url or final_url, body, status, final_url) then
+        return Errors.WIFI_LOGIN
+    elseif body and status and status >= 400 then
         return T(_("%1 answered with an error (HTTP %2), try again later"), self.NAME, status)
     elseif body then
         return T(_("unexpected response from %1"), self.NAME)
@@ -139,7 +144,7 @@ function Site:fetchResults(search)
         return {}, nil, nil, 0
     end
 
-    local body, err, status = HttpUtil.getBody(url)
+    local body, err, status, final_url = HttpUtil.getBody(url)
     if err == HttpUtil.CANCELLED then
         return nil, err
     end
@@ -162,7 +167,7 @@ function Site:fetchResults(search)
                 LogUtil.excerpt(body)
             )
         end
-        return nil, self:explainFailure(body, err, status)
+        return nil, self:explainFailure(body, err, status, url, final_url)
     end
 
     self:logPage(search.page, #books, results, next_page, total)

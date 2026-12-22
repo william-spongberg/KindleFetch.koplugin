@@ -160,6 +160,14 @@ describe("Site", function()
         assert.is_truthy(helper.logged("warn", "^unexpected search results from Test Site: HTTP 503 17 bytes: "))
     end)
 
+    -- which was only an unexpected response
+    it("says the Wi-Fi may need logging into when another site answers for it", function()
+        web.pages["https://books.example/?q=emma&page=1"] = function()
+            return "<html>Welcome</html>", nil, 200, "http://hotspot.hotel/login"
+        end
+        assert.are.same({ nil, require("util.errors").WIFI_LOGIN }, { testSite():search("emma", 1) })
+    end)
+
     it("passes on being called off, rather than explaining it", function()
         web.pages["https://books.example/?q=emma&page=1"] = function()
             return nil, HttpUtil.CANCELLED
