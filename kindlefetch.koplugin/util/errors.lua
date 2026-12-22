@@ -147,9 +147,16 @@ function Errors.maybeConnection(err)
     return known[err] == nil or CONNECTION_ERRORS[known[err]] == true
 end
 
+-- why an answer couldn't be written down, as curl says it, or a download noted (see Transfer)
+Errors.STORAGE_FULL = _("KOReader's own storage is full, so make some room on it")
+
 -- what's said where the site called name didn't answer, as err: known as saying so from then on (see isNoAnswer)
 local unanswered = {}
 function Errors.noAnswer(name, err)
+    -- (it did, but there was no room for it)
+    if err == Errors.STORAGE_FULL then
+        return err
+    end
     local message = T(_("%1 didn't answer (%2)"), name, err)
     unanswered[message] = true
     return message

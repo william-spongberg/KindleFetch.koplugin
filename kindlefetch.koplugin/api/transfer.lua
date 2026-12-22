@@ -95,7 +95,7 @@ local full_until = {}
 local function storageError(part_path, tmp_dir, exit_code)
     local err = Transfer.cantSaveTo(part_path)
     if not err and not FileUtil.checkWritableDir(tmp_dir) then
-        return _("KOReader's own storage is full, so make some room on it")
+        return Errors.STORAGE_FULL
     end
     local folder = folderOf(part_path)
     local storage = select(2, FileUtil.freeSpace(folder)) or folder

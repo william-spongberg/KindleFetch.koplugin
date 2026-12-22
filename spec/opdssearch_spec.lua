@@ -753,6 +753,14 @@ describe("OpdsSearch", function()
             )
         end)
 
+        it("says when there was no room for its answer, rather than that it didn't", function()
+            web.pages["https://nas:8083/opds"] = function()
+                return nil, require("util.errors").STORAGE_FULL
+            end
+            local _, err = OpdsSearch.discover("https://nas:8083/opds")
+            assert.are.equal("KOReader's own storage is full, so make some room on it", err)
+        end)
+
         it("says to try http where it may only answer over that", function()
             web.pages["https://nas:8083/opds"] = function()
                 return nil, "TLS/SSL connection failed"
