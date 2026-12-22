@@ -192,6 +192,56 @@ describe("DownloadPrompt", function()
         assert.are.same({ books .. "/Dune.epub" }, downloads)
     end)
 
+    describe("when the book is in the folder already", function()
+        local filepath, read
+
+        local function buttonTexts(prompt)
+            local texts = {}
+            for _, button in ipairs(prompt.button_table.buttons[1]) do
+                table.insert(texts, button.text)
+            end
+            return texts
+        end
+
+        local function promptFor(on_read)
+            return DownloadPrompt.new(book, filepath, function(path)
+                table.insert(downloads, path)
+            end, on_read)
+        end
+
+        before_each(function()
+            filepath = helper.tmpdir("books") .. "/Dune.epub"
+            helper.writeFile(filepath, "Dune")
+            read = {}
+        end)
+
+        it("offers to read it, or download it again", function()
+            local function onRead(path)
+                table.insert(read, path)
+            end
+            local prompt = promptFor(onRead)
+            prompt:show()
+            assert.are.same({ "Cancel", "Download again", "Read now" }, buttonTexts(prompt))
+            tapButton(prompt, "read")
+            assert.is_true(helper.wasClosed(prompt.outer_container))
+            assert.are.same({ filepath }, read)
+            assert.are.same({}, downloads)
+
+            tapButton(promptFor(onRead), "download")
+            assert.are.same({ filepath }, downloads)
+            -- where it can't be read from here
+            assert.are.same({ "Cancel", "Download again" }, buttonTexts(promptFor()))
+        end)
+
+        it("just offers to download it once a folder it isn't in is chosen", function()
+            local prompt = promptFor(function() end)
+            prompt.path_widget.callback()
+            helper.state.dir_choosers[1].onConfirm(helper.tmpdir("other books"))
+            assert.are.same({ "Cancel", "Download" }, buttonTexts(prompt))
+            assert.are.equal(prompt.button_table, prompt.frame[1][2])
+        end)
+    end)
+
     -- a FAT card can't have some names other file systems can, which the name kept for the folder before could have
     it("names the book safely for the folder chosen", function()
         local folders = {}

@@ -86,16 +86,9 @@ describe("Internet Archive", function()
         assert(book, "Project Gutenberg's Pride and Prejudice wasn't found")
 
         H.tapBook(menu, book)
-        H.waitFor("the download prompt", 60, function()
-            return H.findButton("Download")
-        end)
+        H.waitForDownloadPrompt()
         H.shot("archive-download-prompt")
-        H.tapButton("Download")
-        if H.poll(2, function()
-            return H.findButton("Overwrite")
-        end) then
-            H.tapButton("Overwrite")
-        end
+        H.confirmDownload()
 
         H.waitFor("the download to finish", 300, function()
             local failure = H.errorShown()

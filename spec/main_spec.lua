@@ -2993,7 +2993,7 @@ describe("KindleFetch", function()
             assert.is_true(helper.wasClosed(plugin.search_box))
         end)
 
-        -- chosen when asked whether to download over it
+        -- chosen from the prompt
         it("opens a book that's already there, in place of downloading it again", function()
             selectBook("Dune")
             downloads[1].open_existing("/mnt/us/documents/Dune.epub")

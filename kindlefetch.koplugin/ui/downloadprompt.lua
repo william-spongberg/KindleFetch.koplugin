@@ -64,7 +64,8 @@ local function ignoreSecondTap()
     Device.input:inhibitInputUntil(true)
 end
 
-function DownloadPrompt.new(book, filepath, on_download)
+-- on_download is called with the path chosen, and on_read, where given, with a book's that's there already
+function DownloadPrompt.new(book, filepath, on_download, on_read)
     local self = setmetatable({}, DownloadPrompt)
 
     LogUtil.debug("params given to DownloadPrompt", book, filepath)
@@ -72,6 +73,7 @@ function DownloadPrompt.new(book, filepath, on_download)
     self.book = book
     self.filepath = filepath
     self.on_download = on_download
+    self.on_read = on_read
     self.fullscreen_cover_shown = false
 
     -- wrap everything in InputContainer to handle outside taps
@@ -108,31 +110,7 @@ function DownloadPrompt.new(book, filepath, on_download)
 
     self:buildCover()
     self:buildPathButton()
-
-    -- as in KOReader's own dialogs
-    self.button_table = ButtonTable:new {
-        width = CONTENT_WIDTH + Size.padding.large * 2,
-        zero_sep = true,
-        show_parent = self.outer_container,
-        buttons = {
-            {
-                {
-                    text = _("Cancel"),
-                    id = "cancel",
-                    callback = function()
-                        self:close()
-                    end,
-                },
-                {
-                    text = _("Download"),
-                    id = "download",
-                    callback = function()
-                        self:download()
-                    end,
-                },
-            },
-        },
-    }
+    self:buildButtons()
 
     self.body = FrameContainer:new {
         bordersize = 0,
@@ -145,11 +123,7 @@ function DownloadPrompt.new(book, filepath, on_download)
         bordersize = Size.border.window,
         radius = Size.radius.window,
         padding = 0,
-        VerticalGroup:new {
-            align = "left",
-            self.body,
-            self.button_table,
-        },
+        self:layOut(),
     }
 
     self.container = CenterContainer:new {
@@ -162,6 +136,52 @@ function DownloadPrompt.new(book, filepath, on_download)
     self.outer_container[1] = self.container
 
     return self
+end
+
+-- the book's details over the buttons, laid out again once either changes, as a group keeps the sizes it was given
+function DownloadPrompt:layOut()
+    return VerticalGroup:new {
+        align = "left",
+        self.body,
+        self.button_table,
+    }
+end
+
+-- the buttons along the bottom, as in KOReader's own dialogs, with reading the book where it's in the folder already
+function DownloadPrompt:buildButtons()
+    local is_there = FileUtil.isValidFile(self.filepath)
+    local buttons = {
+        {
+            text = _("Cancel"),
+            id = "cancel",
+            callback = function()
+                self:close()
+            end,
+        },
+        {
+            text = is_there and _("Download again") or _("Download"),
+            id = "download",
+            callback = function()
+                self:download()
+            end,
+        },
+    }
+    if is_there and self.on_read then
+        table.insert(buttons, {
+            text = _("Read now"),
+            id = "read",
+            callback = function()
+                self:close()
+                self.on_read(self.filepath)
+            end,
+        })
+    end
+    self.button_table = ButtonTable:new {
+        width = CONTENT_WIDTH + Size.padding.large * 2,
+        zero_sep = true,
+        show_parent = self.outer_container,
+        buttons = { buttons },
+    }
 end
 
 function DownloadPrompt:download()
@@ -472,7 +492,11 @@ function DownloadPrompt:choosePath()
             self:buildPathButton()
             self.body[1]:free()
             self.body[1] = self:buildContent()
+            -- which may have the book already, or not, unlike the one before
+            self:buildButtons()
+            self.frame[1] = self:layOut()
 
+            UIManager:setDirty(self.outer_container, "ui")
             UIManager:forceRePaint()
         end,
     }:chooseDir()

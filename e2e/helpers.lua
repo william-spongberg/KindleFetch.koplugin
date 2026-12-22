@@ -145,6 +145,27 @@ function H.tapButton(text, root)
     H.tap(assert(H.findButton(text, root), "no button labelled " .. text))
 end
 
+-- wait for the prompt to download a book, whose button says so again where an earlier test left the book there
+local function downloadButton()
+    return H.findButton("Download") or H.findButton("Download again")
+end
+function H.waitForDownloadPrompt()
+    H.waitFor("the download prompt", 60, downloadButton)
+end
+
+-- tap Download in the prompt, and Overwrite where the book is there already. returns whether it was asked to
+function H.confirmDownload()
+    H.pump()
+    H.tap(assert(downloadButton(), "nothing to download with"))
+    if H.poll(2, function()
+        return H.findButton("Overwrite")
+    end) then
+        H.tapButton("Overwrite")
+        return true
+    end
+    return false
+end
+
 -- follow a path through KOReader's main menu, e.g. {"Kindle Fetch", "Settings"}
 function H.openMainMenu(path)
     local ui = H.fileManager()

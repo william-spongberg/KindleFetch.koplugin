@@ -160,11 +160,12 @@ describe("Downloader", function()
         end
 
         helper.stub("ui.downloadprompt", {
-            new = function(prompt_book, prompt_filepath, on_download)
+            new = function(prompt_book, prompt_filepath, on_download, on_read)
                 return {
                     book = prompt_book,
                     filepath = prompt_filepath,
                     on_download = on_download,
+                    on_read = on_read,
                     show = function(self)
                         table.insert(prompts, self)
                     end,
@@ -279,22 +280,11 @@ describe("Downloader", function()
                 assert.are.equal("another edition of Dune", helper.readFile(filepath))
             end)
 
-            it("can open it instead", function()
-                local read_existing = confirm.other_buttons[1][1]
-                assert.are.equal("Read existing book", read_existing.text)
-
-                read_existing.callback()
+            it("can be read from the prompt instead", function()
+                prompts[1].on_read(filepath)
                 assert.are.equal(filepath, opened_existing)
                 assert.are.equal(0, #spawned)
                 assert.are.same({}, results)
-            end)
-
-            it("only offers to open it when it can be", function()
-                Downloader:downloadBook(book, filepath, onResult)
-                prompts[#prompts].on_download(filepath)
-
-                assert.are.equal("Overwrite", helper.lastShown().ok_text)
-                assert.is_nil(helper.lastShown().other_buttons)
             end)
 
             it("doesn't ask when another folder is chosen in the prompt", function()

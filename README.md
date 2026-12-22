@@ -61,7 +61,7 @@ Books that arrive later, from a slower site or from **Load more**, follow the sa
 
 ### Downloading
 
-1. Tap a book. In the download prompt, tap the cover to see it full size, or tap the folder to save it somewhere else, then tap **Download**. If you already have a book with that name, you can overwrite it or open the one you have.
+1. Tap a book. In the download prompt, tap the cover to see it full size, or tap the folder to save it somewhere else, then tap **Download**. If you already have the book, tap **Read now** or **Download again**.
 
    <img width="350" alt="Download prompt" src="docs/screenshots/07-download-prompt.png" /> <img width="350" alt="Fullscreen cover" src="docs/screenshots/08-download-cover.png" /> <img width="350" alt="Being asked before overwriting a book" src="docs/screenshots/09-download-overwrite.png" />
 

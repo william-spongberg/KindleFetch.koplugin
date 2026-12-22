@@ -199,7 +199,7 @@ function Downloader:cantDownloadTo(filepath)
     end
 end
 
--- open_existing, if given, is called with the path of a book already there, to read it rather than download over it
+-- open_existing, if given, is called with the path of a book already there, to read it rather than download it again
 function Downloader:downloadBook(book, filepath, callback, open_existing)
     callback = callback or function() end
 
@@ -243,18 +243,8 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
             text = T(_("%1 already exists."), confirmed_filepath),
             ok_text = _("Overwrite"),
             ok_callback = start,
-            other_buttons = open_existing and {
-                {
-                    {
-                        text = _("Read existing book"),
-                        callback = function()
-                            open_existing(confirmed_filepath)
-                        end,
-                    },
-                },
-            },
         })
-    end)
+    end, open_existing)
 
     prompt:show()
 end

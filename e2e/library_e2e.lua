@@ -92,15 +92,8 @@ describe("Your libraries", function()
         end
 
         H.tapBook(menu, book)
-        H.waitFor("the download prompt", 60, function()
-            return H.findButton("Download")
-        end)
-        H.tapButton("Download")
-        if H.poll(2, function()
-            return H.findButton("Overwrite")
-        end) then
-            H.tapButton("Overwrite")
-        end
+        H.waitForDownloadPrompt()
+        H.confirmDownload()
         H.waitFor("the download to finish", 120, function()
             local failure = H.errorShown()
             if failure then
