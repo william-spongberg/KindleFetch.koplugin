@@ -848,10 +848,12 @@ function KindleFetch:loadMoreBooks()
 
     -- the sites that failed (keeping their page to load again), results read, books found and how many are shown
     local failures, results_read, found, shown = {}, 0, 0, 0
+    local called_off = false
     local first_new_book = #session.books + 1
     self:startSearch(query, pages, _("Loading more books..."), {
         on_result = function(source, books, err, next_page, read)
             if err == HttpUtil.CANCELLED then
+                called_off = true
                 return
             end
             -- (without books, as a search that didn't say why, rather than there being no more)
@@ -881,6 +883,9 @@ function KindleFetch:loadMoreBooks()
         on_done = function()
             if self.view then
                 self.view:finish()
+            end
+            if called_off then
+                return
             end
             if #failures > 0 then
                 if found == 0 then

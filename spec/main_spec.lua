@@ -2621,6 +2621,8 @@ describe("KindleFetch", function()
 
             assert.are.equal(1, #menus)
             assert.is_false(helper.wasClosed(menus[1]))
+            -- without saying anything
+            assert.are.equal("Loading more books...", helper.lastShown().title)
             assert.are.equal(0, #helper.state.notifications)
 
             -- and can be asked for again
