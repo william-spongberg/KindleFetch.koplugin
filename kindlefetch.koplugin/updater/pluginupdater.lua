@@ -105,26 +105,35 @@ local function explainFailure(exit_code, headers_file)
 end
 
 -- download url to path in the background, as KOReader is in use, for at most max_time seconds, then call on_done with
--- true, or nil and why not, leaving nothing there; returns its process, which on_done is also called for once stopped
+-- true, or nil and why not, leaving nothing there; returns what stops it, after which on_done is called too, or nil
 local function download(what, url, path, max_time, on_done)
     -- (which an earlier one may have left, when KOReader closed during it)
     FileUtil.removeFile(path)
     -- (with KOReader's own HTTP where curl can't fetch, in a process of its own)
     local request = Request.new(url)
     local headers_file = CurlUtil.createHeadersFile()
-    local pid, exit_file = HttpUtil.transport(request).startDownload(request, path, {
-        max_time = max_time,
-        stall_time = Request.FILE_STALL_TIME,
-        headers_file = headers_file,
-    })
-    if not pid then
-        -- (which is then why not)
-        LogUtil.warn("could not start", what .. ":", exit_file)
-        on_done(nil, exit_file)
+    local process
+    -- true, or nil and why not
+    local function start(transport)
+        local pid, exit_file = transport.startDownload(request, path, {
+            max_time = max_time,
+            stall_time = Request.FILE_STALL_TIME,
+            headers_file = headers_file,
+        })
+        if not pid then
+            -- (which is then why not)
+            LogUtil.warn("could not start", what .. ":", exit_file)
+            return nil, exit_file
+        end
+        process = BackgroundProcess.new(pid, exit_file)
+        return true
+    end
+    local started, start_err = start(HttpUtil.transport(request))
+    if not started then
+        on_done(nil, start_err)
         return nil
     end
 
-    local process = BackgroundProcess.new(pid, exit_file)
     -- as KOReader can go into standby after a few seconds without a tap, which turns Wi-Fi off
     UIManager:preventStandby()
     local over = false
@@ -144,10 +153,23 @@ local function download(what, url, path, max_time, on_done)
     local function failed(err)
         finish(nil, err)
     end
+    local tried_instead = false
     local function poll()
         local exit_code, running = process:poll()
         if running then
             Guard.scheduleIn(POLL_INTERVAL, what, poll, failed)
+            return
+        end
+        -- once with KOReader's own HTTP, where it's curl that doesn't work here
+        local instead = exit_code ~= 0 and not tried_instead and HttpUtil.transportInstead(request, exit_code)
+        if instead then
+            tried_instead = true
+            local restarted, err = start(instead)
+            if restarted then
+                Guard.scheduleIn(POLL_INTERVAL, what, poll, failed)
+            else
+                finish(nil, err)
+            end
             return
         end
         if exit_code ~= 0 then
@@ -162,7 +184,9 @@ local function download(what, url, path, max_time, on_done)
         end
     end
     Guard.scheduleIn(POLL_INTERVAL, what, poll, failed)
-    return process
+    return function()
+        process:kill()
+    end
 end
 
 -- look up the latest release in the background, as KOReader is in use, calling callback with it, or nil and why not
@@ -219,26 +243,32 @@ local function downloadPluginRelease(version_str, on_done)
     local message = WaitingMessage.new(T(_("Downloading Kindle Fetch v%1..."), version_str), true)
     UIManager:show(message)
     UIManager:forceRePaint()
-    local process = download("downloading the release", download_url, zip_path, Request.FILE_TIMEOUT, function(ok, err)
-        if message.cancelled then
-            LogUtil.info("stopped downloading KindleFetch", version_str, "when asked to")
-            ok, err = nil, Errors.CANCELLED
-        else
-            WaitingMessage.close(message)
+    local stopDownload = download(
+        "downloading the release",
+        download_url,
+        zip_path,
+        Request.FILE_TIMEOUT,
+        function(ok, err)
+            if message.cancelled then
+                LogUtil.info("stopped downloading KindleFetch", version_str, "when asked to")
+                ok, err = nil, Errors.CANCELLED
+            else
+                WaitingMessage.close(message)
+            end
+            if not ok then
+                FileUtil.removeDir(PathUtil.getTmpPath())
+                on_done(nil, err == Errors.CANCELLED and err or T(_("it couldn't be downloaded (%1)"), err))
+                return
+            end
+            LogUtil.debug("plugin release downloaded successfully", zip_path)
+            on_done(zip_path)
         end
-        if not ok then
-            FileUtil.removeDir(PathUtil.getTmpPath())
-            on_done(nil, err == Errors.CANCELLED and err or T(_("it couldn't be downloaded (%1)"), err))
-            return
-        end
-        LogUtil.debug("plugin release downloaded successfully", zip_path)
-        on_done(zip_path)
-    end)
+    )
 
     -- (on_done is called once it has stopped)
     local function stop()
-        if process then
-            process:kill()
+        if stopDownload then
+            stopDownload()
         end
         FileUtil.removeDir(PathUtil.getTmpPath())
     end

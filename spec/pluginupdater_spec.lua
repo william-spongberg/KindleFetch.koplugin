@@ -105,6 +105,31 @@ for _, layout in ipairs(LAYOUTS) do
                 assert.are.equal(0, #helper.state.shown)
             end)
 
+            -- which was only found out by a search, a cover or a book, so asking before any of those failed
+            it("asks with KOReader's own HTTP where it turns out that curl doesn't work", function()
+                local HttpDownload = require("util.httpdownload")
+                local asked = {}
+                CurlUtil.startDownload = function(url)
+                    table.insert(asked, "curl " .. url:match("[^/]*$"))
+                    local exit_file = CurlUtil.createExitFile()
+                    -- (a crash)
+                    helper.writeFile(exit_file, "139")
+                    return 4000, exit_file
+                end
+                HttpDownload.start = function(url, filepath)
+                    table.insert(asked, "KOReader " .. url:match("[^/]*$"))
+                    local exit_file = CurlUtil.createExitFile()
+                    helper.writeFile(filepath, LATEST_RELEASE:format("v0.4", "v0.4", "v0.4"))
+                    helper.writeFile(exit_file, "0")
+                    return 4001, exit_file
+                end
+                require("util.koreaderhttp").refusal = function() end
+
+                checkForUpdates(true)
+                assert.are.same({ "curl latest", "KOReader latest" }, asked)
+                assert.are.equal("Update Kindle Fetch?", helper.lastShown().title)
+            end)
+
             it("does nothing when the installed version is newer", function()
                 helper.writeFile(plugin_path .. "/version.txt", "0.10\n")
                 latestRelease("v0.9")
