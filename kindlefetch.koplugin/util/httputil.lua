@@ -99,33 +99,34 @@ function HttpUtil.requestBody(request_url, opts)
 end
 
 -- a page's body, or nil and why, its HTTP status, and where it was once redirected (always known for a library's); not
--- logging opts.form (to post) and opts.cookies, as they can be logins
+-- logging opts.form (to post) and opts.cookies, as they can be logins, nor all of url, as a library's can have its key
 function HttpUtil.getBody(url, opts)
+    local site = LogUtil.site(url)
     if opts and opts.form then
         local names = {}
         for __, field in ipairs(opts.form) do
             table.insert(names, field[1])
         end
-        LogUtil.debug("posting", table.concat(names, ", "), "to", url)
+        LogUtil.debug("posting", table.concat(names, ", "), "to", site)
     else
-        LogUtil.debug("fetching", url)
+        LogUtil.debug("fetching from", site)
     end
     local body, err, status, final_url = HttpUtil.requestBody(url, opts)
     if body then
-        LogUtil.debug("fetched", #body, "bytes, HTTP", status, "from", url)
+        LogUtil.debug("fetched", #body, "bytes, HTTP", status, "from", site)
         return body, nil, status, final_url
     end
     if err == HttpUtil.CANCELLED then
-        LogUtil.info("stopped waiting for", LogUtil.site(url), "when asked to")
+        LogUtil.info("stopped waiting for", site, "when asked to")
         return nil, err
     end
-    LogUtil.warn("could not fetch", url, "error:", err)
+    LogUtil.warn("could not fetch from", site, "error:", err)
     return nil, err, status, final_url
 end
 
 -- download to path with curl, or KOReader's HTTP where it can't, with time limits, as a stall froze KOReader mid-update
 function HttpUtil.downloadFile(url, path)
-    LogUtil.debug("downloading", url, "to", path)
+    LogUtil.debug("downloading from", LogUtil.site(url), "to", path)
     local request = Request.new(url)
     local ok, err = HttpUtil.transport(request).download(request, path, {
         max_time = Request.FILE_TIMEOUT,

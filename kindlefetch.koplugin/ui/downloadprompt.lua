@@ -70,7 +70,7 @@ end
 function DownloadPrompt.new(book, filepath, on_download, on_read)
     local self = setmetatable({}, DownloadPrompt)
 
-    LogUtil.debug("params given to DownloadPrompt", book, filepath)
+    LogUtil.debug("params given to DownloadPrompt", book.title, filepath)
 
     self.book = book
     self.filepath = filepath

@@ -549,7 +549,7 @@ function CurlUtil.downloadMultiple(download_urls, filepaths, background, num_par
             table.insert(lines, string.format('url = "%s"\n', quote(download_url)))
             table.insert(lines, string.format('output = "%s"\n', quote(filepaths[i])))
         else
-            LogUtil.warn("left out a download whose address can't be used:", download_url)
+            LogUtil.warn("left out a download from", LogUtil.site(download_url), "as its address can't be used")
         end
     end
 

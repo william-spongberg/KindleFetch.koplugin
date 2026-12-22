@@ -757,7 +757,7 @@ describe("CurlUtil", function()
                     .. '/a \\"quoted\\" back\\\\slash.jpg"\n',
                 helper.readFile(config_file)
             )
-            assert.is_truthy(helper.logged("warn", "^left out a download whose address can't be used"))
+            assert.is_truthy(helper.logged("warn", "^left out a download from .* as its address can't be used"))
         end)
 
         -- with them, rather than on curl's command line

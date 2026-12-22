@@ -39,6 +39,7 @@ describe("LogUtil", function()
         local LogUtil = require("util.logutil")
         assert.are.equal("libgen.li", LogUtil.site("https://libgen.li/get.php?md5=abc&key=SECRET"))
         assert.are.equal("libgen.li", LogUtil.site("https://libgen.li"))
+        assert.are.equal("nas:8080", LogUtil.site("http://will:p4ssword@nas:8080/opds"))
         assert.are.equal("nil", LogUtil.site(nil))
     end)
 

@@ -95,6 +95,20 @@ describe("HttpUtil", function()
         end
     end)
 
+    -- as a library's can have its key in it
+    it("logs the site it asks, but not the rest of the address", function()
+        respond({ "<html>books</html>", 1, 200 })
+        HttpUtil.getBody("http://nas:5000/api/opds/KEY/series?query=dune")
+        respond({ "", nil, "timeout" })
+        HttpUtil.getBody("http://nas:5000/api/opds/KEY/series?query=dune")
+        HttpUtil.downloadFile("http://nas:5000/api/opds/KEY/book.epub", data_dir .. "/book.epub")
+
+        assert.is_truthy(helper.logged("dbg", "^fetching from nas:5000$"))
+        assert.is_nil(helper.logged("dbg", "KEY"))
+        assert.is_nil(helper.logged("info", "KEY"))
+        assert.is_nil(helper.logged("warn", "KEY"))
+    end)
+
     it("returns the error when the request fails, and logs it", function()
         respond({ "", nil, "timeout" })
 
@@ -102,7 +116,7 @@ describe("HttpUtil", function()
         assert.is_nil(body)
         assert.are.equal("request timed out", err)
         assert.are.equal(
-            "could not fetch https://libgen.example error: request timed out",
+            "could not fetch from libgen.example error: request timed out",
             helper.logged("warn", "^could not fetch")
         )
         -- and what KOReader's HTTP said itself
@@ -193,12 +207,7 @@ describe("HttpUtil", function()
             respond({ '{"success":1}', 1, 200 })
             HttpUtil.getBody("https://z-lib.example/eapi/user/login", { form = form })
 
-            assert.is_truthy(
-                helper.logged(
-                    "dbg",
-                    "^posting email, password, languages%[%] to https://z%-lib%.example/eapi/user/login$"
-                )
-            )
+            assert.is_truthy(helper.logged("dbg", "^posting email, password, languages%[%] to z%-lib%.example$"))
             for _, log in ipairs(helper.state.logs) do
                 for i = 2, #log do
                     assert.is_nil(tostring(log[i]):find("p@ss", 1, true))

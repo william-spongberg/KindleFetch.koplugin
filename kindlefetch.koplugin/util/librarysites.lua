@@ -7,6 +7,9 @@ local LibrarySites = {}
 -- each site's libraries, each { path = ..., login = { username = ..., password = ... } }, or no login if it needs none
 local sites = {}
 
+-- how long a part of a library's address has to be to be hidden as if it were a key, e.g. Kavita's "/api/opds/<key>"
+local MIN_KEY_LENGTH = 16
+
 -- where url is on its site, without what's asked of it, e.g. "/opds" of "http://nas:8080/opds?library_id=Books"
 local function pathOf(url)
     return (StringUtil.pathOf(url):gsub("?.*$", ""))
@@ -17,6 +20,12 @@ function LibrarySites.addBeside(url, login)
     local site = StringUtil.siteOf(url)
     if not site then
         return false
+    end
+    -- hidden wherever it's logged, as sites can say the address they were asked for back
+    for part in StringUtil.pathOf(url):gmatch("[^/?&=]+") do
+        if #part >= MIN_KEY_LENGTH then
+            LogUtil.hide(part)
+        end
     end
     local library = { path = pathOf(url) }
     if type(login) == "table" and StringUtil.assertValidString(login.username) then

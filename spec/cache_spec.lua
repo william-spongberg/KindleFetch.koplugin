@@ -31,6 +31,20 @@ describe("KindleFetchCache", function()
         assert.is_nil(cache:get("missing"))
     end)
 
+    -- as books found in a library have its address, which can have a key in it
+    it("logs what's looked up, but not what's stored", function()
+        local cache = newCache()
+        local books = { { image_url = "http://nas:5000/api/opds/KEY/cover.jpg" } }
+        cache:set(books, "dune")
+        cache:get("dune")
+        assert.is_truthy(helper.logged("dbg", "^cache hit for key: dune$"))
+        for _, log in ipairs(helper.state.logs) do
+            for i = 3, #log do
+                assert.are_not.equal("table", type(log[i]))
+            end
+        end
+    end)
+
     it("saves entries to its settings file", function()
         newCache():set("value", "key")
         assert.are.same({ key = { timestamp = 1000000, seq = 1, value = "value" } }, cacheFile())

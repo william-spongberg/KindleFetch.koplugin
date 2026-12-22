@@ -96,4 +96,16 @@ describe("LibrarySites", function()
         require("util.logutil").warn("could not log in with hunter22")
         assert.are.same({ "warn", "KindleFetch:", "could not log in with ***" }, helper.state.logs[1])
     end)
+
+    -- e.g. in a page that says there's nothing at the address it was asked for
+    it("never logs a key in an address", function()
+        LibrarySites.add("http://nas:5000/api/opds/5f0b2c3d-1a2b-4c5d/series?apikey=0123456789abcdef0123")
+        require("util.logutil").warn(
+            "Cannot GET /api/opds/5f0b2c3d-1a2b-4c5d/series?apikey=0123456789abcdef0123 on nas"
+        )
+        assert.are.same(
+            { "warn", "KindleFetch:", "Cannot GET /api/opds/***/series?apikey=*** on nas" },
+            helper.state.logs[1]
+        )
+    end)
 end)

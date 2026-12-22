@@ -166,7 +166,7 @@ function KindleFetchCache:get(...)
         return nil
     end
 
-    LogUtil.debug("cache hit for key:", key, "returned", entry.value)
+    LogUtil.debug("cache hit for key:", key)
     return entry.value
 end
 
@@ -190,7 +190,7 @@ function KindleFetchCache:put(value, ...)
         value = value,
     }
 
-    LogUtil.debug("stored cache entry:", key, "with", value)
+    LogUtil.debug("stored cache entry:", key)
 end
 
 function KindleFetchCache:set(value, ...)
