@@ -217,6 +217,35 @@ describe("Transfer", function()
             assert.are.equal(0, #helper.state.scheduled)
         end)
 
+        -- as names can't be looked up yet, or its server is still starting, whatever had arrived when Wi-Fi went off
+        it("tries again where the server can't be reached on carrying on, but not to begin with", function()
+            for _, exit_code in ipairs({ 6, 7 }) do
+                for _, arrived in ipairs({ 1000, 0 }) do
+                    spawned, results = {}, {}
+                    local dune = transfer()
+                    dune:download(LINK)
+                    curlWrote(arrived)
+                    dune:pause("Wi-Fi went off")
+                    dune:resume()
+                    curlWrote(arrived, exit_code)
+                    helper.tick()
+                    assert.are.equal("The connection dropped, trying again...", widget.text)
+                    helper.tick()
+                    assert.is_true(spawned[3].resume)
+                    curlWrote(2000, 0)
+                    helper.runScheduled()
+                    assert.are.same({ { ok = true } }, results)
+                end
+
+                spawned, results = {}, {}
+                transfer():download(LINK)
+                curlWrote(0, exit_code)
+                helper.runScheduled()
+                assert.are.equal(1, #spawned)
+                assert.is_false(results[1].ok)
+            end
+        end)
+
         it("can be cancelled before it carries on", function()
             local dune = transfer()
             dune:download(LINK)

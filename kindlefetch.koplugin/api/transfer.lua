@@ -35,8 +35,9 @@ local STALL_NOTICE_TIME = 10
 local MAX_BUSY_WAIT = 30
 -- what curl gives up with when the book's server doesn't answer or stops sending, rather than e.g. storage being full
 local SERVER_FAILURES = { [6] = true, [7] = true, [28] = true, [52] = true, [56] = true }
--- and when the connection drops partway, which it doesn't try again after itself, how many times to carry on from there
-local DROPPED = { [16] = true, [18] = true, [52] = true, [56] = true, [92] = true }
+-- and when the connection drops partway, or can't be made again yet, as Wi-Fi has just come back, which it doesn't try
+-- again after itself, how many times to carry on from there
+local DROPPED = { [6] = true, [7] = true, [16] = true, [18] = true, [52] = true, [56] = true, [92] = true }
 local MAX_DROPS = 2
 -- what it ends with when it couldn't be written: all, part or none of it arriving
 local STORAGE_FAILURES = { [0] = true, [18] = true, [23] = true }
@@ -208,6 +209,7 @@ function Transfer:resume()
     self.awaiting_wifi = false
     self.on_pause()
     self.carry_on = true
+    self.resumed = true
     self.quiet_polls = 0
     FileUtil.removeFile(self.process.exit_file)
     local started, err = self:spawn()
@@ -525,13 +527,16 @@ function Transfer:poll()
 
         -- Wi-Fi went off unannounced, not the site failing: carry on once it's back, as trying again now can't work
         if (SERVER_FAILURES[exit_code] or DROPPED[exit_code]) and not NetworkMgr:isConnected() then
+            -- (which is a fresh start)
+            self.drops = 0
             self:pause("Wi-Fi is off")
             self:pollIn(RECONNECT_POLL_INTERVAL)
             return
         end
 
         -- the connection dropped partway, so carry on from there in a moment
-        if DROPPED[exit_code] and final_size and final_size > 0 and self.drops < MAX_DROPS then
+        local partway = self.resumed or final_size and final_size > 0
+        if DROPPED[exit_code] and partway and self.drops < MAX_DROPS then
             self.drops = self.drops + 1
             self:pause("the connection dropped", _("The connection dropped, trying again..."))
             self:pollIn(RECONNECT_POLL_INTERVAL)
