@@ -125,16 +125,28 @@ end
 
 -- what a Kindle's own curl fails with when connecting to Library Genesis, which it's too old to
 local TLS_ERRORS = { [35] = true, [51] = true, [58] = true, [59] = true, [60] = true, [77] = true, [83] = true }
+-- and of those, what it fails with when it turns the site's certificate down, as it may not be the site that answered
+local CERTIFICATE_ERRORS = { [51] = true, [60] = true, [83] = true }
 CurlUtil.OUTDATED_ERROR = Errors.OUTDATED_CURL
 
--- whether what went wrong was connecting securely, as when the device's clock is wrong and certificates seem invalid
-function CurlUtil.isTlsFailure(err)
-    for exit_code in pairs(TLS_ERRORS) do
+-- whether err is what one of these exit codes means
+local function isOneOf(err, exit_codes)
+    for exit_code in pairs(exit_codes) do
         if err == CurlUtil.getErrorMeaning(exit_code) then
             return true
         end
     end
     return false
+end
+
+-- whether what went wrong was connecting securely, as when the device's clock is wrong and certificates seem invalid
+function CurlUtil.isTlsFailure(err)
+    return isOneOf(err, TLS_ERRORS)
+end
+
+-- whether what went wrong was the site's certificate, which someone else answering in its place wouldn't have
+function CurlUtil.isCertificateFailure(err)
+    return isOneOf(err, CERTIFICATE_ERRORS)
 end
 
 -- what went wrong for curl to exit with exit_code, or on a Kindle with too old a curl, that and how to update it

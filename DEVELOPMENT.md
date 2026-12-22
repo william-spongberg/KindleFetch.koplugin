@@ -203,7 +203,7 @@ kindlefetch.koplugin/
 
 ### Networking
 
-- Pages and files are fetched with **curl** in the background where it's available and can connect securely, so KOReader stays responsive and searches can be cancelled. Otherwise KindleFetch falls back to **KOReader's own HTTP**, which blocks KOReader until each request finishes, so sites are then searched one after another.
+- Pages and files are fetched with **curl** in the background where it's available and can connect securely, so KOReader stays responsive and searches can be cancelled. Otherwise KindleFetch falls back to **KOReader's own HTTP**, which blocks KOReader until each request finishes, so sites are then searched one after another. KOReader's HTTP may not check certificates, so once curl has rejected one, logins are only sent with curl.
 - Everything goes through KOReader's HTTP proxy when it's set. Proxy settings, forms, cookies and logins are passed to curl in a file, never on its command line.
 - Hosts on the local network (e.g. `192.168.1.10` or `nas.local`) skip the proxy and encrypted DNS, and time out after 5 seconds.
 

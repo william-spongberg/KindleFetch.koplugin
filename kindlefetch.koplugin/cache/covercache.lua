@@ -9,6 +9,7 @@ local HttpUtil = require("util.httputil")
 local BackgroundProcess = require("util.backgroundprocess")
 local FileCheck = require("util.filecheck")
 local LibrarySites = require("util.librarysites")
+local Request = require("util.request")
 local StringUtil = require("util.stringutil")
 local LogUtil = require("util.logutil")
 local Guard = require("util.guard")
@@ -233,7 +234,8 @@ end
 
 -- with curl, or KOReader's own HTTP where it can't (see HttpUtil.transport), as a Kobo may have no curl at all (#63)
 local function startDownloads(download_urls, filepaths, parallel_jobs, on_progress, on_done)
-    local pid, exit_file, config_file, err = HttpUtil.transport().startDownloadMany(download_urls, filepaths, {
+    local transport = HttpUtil.transport(Request.batch(download_urls))
+    local pid, exit_file, config_file, err = transport.startDownloadMany(download_urls, filepaths, {
         parallel_jobs = parallel_jobs,
         connect_timeout = 15,
         stall_time = COVER_STALL_TIME,

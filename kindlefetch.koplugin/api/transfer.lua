@@ -74,7 +74,8 @@ end
 
 -- start the download in the background with curl, or KOReader's HTTP where a device has none, as a Kobo can (#63)
 function Transfer:spawn()
-    local pid, exit_file_or_err = HttpUtil.transport().startDownload(Request.new(self.download_url), self.part_path, {
+    local request = Request.new(self.download_url)
+    local pid, exit_file_or_err = HttpUtil.transport(request).startDownload(request, self.part_path, {
         headers_file = self.headers_file,
         stall_time = DOWNLOAD_STALL_TIME,
         -- (which KOReader's HTTP can't, starting from the beginning)

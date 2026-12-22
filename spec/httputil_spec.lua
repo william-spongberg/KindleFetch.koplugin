@@ -311,6 +311,47 @@ describe("HttpUtil", function()
                 assert.is_true(require("util.curlversion").canFetch())
             end)
 
+            describe("as it turned the certificate down", function()
+                local LOGIN = { form = { { "email", "a@b.c" }, { "password", "secret" } } }
+
+                -- as whoever answered may not be the site, and KOReader's HTTP may not check the certificate
+                it("doesn't send a login with KOReader's own HTTP instead", function()
+                    for exit_code, said in pairs({
+                        [51] = "the site's TLS certificate isn't for its address",
+                        [60] = "TLS certificate verification failed",
+                        [83] = "TLS certificate issuer check failed",
+                    }) do
+                        curlAnswers(function()
+                            return nil, nil, exit_code
+                        end)
+                        for _, opts in ipairs({ LOGIN, { cookies = "remix_userid=1; remix_userkey=abc" } }) do
+                            local body, err = HttpUtil.getBody("https://z-lib.example/eapi/user/login", opts)
+                            assert.is_nil(body)
+                            assert.are.equal(said, err)
+                        end
+                    end
+                    assert.are.equal(0, #requests)
+                end)
+
+                it("still sends it with curl once pages without one are fetched with KOReader's own HTTP", function()
+                    curlAnswers(function()
+                        return nil, nil, 60
+                    end)
+                    for i = 1, 3 do
+                        respond({ "<html>page " .. i .. "</html>", 1, 200 })
+                        assert.is_truthy(HttpUtil.getBody("https://libgen.example/" .. i))
+                    end
+                    assert.is_false(require("util.curlversion").canFetch())
+                    assert.is_nil(HttpUtil.getBody("https://z-lib.example/eapi/user/login", LOGIN))
+                    assert.are.equal(3, #requests)
+                    assert.are.equal(4, #fetches)
+
+                    require("util.librarysites").add("https://nas/opds", { username = "will", password = "secret" })
+                    local request = require("util.request").new("https://nas/get/epub/2")
+                    assert.are.equal(require("util.curltransport"), HttpUtil.transport(request))
+                end)
+            end)
+
             it("keeps fetching pages with curl when it connects in between", function()
                 for i = 1, 4 do
                     if i == 3 then
