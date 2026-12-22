@@ -118,6 +118,8 @@ Books that arrive later, from a slower site or from **Load more**, follow the sa
 | Clear Cache | Forget saved searches, mirrors and covers | — |
 | Go back to v… | Roll back to the version before the last update | — |
 
+In the lists of languages and types, **Untick all** clears every tick, and tapping a heading ticks or unticks its whole group.
+
 <img width="350" alt="Choosing the download folder" src="docs/screenshots/18-settings-download-folder.png" /> <img width="350" alt="Preferred languages" src="docs/screenshots/19-settings-languages.png" /> <img width="350" alt="Preferred file types" src="docs/screenshots/20-settings-file-types.png" /> <img width="350" alt="Preferred book types" src="docs/screenshots/21-settings-book-types.png" /> <img width="350" alt="How long searches are kept" src="docs/screenshots/23-settings-cache.png" /> <img width="350" alt="Search results without covers" src="docs/screenshots/17-search-results-without-covers.png" />
 
 If a site has books but none match your languages and file types, KindleFetch says so and offers to change them, keep searching or choose other sites. Internet Archive only has EPUB, MOBI, PDF, DJVU, TXT, CBZ and CBR.

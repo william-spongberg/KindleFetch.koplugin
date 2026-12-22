@@ -849,6 +849,12 @@ local CONSTANT_MODULES = {
             return { name = name, size = size }
         end,
     },
+    ["ui/rendertext"] = {
+        -- at 5px a character
+        getSubTextByWidth = function(_, text, _face, width)
+            return text:sub(1, math.floor(width / 5))
+        end,
+    },
     ["ui/size"] = {
         padding = { small = 2, default = 5, large = 10 },
         border = { thin = 1, default = 1, window = 2 },

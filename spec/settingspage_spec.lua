@@ -50,6 +50,9 @@ describe("SettingsPage", function()
         helper.state.settings_files[data_dir .. "/settings/kindlefetch_settings.lua"] = {
             download_dir = helper.abs(data_dir),
         }
+        helper.stubs.Menu.getItemFontSize = function()
+            return 18
+        end
         Settings = require("settings.settings")
         SettingsPage = require("settings.settingspage")
     end)
@@ -87,6 +90,15 @@ describe("SettingsPage", function()
         -- in the order they're listed in
         assert.are.equal("Preferred File Types: epub, pdf", lastMenu().item_table[6].text)
         assert.are.equal("Preferred Book Types: Fiction, Non-fiction", lastMenu().item_table[7].text)
+    end)
+
+    it("names those that aren't chosen, where that's shorter", function()
+        Settings:setPreferredFileTypes({ "epub", "mobi" })
+        Settings:setPreferredBookTypes({ "fiction", "nonfiction", "comics", "magazines", "articles" })
+        SettingsPage:showSettings()
+
+        assert.are.equal("Preferred File Types: epub, mobi", lastMenu().item_table[6].text)
+        assert.are.equal("Preferred Book Types: All but Standards", lastMenu().item_table[7].text)
     end)
 
     -- such as Calibre's content server (see LibrarySettings)
@@ -360,9 +372,27 @@ describe("SettingsPage", function()
             tap("Preferred Languages")
 
             local texts = itemTexts(lastMenu())
+            assert.are.equal("Untick all", table.remove(texts, 1))
             assert.are.equal(#Settings:getAvailableLanguages(), #texts)
             assert.are.equal("☑ English", texts[1])
             assert.are.equal("☐ Spanish", texts[2])
+        end)
+
+        -- rather than on any of eight pages
+        it("lists those ticked first, staying where they are as they're ticked", function()
+            Settings:setPreferredLanguages({ "fr", "cy" })
+            SettingsPage:changeLanguages()
+            local function first()
+                return { unpack(itemTexts(lastMenu()), 2, 5) }
+            end
+            assert.are.same({ "☑ French", "☑ Welsh", "☐ English", "☐ Spanish" }, first())
+            tap("Welsh")
+            tap("Spanish")
+            assert.are.same({ "☑ French", "☐ Welsh", "☐ English", "☑ Spanish" }, first())
+
+            -- and are saved in the same order whichever were ticked first, as searches are saved by them
+            lastMenu().onClose()
+            assert.are.same({ "es", "fr" }, Settings:getPreferredLanguages())
         end)
 
         it("are saved when the menu is closed", function()
@@ -557,11 +587,52 @@ describe("SettingsPage", function()
             tap("Preferred File Types")
 
             local menu = lastMenu()
-            assert.are.equal("── Ebooks ──", menu.item_table[1].text)
-            assert.is_false(menu.item_table[1].enabled)
+            assert.are.equal("☑ Ebooks", menu.item_table[2].text)
             -- every one is ticked by default
-            assert.are.equal("☑ epub", menu.item_table[2].text)
-            assert.are.equal("☑ mobi", menu.item_table[3].text)
+            assert.are.equal("☑ epub", menu.item_table[3].text)
+            assert.are.equal("☑ mobi", menu.item_table[4].text)
+        end)
+
+        it("are ticked and unticked a category at a time", function()
+            Settings:setPreferredFileTypes({ "epub", "pdf" })
+            SettingsPage:changeFileTypes()
+            local menu = lastMenu()
+            local ebooks = menu.item_table[2]
+            assert.are.same({ "☐ Ebooks", "1 of 5" }, { ebooks.text, ebooks.mandatory })
+
+            tap("Ebooks")
+            tap("Documents")
+            ebooks = menu.item_table[2]
+            assert.are.equal("☑ Ebooks", ebooks.text)
+            assert.is_nil(ebooks.mandatory)
+            tap("Documents")
+            menu.onClose()
+            assert.are.same({ "epub", "mobi", "azw", "fb2", "prc" }, Settings:getPreferredFileTypes())
+        end)
+
+        -- which took 20 taps
+        it("can all be unticked at once, to tick only one", function()
+            SettingsPage:changeFileTypes()
+            tap("Untick all")
+            local menu = lastMenu()
+            -- saying why that can't be left like that
+            assert.are.equal("Tick all", menu.item_table[1].text)
+            assert.are.equal("Select at least one file type", menu.item_table[1].mandatory)
+            menu.onClose()
+            assert.is_false(helper.wasClosed(menu))
+
+            tap("epub")
+            assert.are.equal("Untick all", menu.item_table[1].text)
+            assert.is_nil(menu.item_table[1].mandatory)
+            menu.onClose()
+            assert.is_true(helper.wasClosed(menu))
+            assert.are.same({ "epub" }, Settings:getPreferredFileTypes())
+
+            SettingsPage:changeFileTypes()
+            tap("Untick all")
+            tap("Tick all")
+            lastMenu().onClose()
+            assert.are.equal(21, #Settings:getPreferredFileTypes())
         end)
 
         it("are saved when the menu is closed", function()
@@ -613,7 +684,7 @@ describe("SettingsPage", function()
         it("are saved when the menu is closed", function()
             SettingsPage:showSettings()
             tap("Preferred Book Types")
-            assert.are.equal("☑ Fiction", lastMenu().item_table[1].text)
+            assert.are.equal("☑ Fiction", lastMenu().item_table[2].text)
 
             tap("☑ Non-fiction")
             tap("☑ Comics")

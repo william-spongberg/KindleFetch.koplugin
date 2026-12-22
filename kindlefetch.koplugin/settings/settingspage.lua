@@ -3,6 +3,8 @@ local UIManager = require("ui/uimanager")
 local ConfirmBox = require("ui/widget/confirmbox")
 local DownloadMgr = require("ui/downloadmgr")
 local Menu = require("ui/widget/menu")
+local Font = require("ui/font")
+local RenderText = require("ui/rendertext")
 local Screen = require("device").screen
 local NotifyUtil = require("util.notifyutil")
 local SearchCache = require("cache.searchcache")
@@ -37,6 +39,16 @@ local function formatDays(days)
     return T(N_("1 day", "%1 days", days), days)
 end
 
+-- what's shown on the right in a menu, cut short as KOReader's would leave no room for the label beside it
+local function fitValue(text)
+    local per_page = G_reader_settings:readSetting("items_per_page") or 14
+    local font_size = G_reader_settings:readSetting("items_font_size") or Menu.getItemFontSize(per_page)
+    -- (in the font the menu shows it in)
+    local face = Font:getFace("infont", font_size - 4)
+    local fits = RenderText:getSubTextByWidth(text, face, math.floor(Screen:getWidth() / 2))
+    return fits == text and text or fits .. "…"
+end
+
 -- the most of a folder's path that's shown, which is about as much as fits beside its label
 local MAX_FOLDER_LENGTH = 32
 
@@ -56,28 +68,23 @@ function SettingsPage.shortenFolder(path)
     return "…" .. shortened
 end
 
--- the names of the chosen choices (each with its text and the code it's saved as), or All when every one is
+-- the names of the chosen choices (each with its text and the code it's saved as), All, or All but the rest if shorter
 local function describeChosen(choices, chosen)
     local is_chosen = {}
     for __, code in ipairs(chosen) do
         is_chosen[code] = true
     end
-    local names = {}
-    for __, choice in ipairs(choices) do
-        if choice.code and is_chosen[choice.code] then
-            table.insert(names, choice.text)
-        end
-    end
-    local available = 0
+    local names, others = {}, {}
     for __, choice in ipairs(choices) do
         if choice.code then
-            available = available + 1
+            table.insert(is_chosen[choice.code] and names or others, choice.text)
         end
     end
-    if #names == available then
+    if #others == 0 then
         return _("All")
     end
-    return table.concat(names, ", ")
+    local named, all_but = table.concat(names, ", "), T(_("All but %1"), table.concat(others, ", "))
+    return #all_but < #named and all_but or named
 end
 
 -- the file types that can be chosen, under a heading for each kind
@@ -440,31 +447,83 @@ function SettingsPage:changeDownloadFolder()
 end
 
 -- a menu of choices to tick, saved on closing, kept open while none are or save returns false, then on_closed(changed)
-function SettingsPage:tickSeveral(title, choices, ticked, save, none_text, on_closed)
+function SettingsPage:tickSeveral(title, choices, ticked, save, none_text, on_closed, ticked_first)
     local this = self
     local selected = {}
     for __, code in ipairs(ticked) do
         selected[code] = true
     end
 
+    -- the codes of every choice, and of those under each heading
+    local codes, under, heading = {}, {}, nil
+    for __, choice in ipairs(choices) do
+        if choice.heading then
+            heading = choice
+            under[heading] = {}
+        else
+            table.insert(codes, choice.code)
+            if heading then
+                table.insert(under[heading], choice.code)
+            end
+        end
+    end
+    -- in the order they're listed in, which stays the same as they're ticked
+    local listed = choices
+    if ticked_first then
+        local rest = {}
+        listed = {}
+        for __, choice in ipairs(choices) do
+            table.insert(selected[choice.code] and listed or rest, choice)
+        end
+        for __, choice in ipairs(rest) do
+            table.insert(listed, choice)
+        end
+    end
+
+    local function countTicked(of)
+        local count = 0
+        for __, code in ipairs(of) do
+            count = count + (selected[code] and 1 or 0)
+        end
+        return count
+    end
+
     local menu
     local function items()
         local item_table = {}
-        for __, choice in ipairs(choices) do
+        local function add(item, changes, tick)
+            item.callback = function()
+                for __, code in ipairs(changes) do
+                    selected[code] = tick
+                end
+                -- tick them in the menu that's open, which stays on the page it's on
+                menu:switchItemTable(nil, items(), -1)
+            end
+            table.insert(item_table, item)
+        end
+
+        if #codes > 2 then
+            local none = countTicked(codes) == 0
+            add({
+                text = none and _("Tick all") or _("Untick all"),
+                bold = true,
+                -- as it can't be left like that
+                mandatory = none and fitValue(none_text) or nil,
+            }, codes, none)
+        end
+        for __, choice in ipairs(listed) do
             if choice.heading then
-                table.insert(item_table, {
-                    text = "── " .. choice.heading .. " ──",
-                    enabled = false,
-                })
+                local count, total = countTicked(under[choice]), #under[choice]
+                add({
+                    text = string.format("%s %s", count == total and "☑" or "☐", choice.heading),
+                    bold = true,
+                    mandatory = count > 0 and count < total and T(_("%1 of %2"), count, total) or nil,
+                }, under[choice], count < total)
             else
-                table.insert(item_table, {
+                add({
                     text = string.format("%s %s", selected[choice.code] and "☑" or "☐", choice.text),
-                    callback = function()
-                        selected[choice.code] = not selected[choice.code]
-                        -- tick it in the menu that's open, which stays on the page it's on
-                        menu:switchItemTable(nil, items(), -1)
-                    end,
-                })
+                    indent = heading and Screen:scaleBySize(20) or nil,
+                }, { choice.code }, not selected[choice.code])
             end
         end
         return item_table
@@ -522,7 +581,9 @@ function SettingsPage:changeLanguages(on_closed)
             saved(KindleFetchSettings:setPreferredLanguages(languages))
         end,
         _("Select at least one language"),
-        on_closed
+        on_closed,
+        -- rather than on any of eight pages of them
+        true
     )
 end
 
