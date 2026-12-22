@@ -349,6 +349,17 @@ describe("Downloader", function()
             assert.is_nil(Downloader.active_downloads[other_edition.id])
         end)
 
+        -- as a FAT card takes them for one name, so both wrote to one .part file, leaving a damaged book
+        it("doesn't download two books to names that only differ in capitals at once", function()
+            download()
+            local other_edition = { source = "libgen", id = fixtures.MESSIAH.md5, title = "DUNE", file_type = "epub" }
+            Downloader:downloadBook(other_edition, data_dir .. "/DUNE.epub", onResult)
+            prompts[2].on_download(data_dir .. "/DUNE.epub")
+
+            assert.matches("^another book is already downloading as DUNE%.epub", results[1].err)
+            assert.are.equal(1, #spawned)
+        end)
+
         it("shows the progress again when a book that is already downloading is chosen", function()
             download()
             local widget = progress()

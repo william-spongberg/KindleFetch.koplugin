@@ -10,6 +10,7 @@ local Transfer = require("api.transfer")
 local BackgroundTask = require("ui.backgroundtask")
 local HttpUtil = require("util.httputil")
 local FileUtil = require("util.fileutil")
+local StringUtil = require("util.stringutil")
 local Sites = require("api.sites")
 local CoverCache = require("cache.covercache")
 local Errors = require("util.errors")
@@ -204,9 +205,10 @@ function Downloader:cantDownloadTo(filepath)
         LogUtil.warn("can't download to", folder, "as", err)
         return T(_("books can't be saved in %1, as %2, so choose another folder"), folder, err)
     end
-    local taken = false
+    -- (whatever their capitals, as most e-readers' storage and SD cards ignore them)
+    local taken, wanted = false, StringUtil.lower(filepath)
     for __, download in pairs(self.active_downloads) do
-        taken = taken or download.filepath == filepath
+        taken = taken or StringUtil.lower(download.filepath) == wanted
     end
     if taken then
         LogUtil.warn("another book is already downloading to", filepath)
