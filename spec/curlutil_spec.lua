@@ -46,6 +46,8 @@ describe("CurlUtil", function()
         assert.are.equal("could not resolve host", CurlUtil.getErrorMeaning(6))
         assert.are.equal("TLS certificate verification failed", CurlUtil.getErrorMeaning(60))
         assert.are.equal("the site can't carry on from where the download stopped", CurlUtil.getErrorMeaning(33))
+        -- e.g. gzip that isn't, which has nothing to do with the connection
+        assert.are.equal("the site's answer couldn't be read", CurlUtil.getErrorMeaning(61))
         -- downloads need curl, which not every e-reader has
         assert.are.equal("curl isn't installed on this device", CurlUtil.getErrorMeaning(127))
         assert.are.equal("curl can't be run on this device", CurlUtil.getErrorMeaning(126))
