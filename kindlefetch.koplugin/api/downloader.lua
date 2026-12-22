@@ -1,6 +1,7 @@
 local UIManager = require("ui/uimanager")
 local BD = require("ui/bidi")
 local NetworkMgr = require("ui/network/manager")
+local Connection = require("ui.connection")
 local Device = require("device")
 local PluginShare = require("pluginshare")
 local ConfirmBox = require("ui/widget/confirmbox")
@@ -305,7 +306,7 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
                 return
             end
             -- when set to ignore Wi-Fi being off, KOReader waits without a word, and gives up after a while
-            if not NetworkMgr:isConnected() and G_reader_settings:readSetting("wifi_enable_action") == "ignore" then
+            if Connection.isIgnored() then
                 self:_startOnceConnected(book, confirmed_filepath, done, { overwrite = overwrite })
                 return
             end

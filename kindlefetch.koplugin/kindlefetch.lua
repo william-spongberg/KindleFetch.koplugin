@@ -10,6 +10,7 @@ local KindleFetchSettings = require("settings.settings")
 local SettingsPage = require("settings.settingspage")
 local Diagnostics = require("ui.diagnostics")
 local NetworkMgr = require("ui/network/manager")
+local Connection = require("ui.connection")
 local StringUtil = require("util.stringutil")
 local Isbn = require("util.isbn")
 local Sites = require("api.sites")
@@ -265,7 +266,7 @@ function KindleFetch:init()
 end
 
 function KindleFetch:checkForUpdates()
-    NetworkMgr:runWhenConnected(function()
+    Connection.run(function()
         NotifyUtil.info(_("Checking for updates..."))
         CurlUpdater.checkVersion(true)
         PluginUpdater.checkForUpdates(true)
@@ -846,7 +847,7 @@ function KindleFetch:canSearchNow(query, pages, retry)
     if NetworkMgr:isConnected() or MultiSearch.isCached(query, pages, self.box.scope) then
         return true
     end
-    NetworkMgr:runWhenConnected(self:whileWanted(query, retry))
+    Connection.run(self:whileWanted(query, retry))
     return false
 end
 

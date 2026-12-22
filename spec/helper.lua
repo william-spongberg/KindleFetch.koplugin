@@ -642,6 +642,10 @@ local function createStubs(state)
             self.prompted = "turn wifi on"
             self.when_connected = callback
         end,
+        -- without asking first
+        turnOnWifiAndWaitForConnection = function(self, callback)
+            self.when_connected = callback
+        end,
     }
 
     stubs.event = {

@@ -1,6 +1,6 @@
 local MultiInputDialog = require("ui/widget/multiinputdialog")
 local UIManager = require("ui/uimanager")
-local NetworkMgr = require("ui/network/manager")
+local Connection = require("ui.connection")
 local HttpUtil = require("util.httputil")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
@@ -20,7 +20,7 @@ local last_email
 
 -- log in, turning wifi on if need be, saying so until Z-Library answers, with a Cancel, then calling on_logged_in
 function ZlibLogin.login(email, password, on_logged_in)
-    NetworkMgr:runWhenConnected(function()
+    Connection.run(function()
         BackgroundTask.withMessage("logging in to Z-Library", _("Logging in to Z-Library..."), function()
             return Guard.pcall("logging in to Z-Library", ZlibAccount.login, ZlibAccount, email, password)
         end, function(ok, logged_in, err)

@@ -1,5 +1,6 @@
 local NetworkMgr = require("ui/network/manager")
 local SecondTap = require("ui.secondtap")
+local Connection = require("ui.connection")
 local ConfirmBox = require("ui/widget/confirmbox")
 local KindleFetchSettings = require("settings.settings")
 local SettingsPage = require("settings.settingspage")
@@ -74,7 +75,7 @@ ErrorFixes.FIXES = {
             return {
                 text = _("Turn on Wi-Fi"),
                 callback = function()
-                    NetworkMgr:runWhenConnected(retry)
+                    Connection.turnOn(retry)
                 end,
             }
         end
