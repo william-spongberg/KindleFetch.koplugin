@@ -347,6 +347,25 @@ function SettingsPage:changeCacheExpiry(title, current_days, save)
     UIManager:show(menu)
 end
 
+-- what's wrong with a proxy's address, or nil where KOReader and curl can both go through it: an http one with a port
+local function proxyProblem(address)
+    local scheme, rest = address:match("^(%a[%w+.-]*)://(.*)$")
+    if scheme and scheme:lower() ~= "http" then
+        return _("Only a proxy whose address starts with http:// can be used, e.g. http://proxy.example:8080")
+    end
+    -- (after who it's logged into as)
+    local server = (rest or ""):gsub("^[^/]*@", ""):match("^([^/]*)/?$")
+    if not server or not server:find("^[^:]") then
+        return _("Enter the proxy's address, e.g. http://proxy.example:8080")
+    end
+    local host, port = server:match("^(.+):(%d+)$")
+    port = tonumber(port)
+    -- (one with colons in it is an IPv6 address, in brackets)
+    if not port or port < 1 or port > 65535 or not (host:find("^[^%s:]+$") or host:find("^%[[%x:.]+%]$")) then
+        return _("End the proxy's address with its port, from 1 to 65535, e.g. http://proxy.example:8080")
+    end
+end
+
 -- set or turn off KOReader's HTTP proxy, as its network settings do, which Kindle Fetch goes through (see ProxyUtil)
 function SettingsPage:changeProxy()
     local this = self
@@ -380,8 +399,9 @@ function SettingsPage:changeProxy()
                     is_enter_default = true,
                     callback = function()
                         local proxy = StringUtil.trim(dialog:getInputText())
-                        if not proxy:find("^%a[%w+.-]*://[^%s/]+") then
-                            NotifyUtil.info(_("Enter the proxy's address, e.g. http://proxy.example:8080"))
+                        local problem = proxyProblem(proxy)
+                        if problem then
+                            NotifyUtil.info(problem)
                             return
                         end
                         UIManager:close(dialog)

@@ -359,17 +359,51 @@ describe("SettingsPage", function()
             assert.are.equal("Off", value("HTTP Proxy"))
         end)
 
-        it("only turns on what's an address", function()
+        -- as KOReader's own setting refuses, being what the whole of KOReader then goes through
+        it("only turns on what could be a proxy, saying what's wrong with the address", function()
             SettingsPage:showSettings()
             tap("Advanced")
             tap("HTTP Proxy")
             local dialog = helper.lastShown()
-            dialog.input_text = "proxy.example:8080"
-            button(dialog, "Turn on").callback()
-
+            for address, problem in pairs({
+                [""] = "^Enter the proxy's address",
+                ["http://"] = "^Enter the proxy's address",
+                ["http://:8080"] = "^Enter the proxy's address",
+                ["proxy.example:8080"] = "^Enter the proxy's address",
+                ["http://proxy.example"] = "with its port",
+                ["http://reader:123@proxy.example"] = "with its port",
+                ["http://[::1]"] = "with its port",
+                ["http://proxy.example:0"] = "with its port",
+                ["http://proxy.example:99999"] = "with its port",
+                ["http://proxy.example:80 80"] = "with its port",
+                ["http://proxy.example:80:80"] = "with its port",
+                -- which KOReader would talk to as if it were an http one
+                ["ftp://proxy.example:8080"] = "starts with http://",
+                ["socks5://proxy.example:1080"] = "starts with http://",
+            }) do
+                helper.state.shown = {}
+                dialog.input_text = address
+                button(dialog, "Turn on").callback()
+                -- (too long for a notification)
+                assert.matches(
+                    problem,
+                    helper.lastShown() and helper.lastShown().text or helper.lastNotification(),
+                    address
+                )
+            end
             assert.is_false(helper.wasClosed(dialog))
             assert.is_nil(require("socket.http").PROXY)
-            assert.are.equal("Enter the proxy's address, e.g. http://proxy.example:8080", helper.lastNotification())
+        end)
+
+        it("turns on a proxy at an IPv6 address, or with a slash after it", function()
+            for _, address in ipairs({ "http://[::1]:8080", "HTTP://192.168.1.2:3128/" }) do
+                SettingsPage:showSettings()
+                tap("Advanced")
+                tap("HTTP Proxy")
+                helper.lastShown().input_text = address
+                button(helper.lastShown(), "Turn on").callback()
+                assert.are.equal(address, require("socket.http").PROXY)
+            end
         end)
     end)
 
