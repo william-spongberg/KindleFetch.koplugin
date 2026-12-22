@@ -241,7 +241,8 @@ function Downloader:cantDownloadTo(filepath)
     end
 end
 
--- open_existing, if given, is called with the path of a book already there, to read it rather than download it again
+-- callback is given whether it downloaded, why not, where to (the path chosen, if it didn't), and whether it was hidden
+-- and renamed; open_existing, if given, the path of a book already there, to read rather than download again
 function Downloader:downloadBook(book, filepath, callback, open_existing)
     callback = callback or function() end
 
@@ -261,6 +262,9 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
 
     -- show download prompt to let user choose folder and confirm
     local prompt = DownloadPrompt.new(book, filepath, function(confirmed_filepath)
+        local function done(ok, err, saved_filepath, ...)
+            callback(ok, err, saved_filepath or confirmed_filepath, ...)
+        end
         -- before the link is looked up, which can count as one of the few downloads Z-Library allows a day
         local function canStart()
             if self:showDownload(book.id) then
@@ -268,7 +272,7 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
             end
             local err = self:cantDownloadTo(confirmed_filepath)
             if err then
-                callback(false, err)
+                done(false, err)
             end
             return not err
         end
@@ -278,14 +282,14 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
             end
             -- when set to ignore Wi-Fi being off, KOReader waits without a word, and gives up after a while
             if not NetworkMgr:isConnected() and G_reader_settings:readSetting("wifi_enable_action") == "ignore" then
-                self:_startOnceConnected(book, confirmed_filepath, callback, overwrite)
+                self:_startOnceConnected(book, confirmed_filepath, done, overwrite)
                 return
             end
             -- turning on wifi first if need be, as KOReader is set up to (it says so itself if it can't connect)
             NetworkMgr:runWhenConnected(function()
                 -- (again, as the book may have been chosen again since, and both would write to one .part file)
                 if canStart() then
-                    self:_startDownloadInBackground(book, confirmed_filepath, callback, false, nil, nil, overwrite)
+                    self:_startDownloadInBackground(book, confirmed_filepath, done, false, nil, nil, overwrite)
                 end
             end)
         end
@@ -418,13 +422,17 @@ function Downloader:addFinished(book, filepath)
     end
 end
 
--- remember a book that failed with err, until it's tried again or KOReader is closed, for doing that from Downloads
-function Downloader:addFailed(book, err)
-    table.insert(
-        self.finished_downloads,
-        1,
-        { id = book.id, title = book.display_title or book.title, failed = true, err = err, book = book }
-    )
+-- remember a book that failed to download to folder with err, until it's tried again, as it can be from Downloads, or
+-- KOReader is closed
+function Downloader:addFailed(book, err, folder)
+    table.insert(self.finished_downloads, 1, {
+        id = book.id,
+        title = book.display_title or book.title,
+        failed = true,
+        err = err,
+        book = book,
+        folder = folder,
+    })
 end
 
 -- the books that have downloaded, but for those deleted or moved since, and those that failed, the last first
@@ -436,6 +444,15 @@ function Downloader:getFinishedDownloads()
         end
     end
     return downloads
+end
+
+-- where the book was downloaded to since KOReader opened, if it's still there, or nil
+function Downloader:downloadedTo(id)
+    for __, download in ipairs(self.finished_downloads) do
+        if download.id == id and not download.failed and FileUtil.isValidFile(download.filepath) then
+            return download.filepath
+        end
+    end
 end
 
 function Downloader:cancelAllDownloads()

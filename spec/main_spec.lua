@@ -431,11 +431,22 @@ describe("KindleFetch", function()
                     { id = finished_book.id, title = finished_book.title, filepath = filepath }
                 )
             end,
-            addFailed = function(_, failed_book, err)
-                table.insert(
-                    finished_downloads,
-                    { id = failed_book.id, title = failed_book.title, failed = true, err = err, book = failed_book }
-                )
+            addFailed = function(_, failed_book, err, folder)
+                table.insert(finished_downloads, {
+                    id = failed_book.id,
+                    title = failed_book.title,
+                    failed = true,
+                    err = err,
+                    book = failed_book,
+                    folder = folder,
+                })
+            end,
+            downloadedTo = function(_, id)
+                for _, finished in ipairs(finished_downloads) do
+                    if finished.id == id and not finished.failed then
+                        return finished.filepath
+                    end
+                end
             end,
             getFinishedDownloads = function()
                 return finished_downloads
@@ -3581,6 +3592,28 @@ describe("KindleFetch", function()
             assert.are.equal(downloads[1].book, downloads[2].book)
         end)
 
+        -- rather than going to the usual one without a word
+        it("tries again in the folder chosen for the book", function()
+            selectBook("Dune")
+            for i, hidden in ipairs({ false, true }) do
+                downloads[i].callback(false, "request timed out", "/mnt/us/novels/Dune.epub", hidden)
+                if hidden then
+                    plugin:showDownloads()
+                    helper.lastShown().buttons[1][1].callback()
+                end
+                helper.lastShown().other_buttons[1][1].callback()
+                assert.are.equal("/mnt/us/novels/Dune.epub", downloads[i + 1].filepath)
+            end
+        end)
+
+        it("offers a book downloaded to another folder there, rather than again", function()
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/novels/Dune (1).epub")
+            helper.tick()
+            selectBook("Dune")
+            assert.are.equal("/mnt/us/novels/Dune (1).epub", downloads[2].filepath)
+        end)
+
         -- e.g. each volume of a set on Internet Archive
         it("asks which of several books in one to download", function()
             local set = book("Dune")
@@ -3590,7 +3623,7 @@ describe("KindleFetch", function()
                 return found == set and volumes
             end
             plugin:downloadBook(set)
-            downloads[1].callback(false, require("util.errors").SEVERAL_BOOKS)
+            downloads[1].callback(false, require("util.errors").SEVERAL_BOOKS, "/mnt/us/novels/Dune.epub")
 
             local menu = helper.lastShown()
             assert.are.equal("Choose one of these 2 to download", menu.title)
@@ -3598,6 +3631,7 @@ describe("KindleFetch", function()
             menu.item_table[2].callback()
             assert.is_true(helper.wasClosed(menu))
             assert.are.equal(volumes[2], downloads[2].book)
+            assert.are.equal("/mnt/us/novels/Dune Vol 2.epub", downloads[2].filepath)
         end)
 
         -- rather than its link being looked up, only for Z-Library to say so

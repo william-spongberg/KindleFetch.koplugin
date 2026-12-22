@@ -362,8 +362,8 @@ function KindleFetch:showDownloads()
 
     DownloadList.show(function(title, filepath)
         self:offerToRead(title, filepath)
-    end, function(book, err)
-        self:sayFailedDownload(book, err)
+    end, function(book, err, folder)
+        self:sayFailedDownload(book, err, folder)
     end)
 end
 
@@ -898,11 +898,6 @@ function KindleFetch:changeChoices(change)
     end)
 end
 
--- where the book downloads to, unless another folder is chosen (see DownloadPrompt)
-local function buildDownloadPath(book)
-    return Book.path(book, KindleFetchSettings:getDownloadDir())
-end
-
 -- show the session's books (see ResultsView), calling off the sites still searching once they're closed
 function KindleFetch:showBooks(session)
     local view = ResultsView.new(self, session, function(closed)
@@ -1196,23 +1191,25 @@ function KindleFetch:bookButtons(filepath, close)
     return row
 end
 
--- say why a book didn't download, offering what fixes it, then downloading it again (see ErrorFixes)
-function KindleFetch:sayFailedDownload(book, err)
+-- say why a book didn't download to folder, offering what fixes it, then downloading it there again (see ErrorFixes)
+function KindleFetch:sayFailedDownload(book, err, folder)
     ErrorFixes.show(err and T(_("Download failed: %1"), err) or _("Download failed"), err, function()
-        self:downloadBook(book)
+        self:downloadBook(book, folder)
     end)
 end
 
-function KindleFetch:downloadBook(book)
+-- ask where to download the book to, starting from folder, where given, or where it is already, or the settings' folder
+function KindleFetch:downloadBook(book, folder)
     -- logging in first, where the site needs it, as a book found before logging out can't be downloaded until then
     local function downloadOnceLoggedIn()
-        self:downloadBook(book)
+        self:downloadBook(book, folder)
     end
     if self:needsLogin(book.source, downloadOnceLoggedIn) then
         return
     end
 
-    local filepath = buildDownloadPath(book)
+    local filepath = not folder and Downloader:downloadedTo(book.id)
+        or Book.path(book, folder or KindleFetchSettings:getDownloadDir())
     local title = book.display_title or book.title
     Downloader:downloadBook(book, filepath, function(ok, err, saved_filepath, hidden, renamed)
         if ok then
@@ -1245,20 +1242,24 @@ function KindleFetch:downloadBook(book)
         elseif err == Errors.CANCELLED then
             LogUtil.debug("download cancelled", book.title)
             NotifyUtil.info(_("Download cancelled"))
-        elseif err == Errors.SEVERAL_BOOKS then
-            BookChooser.show(book, function(chosen)
-                self:downloadBook(chosen)
-            end)
         else
+            -- to try again in the folder that was chosen
+            local chosen_folder = saved_filepath and saved_filepath:match("^(.*)/") or folder
+            if err == Errors.SEVERAL_BOOKS then
+                BookChooser.show(book, function(chosen)
+                    self:downloadBook(chosen, chosen_folder)
+                end)
+                return
+            end
             LogUtil.warn("download failed for", book.title, err)
             -- and why it failed is said once it's chosen in Downloads, as a message would take the next tap, and there
             -- can be one for each of many books
             if hidden then
-                Downloader:addFailed(book, err)
+                Downloader:addFailed(book, err, chosen_folder)
                 NotifyUtil.info(_("Couldn't download “%1”"), title)
                 return
             end
-            self:sayFailedDownload(book, err)
+            self:sayFailedDownload(book, err, chosen_folder)
         end
     end, function(existing_filepath)
         -- the book is already there, and was chosen to be read rather than downloaded again

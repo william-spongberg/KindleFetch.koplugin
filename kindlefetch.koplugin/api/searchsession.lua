@@ -1,5 +1,6 @@
 local KindleFetchSettings = require("settings.settings")
 local Sites = require("api.sites")
+local Downloader = require("api.downloader")
 local Book = require("api.book")
 local BookFilter = require("ui.bookfilter")
 local StringUtil = require("util.stringutil")
@@ -79,10 +80,13 @@ function SearchSession:bookItemText(book)
     return text
 end
 
--- whether it's downloaded already, remembered until forgetDownloaded, as naming it reads the file systems mounted
+-- whether it's downloaded already, to the settings' folder or another chosen since KOReader opened, remembered until
+-- forgetDownloaded, as naming it reads the file systems mounted
 function SearchSession:isDownloaded(book)
     if self.downloaded[book.id] == nil then
-        self.downloaded[book.id] = FileUtil.isValidFile(Book.path(book, KindleFetchSettings:getDownloadDir())) or false
+        self.downloaded[book.id] = Downloader:downloadedTo(book.id) ~= nil
+            or FileUtil.isValidFile(Book.path(book, KindleFetchSettings:getDownloadDir()))
+            or false
     end
     return self.downloaded[book.id]
 end

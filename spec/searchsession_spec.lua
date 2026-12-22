@@ -85,4 +85,19 @@ describe("SearchSession", function()
         session:forgetDownloaded()
         assert.is_true(session:isDownloaded(dune))
     end)
+
+    -- as its prompt can be told to
+    it("has a book downloaded to another folder as downloaded, while it's still there", function()
+        require("settings.settings"):setDownloadDir(data_dir)
+        local session = SearchSession.new("dune", { "libgen" })
+        local dune = book("1", "Dune", "libgen")
+        local path = helper.tmpdir("novels") .. "/Dune.epub"
+        helper.writeFile(path, "PK")
+        require("api.downloader"):addFinished(dune, path)
+        assert.is_true(session:isDownloaded(dune))
+
+        os.remove(path)
+        session:forgetDownloaded()
+        assert.is_false(session:isDownloaded(dune))
+    end)
 end)

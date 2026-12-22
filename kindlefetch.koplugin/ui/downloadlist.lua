@@ -16,8 +16,8 @@ local UPDATE_INTERVAL = 1
 -- how many letters there's always room for, all of them capitals, so that how far along a book is fits after its title
 local MAX_WIDTH = 90
 
--- show it, calling on_read(title, filepath) when a book that has downloaded is chosen, and on_failed(book, err) for one
--- that failed
+-- show it, calling on_read(title, filepath) when a book that has downloaded is chosen, and on_failed(book, err, folder)
+-- for one that failed
 function DownloadList.show(on_read, on_failed)
     local self = setmetatable({ on_read = on_read, on_failed = on_failed, books = {} }, DownloadList)
     self:listBooks()
@@ -103,7 +103,7 @@ function DownloadList:choose(book)
         book = select(2, booksNow())[book.id]
     end
     if book and book.failed then
-        self.on_failed(book.book, book.err)
+        self.on_failed(book.book, book.err, book.folder)
     elseif book and not book.widget then
         self.on_read(book.title, book.filepath)
     end

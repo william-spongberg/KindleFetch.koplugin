@@ -1418,6 +1418,8 @@ describe("Downloader", function()
             curlWrote(0, 0)
             helper.runScheduled()
             assert.are.same({ { ok = false, err = "download produced empty file" } }, results)
+            -- where it was to go, to try again
+            assert.are.equal(filepath, saved_filepath)
         end)
 
         -- curl can finish just after its exit code was checked, before checking whether it's running
@@ -2055,6 +2057,15 @@ describe("Downloader", function()
             assert.are.same({ "Dune", "Emma" }, titles())
             os.remove(dune)
             assert.are.same({ "Emma" }, titles())
+        end)
+
+        it("say where a book is, while it's still there", function()
+            local dune = finish("Dune")
+            Downloader:addFailed({ id = "emma", title = "Emma" }, "request timed out", dir)
+            assert.are.equal(dune, Downloader:downloadedTo("dune"))
+            assert.is_nil(Downloader:downloadedTo("emma"))
+            os.remove(dune)
+            assert.is_nil(Downloader:downloadedTo("dune"))
         end)
 
         -- while hidden, which is said briefly then
