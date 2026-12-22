@@ -52,35 +52,43 @@ local function parseLibgenUrls(html)
     return #urls > 0 and urls or nil
 end
 
--- whether a site is named as Z-Library's are, as anyone can edit Wikipedia and logging in sends it the password (and
--- as Open Slum lists pages that only link to them, e.g. go-to-library.sk)
+-- what Z-Library names its sites, which it keeps as it moves between endings, e.g. z-lib.sk and z-lib.gl
+local ZLIB_NAMES = { ["z-lib"] = true, ["z-library"] = true, ["1lib"] = true, ["singlelogin"] = true }
+
+-- whether a site has one of those names, not just part of one, e.g. free-z-lib.sk, as anyone can edit Wikipedia and
+-- logging in sends it the password (and as Open Slum lists pages that only link to them, e.g. go-to-library.sk)
 local function isZlibName(domain)
     local name = domain:match("^([%w%-]+)%.%a+$")
-    if not name then
-        return false
-    end
-    name = name:lower()
-    return name:find("z%-?lib") ~= nil or name:find("1lib", 1, true) ~= nil or name:find("singlelogin", 1, true) ~= nil
+    return name ~= nil and ZLIB_NAMES[name:lower()] == true
 end
 
--- Z-Library's web addresses from the infobox's website row, not those on Tor or I2P, and only sites, not pages on them
+-- Z-Library's web addresses from the infobox's website row, not those on Tor or I2P, and only sites, not pages on them,
+-- after those known when this was written, so the password only goes to one anyone could have added if those are gone
 local function parseZlibUrls(html)
     local row = html:match('class="infobox%-label"[^>]*>%s*Website%s*</th>(.-)</tr>')
     if not row then
         return nil
     end
 
-    local urls, seen = {}, {}
+    local urls, seen, listed = {}, {}, false
+    for __, url in ipairs(ZLIB_FALLBACK_URLS) do
+        seen[url] = true
+        table.insert(urls, url)
+    end
     for domain in row:gmatch('href="https://([%w%.%-]+)/?"') do
         domain = domain:lower()
-        if not seen[domain] and isZlibName(domain) then
-            seen[domain] = true
-            table.insert(urls, "https://" .. domain)
-            LogUtil.debug("new Z-Library URL", domain)
+        if isZlibName(domain) then
+            listed = true
+            local url = "https://" .. domain
+            if not seen[url] then
+                seen[url] = true
+                table.insert(urls, url)
+                LogUtil.debug("new Z-Library URL", domain)
+            end
         end
     end
 
-    return #urls > 0 and urls or nil
+    return listed and urls or nil
 end
 
 -- a parser of the sites Open Slum lists for one library, by its id, that are allowed (see isZlibName), those it found

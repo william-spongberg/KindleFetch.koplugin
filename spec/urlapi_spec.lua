@@ -352,6 +352,7 @@ describe("UrlApi", function()
                         { url = "https://go-to-library.sk", status = "PROTECTED" },
                         { url = "https://1lib.sk", status = "UP" },
                         { url = "https://evil.example", status = "UP" },
+                        { url = "https://free-z-lib.sk", status = "UP" },
                     },
                     libgen = { "z-lib.libgen" },
                 }),
@@ -377,7 +378,7 @@ describe("UrlApi", function()
             wikipediaAnswers(fixtures.wikipediaZlib({ "z-lib.example" }))
             UrlApi:getZlibUrls()
 
-            assert.are.same({ "https://z-lib.example" }, UrlApi:getZlibUrls())
+            assert.are.same({ "https://z-lib.sk", "https://z-lib.example" }, UrlApi:getZlibUrls())
             assert.are.equal(2, #http.requests)
             assert.is_nil(require("cache.urlcache"):get("libgen"))
         end)
@@ -387,9 +388,10 @@ describe("UrlApi", function()
             "are only the names of sites on the web, from Wikipedia's infobox's website row, named as Z-Library's are",
             function()
                 wikipediaAnswers(fixtures.wikipediaZlib({
-                    "z-lib.sk",
                     "Z-Library.example",
-                    "zlibrary-global.se",
+                    "free-zlibrary-login.xyz",
+                    "z-lib-login.example",
+                    "my1lib.example",
                     "1lib.sk",
                     "singlelogin.re",
                     "z-lib.sk",
@@ -402,12 +404,17 @@ describe("UrlApi", function()
                 assert.are.same({
                     "https://z-lib.sk",
                     "https://z-library.example",
-                    "https://zlibrary-global.se",
                     "https://1lib.sk",
                     "https://singlelogin.re",
                 }, UrlApi:getZlibUrls())
             end
         )
+
+        -- as anyone can add one there too, and the first that answers is sent the password
+        it("are asked after the one known when the plugin was written, from Wikipedia", function()
+            wikipediaAnswers(fixtures.wikipediaZlib({ "z-lib.example", "z-lib.sk" }))
+            assert.are.same({ "https://z-lib.sk", "https://z-lib.example" }, UrlApi:getZlibUrls())
+        end)
 
         it("are the one known when the plugin was written, when neither page lists any", function()
             serve({
@@ -425,7 +432,10 @@ describe("UrlApi", function()
 
             UrlApi:preferZlibUrl("https://1lib.example")
             UrlApi:deleteZlibUrl("https://z-lib.example")
-            assert.are.same({ "https://1lib.example", "https://z-library.example" }, UrlApi:getZlibUrls())
+            assert.are.same(
+                { "https://1lib.example", "https://z-lib.sk", "https://z-library.example" },
+                UrlApi:getZlibUrls()
+            )
             assert.are.equal(2, #http.requests)
         end)
     end)
