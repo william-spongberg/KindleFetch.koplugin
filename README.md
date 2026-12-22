@@ -65,7 +65,7 @@ Books that arrive later, from a slower site or from **Load more**, follow the sa
 
 1. Tap a book. In the download prompt, tap the cover to see it full size, or tap the folder to save it somewhere else, then tap **Download**. If you already have the book, tap **Read now** or **Download again**.
 
-   <img width="350" alt="Download prompt" src="docs/screenshots/07-download-prompt.png" /> <img width="350" alt="Fullscreen cover" src="docs/screenshots/08-download-cover.png" /> <img width="350" alt="Being asked before overwriting a book" src="docs/screenshots/09-download-overwrite.png" />
+   <img width="350" alt="Download prompt" src="docs/screenshots/07-download-prompt.png" /> <img width="350" alt="Fullscreen cover" src="docs/screenshots/08-download-cover.png" /> <img width="350" alt="Being offered to read a book that's downloaded already" src="docs/screenshots/09-download-again.png" />
 
 2. Tap **Hide** to keep downloading in the background, or **Cancel** to stop. Check on hidden downloads from **Kindle Fetch → Downloads**, or by tapping the book again. Finished ones are listed there too, to read.
 
