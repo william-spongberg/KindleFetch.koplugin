@@ -2545,6 +2545,19 @@ describe("KindleFetch", function()
                 assert.are.equal("Search in: Author", buttonWithId(helper.lastShown(), "scope").text)
             end)
 
+            -- which were all searched for at once, only finding the books they wrote together
+            it("offers more by the first of the authors of a book that has them in one", function()
+                openUI()
+                for authors, first in pairs({
+                    ["Austen, Jane; Someone Else"] = "Austen, Jane",
+                    ["Terry Pratchett & Neil Gaiman"] = "Terry Pratchett",
+                    ["; Frank Herbert"] = "Frank Herbert",
+                }) do
+                    added[1].row_func("/books/Dune.epub", true, { authors = authors })[1].callback()
+                    assert.are.equal(first, helper.lastShown().input)
+                end
+            end)
+
             it("closes the dialog it's in", function()
                 openUI()
                 local history_dialog = widgets.filemanagerhistory.getMenuInstance().file_dialog

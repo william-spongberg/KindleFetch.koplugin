@@ -171,10 +171,12 @@ function KindleFetch:onKindleFetchZlib()
     return true
 end
 
--- the first of a book's authors (KOReader lists them on lines of their own), or nil where it has none
+-- the first of a book's authors (which KOReader has on lines of their own, unless the book has them in one, as in
+-- "Austen, Jane; Someone Else"), or nil where it has none
 local function firstAuthor(props)
     local authors = type(props) == "table" and props.authors
-    local author = type(authors) == "string" and StringUtil.trim(authors:match("^[^\n]*")) or ""
+    local author = type(authors) == "string" and StringUtil.trim(authors:gsub(" & ", ";"):match("^[%s;]*([^\n;]*)"))
+        or ""
     return author ~= "" and author or nil
 end
 
