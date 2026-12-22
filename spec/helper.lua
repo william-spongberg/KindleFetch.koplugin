@@ -215,6 +215,12 @@ local function createStubs(state)
     }
 
     stubs.gettext = setmetatable({
+        -- messages translated to the user's language, by what they are in English
+        translation = {},
+        -- a message with a context, so as not to have the translation of another that's the same in English
+        pgettext = function(_, text)
+            return text
+        end,
         -- the singular or plural of a translated message, for the number
         ngettext = function(singular, plural, n)
             return n == 1 and singular or plural

@@ -1,4 +1,5 @@
 local util = require("util")
+local _ = require("gettext")
 
 local StringUtil = {}
 
@@ -19,6 +20,15 @@ function StringUtil.joinDetails(...)
         end
     end
     return table.concat(parts, " · ")
+end
+
+-- the singular or plural of a message, for the number. KOReader goes by the rule of the user's language even for one
+-- that isn't translated to it, so in English, e.g. "1 book" for any number of them in Japanese
+function StringUtil.plural(singular, plural, n)
+    if _.translation[singular] then
+        return _.ngettext(singular, plural, n)
+    end
+    return n == 1 and _(singular) or _(plural)
 end
 
 function StringUtil.trim(text)

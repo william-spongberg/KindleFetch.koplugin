@@ -51,6 +51,29 @@ describe("StringUtil", function()
         assert.are.equal("Dune", StringUtil.removeParentheses("Dune (Dune Chronicles 1) [Ace, 1990]"))
     end)
 
+    describe("plural", function()
+        local gettext
+
+        before_each(function()
+            gettext = require("gettext")
+            -- a language without plurals, such as Japanese, for which KOReader always picks the first form
+            gettext.ngettext = function(singular, plural)
+                return gettext.translation[singular] and gettext.translation[singular][0] or singular, plural
+            end
+        end)
+
+        it("goes by English's rule for what isn't translated", function()
+            assert.are.equal("1 book", StringUtil.plural("1 book", "%1 books", 1))
+            assert.are.equal("%1 books", StringUtil.plural("1 book", "%1 books", 7))
+            assert.are.equal("%1 books", StringUtil.plural("1 book", "%1 books", 0))
+        end)
+
+        it("goes by the language's for what is", function()
+            gettext.translation["1 book"] = { [0] = "%1冊" }
+            assert.are.equal("%1冊", (StringUtil.plural("1 book", "%1 books", 7)))
+        end)
+    end)
+
     describe("cleanTitle", function()
         it("leaves a title as it's written, unlike a file name", function()
             assert.are.equal("Dune: Messiah / What if?", StringUtil.cleanTitle("Dune: Messiah / What if?"))

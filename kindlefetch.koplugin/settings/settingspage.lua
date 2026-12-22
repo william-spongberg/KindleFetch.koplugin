@@ -26,7 +26,6 @@ local Diagnostics = require("ui.diagnostics")
 local PluginUpdater = require("updater.pluginupdater")
 local T = require("ffi/util").template
 local _ = require("gettext")
-local N_ = _.ngettext
 
 local SettingsPage = {}
 
@@ -38,7 +37,7 @@ local function saved(ok, err)
 end
 
 local function formatDays(days)
-    return T(N_("1 day", "%1 days", days), days)
+    return T(StringUtil.plural("1 day", "%1 days", days), days)
 end
 
 -- what's shown on the right in a menu, cut short as KOReader's would leave no room for the label beside it

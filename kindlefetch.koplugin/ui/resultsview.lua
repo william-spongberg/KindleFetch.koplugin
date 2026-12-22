@@ -17,7 +17,6 @@ local Guard = require("util.guard")
 local SecondTap = require("ui.secondtap")
 local T = require("ffi/util").template
 local _ = require("gettext")
-local N_ = _.ngettext
 
 -- the menu of a search's books (see SearchSession), with what can be done with them from its top left menu
 local ResultsView = {}
@@ -100,7 +99,7 @@ function ResultsView:title()
     end
     -- there may be more to load, or still to come
     local more = session:hasMore() or self.plugin.search and not self.plugin.search:isDone()
-    local found = more and T(_("%1+ books"), count) or T(N_("1 book", "%1 books", count), count)
+    local found = more and T(_("%1+ books"), count) or T(StringUtil.plural("1 book", "%1 books", count), count)
     return string.format("%s · %s", BD.auto(session.query), found)
 end
 

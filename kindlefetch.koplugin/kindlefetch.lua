@@ -41,7 +41,6 @@ local Errors = require("util.errors")
 local Guard = require("util.guard")
 local T = require("ffi/util").template
 local _ = require("gettext")
-local N_ = _.ngettext
 
 -- a new instance is made per file manager or book opened, so check for updates and clear old caches once a session
 local update_check_scheduled = false
@@ -724,7 +723,7 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
             or T(_("%1 found no books for “%2”."), name, query)
     elseif results_read then
         text = T(
-            N_(
+            StringUtil.plural(
                 "%1 listed 1 result, but it isn't in the languages and file types you've chosen.",
                 "%1 listed %2 results, but none in the languages and file types you've chosen.",
                 results_read
@@ -735,7 +734,7 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
     else
         -- (none at all for a site that has none of the file types chosen)
         text = T(
-            N_(
+            StringUtil.plural(
                 "%1 doesn't have books in any of the file types you've chosen.",
                 "%1 don't have books in any of the file types you've chosen.",
                 #sources
@@ -1030,7 +1029,7 @@ function KindleFetch:loadMoreBooks(pages)
             if found > 0 then
                 NotifyUtil.message(
                     T(
-                        N_(
+                        StringUtil.plural(
                             "1 more book was found, but it isn't among those shown.",
                             "%1 more books were found, but none of them are among those shown.",
                             found
@@ -1044,7 +1043,7 @@ function KindleFetch:loadMoreBooks(pages)
                 -- there are more results to look through
                 NotifyUtil.message(
                     T(
-                        N_(
+                        StringUtil.plural(
                             "The next result isn't in the languages and file types chosen. Load more to keep looking.",
                             "None of the next %1 results are in the languages and file types chosen. Load more to "
                                 .. "keep looking.",
