@@ -2,7 +2,7 @@ local helper = require("helper")
 local fixtures = require("fixtures")
 
 describe("Transfer", function()
-    local data_dir, spawned, results, over, widget
+    local data_dir, spawned, results, over, pauses, widget
     local CurlUtil, Transfer
 
     -- a progress widget that remembers being closed, as DownloadProgress's would be
@@ -30,6 +30,9 @@ describe("Transfer", function()
             end,
             on_over = function()
                 over = over + 1
+            end,
+            on_pause = function()
+                pauses = pauses + 1
             end,
             on_relink = relink,
         }
@@ -62,7 +65,7 @@ describe("Transfer", function()
         data_dir = helper.tmpdir("data")
         helper.state.data_dir = data_dir
         helper.run("mkdir -p " .. helper.quote(data_dir .. "/settings"))
-        spawned, results, over = {}, {}, 0
+        spawned, results, over, pauses = {}, {}, 0, 0
         CurlUtil = require("util.curlutil")
         require("util.curlversion").canFetch = function()
             return true
@@ -224,6 +227,27 @@ describe("Transfer", function()
             helper.tick()
             assert.are.equal("Waiting for Wi-Fi...", widget.text)
             assert.are.equal(0, dune.drops)
+            assert.are.equal(1, pauses)
+        end)
+
+        it("waits for Wi-Fi where it turns out that's why", function()
+            local dune = transfer()
+            dune:download(LINK)
+            curlWrote(1000, 18, 2000)
+            helper.tick()
+            -- (only for a moment, which the device isn't to sleep in)
+            assert.are.equal(0, pauses)
+            require("ui/network/manager").connected = false
+            helper.tick()
+            helper.tick()
+            assert.are.equal("Waiting for Wi-Fi...", widget.text)
+            assert.are.equal(1, pauses)
+            assert.are.equal(1, #spawned)
+
+            require("ui/network/manager").connected = true
+            helper.tick()
+            assert.are.equal(2, #spawned)
+            assert.are.equal(2, pauses)
         end)
     end)
 

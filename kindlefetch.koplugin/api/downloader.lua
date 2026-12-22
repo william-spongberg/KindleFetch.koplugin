@@ -60,20 +60,29 @@ local function allowSleep()
     LogUtil.info("letting the device sleep again, as no books are downloading")
 end
 
--- follow a download from when it's started (see active_downloads), keeping the device awake while there are any
+-- keep the device awake while there are any downloads, but not only for ones waiting for Wi-Fi, which can take hours
+function Downloader:updateAwake()
+    for __, transfer in pairs(self.active_downloads) do
+        if not transfer.awaiting_wifi then
+            keepAwake()
+            return
+        end
+    end
+    allowSleep()
+end
+
+-- follow a download from when it's started (see active_downloads)
 function Downloader:track(id, download)
     downloads_started = downloads_started + 1
     download.order = downloads_started
     self.active_downloads[id] = download
-    keepAwake()
+    self:updateAwake()
 end
 
--- stop following a download once it's over, letting the device sleep again once none are left
+-- stop following a download once it's over
 function Downloader:untrack(id)
     self.active_downloads[id] = nil
-    if next(self.active_downloads) == nil then
-        allowSleep()
-    end
+    self:updateAwake()
 end
 
 -- failed_url is the link that failed, when asking for another (see Transfer.relink), and hidden keeps a retry hidden
@@ -106,6 +115,9 @@ function Downloader:_startDownload(book, filepath, callback, retrying, failed_ur
         callback = callback,
         on_over = function()
             Downloader:untrack(book.id)
+        end,
+        on_pause = function()
+            Downloader:updateAwake()
         end,
     }
 

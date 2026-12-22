@@ -50,8 +50,8 @@ local function expectedFile(listed)
 end
 
 -- the download of fields.book from fields.site to fields.filepath, shown by fields.progress_widget, then on_over (see
--- close) and callback(ok, err, filepath, hidden), hidden being whether its progress was; on_relink(failed_url,
--- hidden), where given, asks for another link
+-- close) and callback(ok, err, filepath, hidden), hidden being whether its progress was; on_pause() is called when it
+-- starts or stops waiting for Wi-Fi, and on_relink(failed_url, hidden), where given, asks for another link
 function Transfer.new(fields)
     local transfer = setmetatable(fields, Transfer)
     transfer.state = Transfer.FINDING_LINK
@@ -136,7 +136,21 @@ function Transfer:pause(why, status)
             why
         )
     )
-    self.progress_widget:update(self.progress_widget.percentage or 0, status or _("Waiting for Wi-Fi..."))
+    if status then
+        self.progress_widget:update(self.progress_widget.percentage or 0, status)
+    else
+        self:awaitWifi()
+    end
+end
+
+-- say a paused download is waiting for Wi-Fi, which can take hours (see on_pause in new)
+function Transfer:awaitWifi()
+    if self.awaiting_wifi then
+        return
+    end
+    self.awaiting_wifi = true
+    self.progress_widget:update(self.progress_widget.percentage or 0, _("Waiting for Wi-Fi..."))
+    self.on_pause()
 end
 
 -- resume a paused one from what arrived, with the same link (a new one can count as another Z-Library download)
@@ -146,6 +160,8 @@ function Transfer:resume()
     end
     LogUtil.info(string.format("carrying on with the download of %q", self.book.title))
     self.state = Transfer.DOWNLOADING
+    self.awaiting_wifi = false
+    self.on_pause()
     self.carry_on = true
     self.quiet_polls = 0
     FileUtil.removeFile(self.process.exit_file)
@@ -308,7 +324,9 @@ function Transfer:poll()
 
     -- waiting for Wi-Fi (see pause), checked for here too, as KOReader doesn't say it's back on every device
     if self.state == Transfer.PAUSED then
-        if not self.sleeping and NetworkMgr:isConnected() and not self:resume() then
+        if not NetworkMgr:isConnected() then
+            self:awaitWifi()
+        elseif not self.sleeping and not self:resume() then
             return
         end
         self:pollIn(self.state == Transfer.PAUSED and RECONNECT_POLL_INTERVAL or DOWNLOAD_POLL_INTERVAL)

@@ -1633,6 +1633,29 @@ describe("Downloader", function()
             assert.is_not_nil(Downloader.active_downloads[first.id])
         end)
 
+        -- which drained the battery while it waited, e.g. away from home
+        it("but not while every one waits for Wi-Fi", function()
+            download()
+            local first = book
+            book = { source = "libgen", id = fixtures.DUNE.md5:gsub("^.", "f"), title = "Emma", file_type = "epub" }
+            hasBook(mirrors[1])
+            filepath = data_dir .. "/Emma.epub"
+            download()
+
+            Downloader.active_downloads[first.id]:pause("Wi-Fi went off")
+            assert.are.equal(1, helper.state.standby_prevented)
+            Downloader:onNetworkDisconnected()
+            assert.are.equal(0, helper.state.standby_prevented)
+            assert.is_nil(PluginShare.pause_auto_suspend)
+            assert.are.equal("lipc-set-prop com.lab126.powerd preventScreenSaver 0", helper.state.lipc[2])
+
+            Downloader:onNetworkConnected()
+            assert.are.equal(1, helper.state.standby_prevented)
+            assert.is_true(PluginShare.pause_auto_suspend)
+            Downloader:cancelAllDownloads()
+            assert.are.equal(0, helper.state.standby_prevented)
+        end)
+
         it("putting auto-suspend back as it was, unless something else has changed it since", function()
             PluginShare.pause_auto_suspend = false
             download()
