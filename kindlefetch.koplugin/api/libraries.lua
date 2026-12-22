@@ -34,9 +34,9 @@ function Libraries.register()
     local current = {}
     for __, library in ipairs(KindleFetchSettings:getLibraries()) do
         local login = library.username ~= "" and { username = library.username, password = library.password } or nil
-        LibrarySites.add(library.url, login)
+        LibrarySites.addBeside(library.url, login)
         -- (in case its search is on another of its sites)
-        LibrarySites.add(library.search_url, login)
+        LibrarySites.addBeside(library.search_url, login)
         local source = Libraries.source(library)
         current[source] = signature(library)
         if registered[source] ~= current[source] then

@@ -10,7 +10,6 @@ local BackgroundProcess = require("util.backgroundprocess")
 local FileCheck = require("util.filecheck")
 local LibrarySites = require("util.librarysites")
 local Request = require("util.request")
-local StringUtil = require("util.stringutil")
 local LogUtil = require("util.logutil")
 local Guard = require("util.guard")
 
@@ -255,11 +254,11 @@ local function startDownloads(download_urls, filepaths, parallel_jobs, on_progre
     end)
 end
 
--- the covers' urls and paths split up by library site (see LibrarySites), as curl is given one login per download
+-- the covers' urls and paths split up by library (see LibrarySites.groupOf), as curl is given one login per download
 local function bySite(download_urls, filepaths)
     local groups, by_site = {}, {}
     for i, url in ipairs(download_urls) do
-        local site = LibrarySites.isLibrary(url) and StringUtil.siteOf(url) or ""
+        local site = LibrarySites.groupOf(url) or ""
         if not by_site[site] then
             by_site[site] = { urls = {}, paths = {} }
             table.insert(groups, by_site[site])

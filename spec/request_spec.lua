@@ -52,5 +52,11 @@ describe("Request", function()
             assert.is_true(mixed.encrypted_dns)
             assert.is_truthy(helper.logged("warn", "^downloading files from several sites"))
         end)
+
+        it("leaves a library's login out where another library on its site doesn't have it", function()
+            LibrarySites.addBeside("http://nas.local:8080/comics/opds", { username = "guest", password = "guest" })
+            local urls = { "http://nas.local:8080/get/1", "http://nas.local:8080/comics/get/2" }
+            assert.is_nil(Request.batch(urls).login)
+        end)
     end)
 end)

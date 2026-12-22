@@ -310,6 +310,19 @@ describe("CoverCache", function()
             assert.is_false(CoverCache:isComing(books[3]))
         end)
 
+        it("downloads the covers of libraries on one site apart where their logins differ", function()
+            local LibrarySites = require("util.librarysites")
+            LibrarySites.addBeside("https://nas/calibre/opds", { username = "will", password = "secret" })
+            LibrarySites.addBeside("https://nas/comics/opds")
+            CoverCache:downloadMultiple({
+                book("a", "https://nas/calibre/get/thumb/1"),
+                book("b", "https://nas/comics/thumb/2"),
+                book("c", "https://nas/calibre/get/thumb/3"),
+            }, 6, onDone)
+            assert.are.same({ "https://nas/calibre/get/thumb/1", "https://nas/calibre/get/thumb/3" }, runs[1].urls)
+            assert.are.same({ "https://nas/comics/thumb/2" }, runs[2].urls)
+        end)
+
         -- rather than once the slowest has, which curl can wait on for a while before giving up
         describe("as they arrive", function()
             local results_file, cache_file

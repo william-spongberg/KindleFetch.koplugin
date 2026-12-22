@@ -43,6 +43,21 @@ describe("Libraries", function()
         assert.are.equal("will", Settings:getLibraries()[1].username)
     end)
 
+    -- which was replaced by the next one's, or by none
+    it("keeps each library's login when another is added on the same server", function()
+        local function addAt(address, login)
+            Libraries.add({ url = address, name = address, kind = "opds", search_url = address .. "/search" }, login)
+        end
+        addAt("https://nas/calibre", { username = "will", password = "secret" })
+        addAt("https://nas/comics")
+        assert.are.equal("will", LibrarySites.loginFor("https://nas/calibre/search?q=dune").username)
+        assert.is_nil(LibrarySites.loginFor("https://nas/comics/search?q=dune"))
+
+        addAt("https://nas/magazines", { username = "guest", password = "guest" })
+        assert.are.equal("will", LibrarySites.loginFor("https://nas/calibre/get/1").username)
+        assert.are.equal("guest", LibrarySites.loginFor("https://nas/magazines/get/1").username)
+    end)
+
     it("names a library as it's given, or what it calls itself", function()
         assert.are.equal("Home", Libraries.add(CALIBRE_WEB, nil, "  Home ").name)
         assert.are.equal("Will's Books", Libraries.add(CALIBRE_WEB, nil, "").name)

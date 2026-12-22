@@ -39,18 +39,18 @@ function Request.new(url, opts)
     }, Request)
 end
 
--- asking for each of urls at once, with one set of options: a library's login only where they're all on its site
+-- asking for each of urls at once, with one set of options: a library's login only where they're all from it
 function Request.batch(urls)
-    local all_local, site = #urls > 0, StringUtil.siteOf(urls[1])
+    local all_local, group = #urls > 0, LibrarySites.groupOf(urls[1])
     for __, url in ipairs(urls) do
         all_local = all_local and StringUtil.isLocalUrl(url)
-        if StringUtil.siteOf(url) ~= site then
-            site = nil
+        if LibrarySites.groupOf(url) ~= group then
+            group = nil
         end
     end
-    -- as it would go to the other sites too
+    -- as it would go to the others too
     local login = LibrarySites.loginFor(urls[1] or "")
-    if login and not site then
+    if login and not group then
         LogUtil.warn("downloading files from several sites, so without the login of the library one is on")
         login = nil
     end
