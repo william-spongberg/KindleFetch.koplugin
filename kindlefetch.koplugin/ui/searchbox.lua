@@ -170,6 +170,12 @@ function SearchBox:updateRecent()
     end
 end
 
+-- show a list to choose from over the box, without its keyboard, which would cover the list
+function SearchBox:showList(dialog)
+    self.dialog:onCloseKeyboard()
+    UIManager:show(dialog)
+end
+
 -- tick the sites searched from now on (Z-Library only once logged into, logging in on ticking), keeping at least one
 function SearchBox:chooseSites()
     local box = self
@@ -238,7 +244,7 @@ function SearchBox:chooseSites()
         title_align = "center",
         buttons = rows,
     }
-    UIManager:show(dialog)
+    self:showList(dialog)
 end
 
 -- choose what the search box narrows to (see SCOPES in Site): whatever any site can, as the rest search everything
@@ -274,7 +280,7 @@ function SearchBox:chooseScope()
         title_align = "center",
         buttons = { row },
     }
-    UIManager:show(dialog)
+    self:showList(dialog)
 end
 
 return SearchBox

@@ -379,7 +379,7 @@ function KindleFetch:showRecentSearches()
         title_align = "center",
         buttons = buttons,
     }
-    UIManager:show(dialog)
+    self.box:showList(dialog)
 end
 
 -- whether the site can only be searched once logged into, and isn't. then logs in, calling on_logged_in once it has
