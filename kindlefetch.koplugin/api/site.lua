@@ -102,7 +102,7 @@ function Site:explainFailure(body, err, status, url, final_url)
     elseif body then
         return T(_("unexpected response from %1"), self.NAME)
     end
-    return T(_("%1 didn't answer (%2)"), self.NAME, err)
+    return Errors.noAnswer(self.NAME, err)
 end
 
 -- the address of the search's page of results, or nil where there's nothing to search for, or nil and why not

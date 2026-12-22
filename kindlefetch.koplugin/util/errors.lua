@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local _ = require("gettext")
 
 -- what went wrong where the code told acts on it, not just says it: compared by value, and said one way everywhere
@@ -144,6 +145,19 @@ local CONNECTION_ERRORS =
     { NO_CONNECTION = true, WIFI_LOGIN = true, ZLIB_UNFOUND = true, UNFOUND = true, LIBRARY_UNREACHABLE = true }
 function Errors.maybeConnection(err)
     return known[err] == nil or CONNECTION_ERRORS[known[err]] == true
+end
+
+-- what's said where the site called name didn't answer, as err: known as saying so from then on (see isNoAnswer)
+local unanswered = {}
+function Errors.noAnswer(name, err)
+    local message = T(_("%1 didn't answer (%2)"), name, err)
+    unanswered[message] = true
+    return message
+end
+
+-- whether err is that nothing answered, which it wouldn't either where there's no connection
+function Errors.isNoAnswer(err)
+    return unanswered[err] == true or known[err] ~= "WIFI_LOGIN" and CONNECTION_ERRORS[known[err]] == true
 end
 
 -- whether err is that something wasn't sent, as it couldn't be sent safely

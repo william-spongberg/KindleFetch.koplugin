@@ -420,10 +420,25 @@ local function siteFailure(failure)
     return failure.err:find(name, 1, true) and failure.err or T(_("%1: %2"), name, failure.err)
 end
 
--- say what failed in one (the error alone) where only one site was searched, else in several, a line for each site
+-- why all of the sites searched failed, where that's one thing: the same for each, or no connection, as none answered
+local function sharedCause(failures, sites_searched)
+    if #failures < sites_searched then
+        return nil
+    end
+    local is_same, is_offline, is_unanswered = true, not NetworkMgr:isConnected(), true
+    for __, failure in ipairs(failures) do
+        is_same = is_same and failure.err == failures[1].err
+        is_offline = is_offline or failure.err == Errors.NO_CONNECTION
+        is_unanswered = is_unanswered and Errors.isNoAnswer(failure.err)
+    end
+    return is_offline and is_unanswered and Errors.NO_CONNECTION or is_same and failures[1].err or nil
+end
+
+-- say what failed in one (the error alone) where it's one thing, else in several, a line for each site
 local function describeFailures(one, several, failures, sites_searched)
-    if sites_searched == 1 then
-        return T(one, failures[1].err)
+    local cause = sharedCause(failures, sites_searched)
+    if cause then
+        return T(one, cause)
     end
     local lines = {}
     for __, failure in ipairs(failures) do
@@ -707,18 +722,18 @@ end
 
 -- say why the sites failed, with the first fix any has (the same for each), and choosing which to search
 function KindleFetch:explainFailure(query, pages, failures)
-    local err = failures[1].err
+    local sites_searched = #MultiSearch.sourcesOf(pages)
+    local cause, err = sharedCause(failures, sites_searched), failures[1].err
     for __, failure in ipairs(failures) do
         if ErrorFixes.fix(failure.err, function() end) then
             err = failure.err
             break
         end
     end
-    local text =
-        describeFailures(_("Search failed: %1"), _("Search failed:\n%1"), failures, #MultiSearch.sourcesOf(pages))
+    local text = describeFailures(_("Search failed: %1"), _("Search failed:\n%1"), failures, sites_searched)
     ErrorFixes.show(
         text,
-        err,
+        cause or err,
         self:whileWanted(query, function()
             self:searchOnline(query, pages)
         end),
@@ -988,7 +1003,8 @@ function KindleFetch:whileShown(session, fn)
     end
 end
 
--- load pages, or the next ones (see SearchSession.pagesToLoad), adding books as they're found, turning to the first
+-- load pages, or the next ones (see SearchSession.pagesToLoad), adding books as they're found, turning to the first;
+-- those of a site that failed (see explainFailed) are searched again, rather than more books loaded
 function KindleFetch:loadMoreBooks(pages)
     local session = self.session
     pages = pages or session:pagesToLoad()
@@ -1005,11 +1021,18 @@ function KindleFetch:loadMoreBooks(pages)
         return
     end
 
+    local failed_source = next(pages)
+    if next(pages, failed_source) or not session.failed[failed_source] then
+        failed_source = nil
+    end
+
     -- the sites that failed (keeping their page to load again), results read, books found and how many are shown
     local failures, results_read, found, shown = {}, 0, 0, 0
     local called_off = false
     local first_new_book = #session.books + 1
-    self:startSearch(query, pages, _("Loading more books..."), {
+    local waiting_text = failed_source and T(_("Searching %1..."), Sites[failed_source].NAME)
+        or _("Loading more books...")
+    self:startSearch(query, pages, waiting_text, {
         on_result = function(source, books, err, next_page, read)
             if err == HttpUtil.CANCELLED then
                 called_off = true
@@ -1059,16 +1082,15 @@ function KindleFetch:loadMoreBooks(pages)
             end
             if #failures > 0 then
                 if found == 0 then
-                    ErrorFixes.show(
-                        describeFailures(
+                    local sites_searched = #MultiSearch.sourcesOf(pages)
+                    local text = failed_source and siteFailure(failures[1])
+                        or describeFailures(
                             _("Loading more books failed: %1"),
                             _("Loading more books failed:\n%1"),
                             failures,
-                            #MultiSearch.sourcesOf(pages)
-                        ),
-                        failures[1].err,
-                        loadAgain
-                    )
+                            sites_searched
+                        )
+                    ErrorFixes.show(text, sharedCause(failures, sites_searched) or failures[1].err, loadAgain)
                 else
                     self:sayFailed(failures)
                 end

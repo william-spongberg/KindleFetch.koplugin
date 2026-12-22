@@ -8,6 +8,7 @@ local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
 local Guard = require("util.guard")
 local SecondTap = require("ui.secondtap")
+local StringUtil = require("util.stringutil")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
@@ -30,6 +31,9 @@ local function isTicked(sources, source)
     return false
 end
 
+-- how many letters of sites' names there's room for on the Sites button
+local MAX_SITES_WIDTH = 36
+
 -- what the Sites button says: the sites ticked, or that they all are, or all but one, which is shorter
 local function sitesText(sources)
     local offered = MultiSearch.sources()
@@ -46,7 +50,12 @@ local function sitesText(sources)
             end
         end
     end
-    return T(_("Sites: %1"), MultiSearch.sitesName(sources))
+    -- (or how many, where their names are too long for it)
+    local names = MultiSearch.sitesName(sources)
+    if #sources > 1 and StringUtil.shorten(names, MAX_SITES_WIDTH) ~= names then
+        return T(_("Sites: %1 of %2"), #sources, #offered)
+    end
+    return T(_("Sites: %1"), names)
 end
 
 -- what a tap or key press reaches a dialog as

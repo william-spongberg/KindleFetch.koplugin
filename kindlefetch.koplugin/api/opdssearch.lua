@@ -355,7 +355,7 @@ local function explainFailure(name, body, err, status)
     elseif isUnreachable(err) then
         return Errors.LIBRARY_UNREACHABLE
     end
-    return T(_("%1 didn't answer (%2)"), name, err)
+    return Errors.noAnswer(name, err)
 end
 
 -- what went wrong when the library answered with body (and status), or didn't answer at all (err)

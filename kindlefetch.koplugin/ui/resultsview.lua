@@ -70,12 +70,7 @@ function ResultsView:menuItems()
             still_searching = true,
             text = T(_("Still searching %1…"), MultiSearch.sitesName(search:pendingSources())),
             callback = function()
-                NotifyUtil.info(
-                    T(
-                        _("The books found on %1 will be added here."),
-                        MultiSearch.sitesName(view.plugin.search:pendingSources())
-                    )
-                )
+                NotifyUtil.info(_("Books found there will be added here"))
             end,
         })
     elseif session:hasMore() then

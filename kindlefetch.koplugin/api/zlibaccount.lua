@@ -131,7 +131,7 @@ function ZlibAccount:request(path, form, refresh, answer_err)
             UrlApi:deleteZlibUrl(url)
         else
             table.insert(unanswered, url)
-            last_err = T(_("Z-Library didn't answer (%1)"), err)
+            last_err = Errors.noAnswer("Z-Library", err)
             if err == HttpUtil.UNRESOLVED then
                 unresolved = unresolved + 1
                 before = T(_("%1 couldn't be found."), LogUtil.site(url))

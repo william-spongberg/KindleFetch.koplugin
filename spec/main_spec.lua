@@ -1976,7 +1976,7 @@ describe("KindleFetch", function()
             -- failing again
             site_results.archive = { { nil, "no response" } }
             andSearch(failure.other_buttons[1][1].callback)
-            assert.are.equal("Loading more books failed: no response", helper.lastError())
+            assert.are.equal("Internet Archive: no response", helper.lastError())
             failure = tapFailed()
             assert.are.equal("Internet Archive: no response", failure.text)
 
@@ -2038,6 +2038,28 @@ describe("KindleFetch", function()
 
             assert.are.same({ "Emma", "Library Genesis couldn't be searched" }, itemTexts(menus[1]))
             assert.are.equal("Library Genesis couldn't be searched", helper.lastNotification())
+        end)
+
+        -- rather than a line for each site, as if each had something of its own wrong with it
+        it("says what went wrong for all of them once", function()
+            local Errors = require("util.errors")
+            local unreachable = Errors.noAnswer("Internet Archive", "could not resolve host")
+            for i, errors in ipairs({
+                { Errors.WIFI_LOGIN, Errors.WIFI_LOGIN, ": " .. Errors.WIFI_LOGIN },
+                -- only one of which knows there's no connection
+                { Errors.NO_CONNECTION, unreachable, ": no internet connection" },
+                -- but not where one answered
+                {
+                    Errors.NO_CONNECTION,
+                    "Internet Archive answered with HTTP 500",
+                    ":\nLibrary Genesis: no internet connection\nInternet Archive answered with HTTP 500",
+                },
+            }) do
+                search_results[1] = { nil, errors[1] }
+                site_results.archive = { { nil, errors[2] } }
+                searchSites("search " .. i)
+                assert.are.equal("Search failed" .. errors[3], helper.lastShown().text)
+            end
         end)
 
         it("says why each site failed, when none found books", function()
