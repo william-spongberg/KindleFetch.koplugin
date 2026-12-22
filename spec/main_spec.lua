@@ -2967,7 +2967,7 @@ describe("KindleFetch", function()
             -- each with how many of the books have it, in the order the sites are offered
             assert.are.same({ "Z-Library (2)", "Library Genesis (1)", "Internet Archive (1)" }, choiceTexts(list))
             assert.are.same({ "zlib", "libgen", "archive" }, list.ticked)
-            assert.are.equal("That would hide every book found.", list.none_text)
+            assert.are.equal("That would hide every book", list.none_text)
 
             -- the most common first, each site's spelling of a language as the same, and books that don't say last
             filterButton("Languages:").callback()

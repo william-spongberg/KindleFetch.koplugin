@@ -72,6 +72,19 @@ describe("SearchSession", function()
         assert.are.equal(2, session:countShown())
     end)
 
+    it("can leave out a filter, to count what there'd be without it", function()
+        local BookFilter = require("ui.bookfilter")
+        local session = SearchSession.new("dune", { "libgen" })
+        local dune = book("1", "Dune", "libgen")
+        session.hidden.file_type = { epub = true }
+        assert.is_false(session:isShown(dune))
+        for _, filter in ipairs(BookFilter.FILTERS) do
+            assert.are.equal(filter.id == "file_type", session:isShown(dune, filter))
+        end
+        session.filter = "emma"
+        assert.is_false(session:isShown(dune, BookFilter.FILTERS[3]))
+    end)
+
     -- as naming it reads the file systems mounted
     it("remembers whether each book is downloaded until told to look again", function()
         local settings = require("settings.settings")

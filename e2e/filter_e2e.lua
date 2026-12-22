@@ -64,7 +64,7 @@ describe("Showing only some of the books found", function()
         tap(list, "Internet Archive", false)
         local since = #H.notifications
         list:onClose()
-        H.waitForNotification("That would hide every book found.", 10, since)
+        H.waitForNotification("That would hide every book", 10, since)
         assert(H.isShown(list), "the sites were closed with none ticked")
 
         tap(list, "Internet Archive", true)

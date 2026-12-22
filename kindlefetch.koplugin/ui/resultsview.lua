@@ -238,7 +238,7 @@ function ResultsView:chooseShown(filter)
                 return false
             end
         end,
-        _("That would hide every book found."),
+        _("That would hide every book"),
         function(changed)
             -- (rather than going back to the first page, where nothing has)
             if changed then
