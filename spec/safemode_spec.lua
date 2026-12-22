@@ -2,7 +2,7 @@ local helper = require("helper")
 
 -- what's left when an update doesn't work with this KOReader (it was gone, updates and all, until copied over USB)
 describe("SafeMode", function()
-    local plugin_path, registered
+    local plugin_path, registered, settings_path
 
     -- a version of Kindle Fetch that can't be loaded, as main.lua loads it
     local function loadBroken()
@@ -31,6 +31,8 @@ describe("SafeMode", function()
         helper.writeFile(plugin_path .. "/main.lua", "-- v0.4")
         helper.writeFile(plugin_path .. "/version.txt", "0.4\n")
         registered = {}
+        helper.state.data_dir = helper.tmpdir("data")
+        settings_path = helper.state.data_dir .. "/settings/kindlefetch_settings.lua"
     end)
 
     after_each(function()
@@ -63,6 +65,34 @@ describe("SafeMode", function()
             { "Kindle Fetch has gone back to v0.3, which KOReader will use once it restarts." },
             helper.state.restart_prompts
         )
+    end)
+
+    -- which the version gone back to would otherwise offer the next day
+    it("doesn't have the version that can't start offered again", function()
+        helper.writeFile(plugin_path .. ".previous/main.lua", "-- v0.3")
+        helper.writeFile(plugin_path .. ".previous/version.txt", "0.3\n")
+        helper.state.settings_files[settings_path] = { skipped_version = "0.2", preferred_languages = { "fr" } }
+        loadBroken().sub_item_table[2].callback()
+        assert.are.equal("0.2", helper.state.settings_files[settings_path].skipped_version)
+        helper.lastShown().ok_callback()
+
+        assert.are.same(
+            { skipped_version = "0.4", preferred_languages = { "fr" } },
+            helper.state.settings_files[settings_path]
+        )
+    end)
+
+    it("goes back even when the settings can't be saved", function()
+        helper.writeFile(plugin_path .. ".previous/main.lua", "-- v0.3")
+        helper.writeFile(plugin_path .. ".previous/version.txt", "0.3\n")
+        helper.stubs.luasettings.open = function()
+            error("settings folder not found")
+        end
+        loadBroken().sub_item_table[2].callback()
+        helper.lastShown().ok_callback()
+
+        assert.are.equal("-- v0.3", helper.readFile(plugin_path .. "/main.lua"))
+        assert.are.equal(1, #helper.state.restart_prompts)
     end)
 
     -- which put the version that can't start back, while saying it had gone back

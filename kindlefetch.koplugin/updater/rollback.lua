@@ -22,6 +22,11 @@ local function readVersion(folder)
     return version ~= "" and version or nil
 end
 
+-- the version installed, e.g. "0.8", or nil when it doesn't say
+function Rollback.installedVersion(plugin_path)
+    return readVersion(plugin_path)
+end
+
 -- the version kept from before, e.g. "0.7", or nil when none is
 function Rollback.previousVersion(plugin_path)
     local previous = Rollback.previousPath(plugin_path)

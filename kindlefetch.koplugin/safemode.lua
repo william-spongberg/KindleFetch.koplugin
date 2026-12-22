@@ -2,6 +2,8 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local UIManager = require("ui/uimanager")
 local ConfirmBox = require("ui/widget/confirmbox")
 local InfoMessage = require("ui/widget/infomessage")
+local DataStorage = require("datastorage")
+local LuaSettings = require("luasettings")
 local Rollback = require("updater.rollback")
 local T = require("ffi/util").template
 local _ = require("gettext")
@@ -18,6 +20,15 @@ local function askForRestart(version)
     )
 end
 
+-- save that a version isn't to be offered again every day, straight to Kindle Fetch's settings, whose own code may fail
+local function skipVersion(version)
+    pcall(function()
+        local settings_file = LuaSettings:open(DataStorage:getSettingsDir() .. "/kindlefetch_settings.lua")
+        settings_file:saveSetting("skipped_version", version)
+        settings_file:flush()
+    end)
+end
+
 -- swap back to the version before, once confirmed, then offer to restart KOReader, which loads it as it starts
 local function goBack()
     -- rather than swapping them again, which would put back the version that can't start
@@ -32,6 +43,7 @@ local function goBack()
         text = T(_("Go back to Kindle Fetch v%1?"), previous_version),
         ok_text = _("Go back"),
         ok_callback = function()
+            local broken_version = Rollback.installedVersion(PLUGIN_PATH)
             local ok, err = Rollback.goBack(PLUGIN_PATH)
             if not ok then
                 UIManager:show(InfoMessage:new {
@@ -40,6 +52,7 @@ local function goBack()
                 })
                 return
             end
+            skipVersion(broken_version)
             askForRestart(previous_version)
         end,
     })
