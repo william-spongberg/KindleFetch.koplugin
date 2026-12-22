@@ -1928,6 +1928,20 @@ describe("KindleFetch", function()
             assert.are.same({ { "emma", 1 } }, library_searches)
         end)
 
+        it("asks for a site to search, where the only one ticked has been removed since", function()
+            settings.search_sources = { "library_1" }
+            local plugin = openUI()
+            local library_searches = addLibrary()
+            plugin:setupUI()
+            require("api.multisearch").removeSite("library_1")
+            plugin.search_box.input_text = "emma"
+            andSearch(button(plugin.search_box, "Search").callback)
+
+            assert.are.equal("Choose at least one site to search", helper.lastNotification())
+            assert.are.equal(plugin.search_box, helper.lastShown())
+            assert.are.same({}, library_searches)
+        end)
+
         it("offers the libraries in the settings once KOReader has started", function()
             settings.libraries = {
                 {

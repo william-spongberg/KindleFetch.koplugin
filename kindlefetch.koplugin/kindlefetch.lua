@@ -492,8 +492,14 @@ function KindleFetch:performSearch()
         return
     end
 
-    -- nothing is found with every language, file type or book type off; each said in full, to be translated whole
     local sources = self:sitesToSearch()
+    -- as when the only library ticked has been removed since
+    if #self.box.sources == 0 then
+        NotifyUtil.info(_("Choose at least one site to search"))
+        return
+    end
+
+    -- nothing is found with every language, file type or book type off; each said in full, to be translated whole
     local has_book_types = false
     for __, source in ipairs(sources) do
         has_book_types = has_book_types or Sites[source].HAS_BOOK_TYPES == true
