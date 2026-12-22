@@ -73,5 +73,16 @@ describe("NotifyUtil", function()
         local NotifyUtil = require("util.notifyutil")
         NotifyUtil.info("Searching...")
         assert.are.same({ "Searching..." }, helper.state.notifications)
+        assert.are.equal(0, #helper.state.shown)
+    end)
+
+    -- which KOReader's notifications cut off, being a line long
+    it("shows what's too long for a notification in a message instead, for a while", function()
+        local NotifyUtil = require("util.notifyutil")
+        local text = "Added Club Library and Attic Library to the sites ticked in the search box"
+        NotifyUtil.info(text)
+        assert.are.same({}, helper.state.notifications)
+        assert.are.equal(text, helper.lastShown().text)
+        assert.are.equal(8, helper.lastShown().timeout)
     end)
 end)

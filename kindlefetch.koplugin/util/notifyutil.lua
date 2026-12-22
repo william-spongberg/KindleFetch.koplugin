@@ -1,11 +1,34 @@
 local Notification = require("ui/widget/notification")
 local InfoMessage = require("ui/widget/infomessage")
+local TextWidget = require("ui/widget/textwidget")
 local UIManager = require("ui/uimanager")
+local Screen = require("device").screen
 
 local NotifyUtil = {}
 
-function NotifyUtil.info(...)
-    Notification:notify(..., Notification.SOURCE_ALWAYS_SHOW, true)
+-- how long what's too long for a notification shows for, in seconds, unless dismissed first
+local LONG_TIMEOUT = 8
+
+-- whether a notification has room for the text, which it shows on one line, cutting the rest off
+local function fitsNotification(text)
+    local widget = TextWidget:new {
+        text = text,
+        face = Notification.face,
+    }
+    local width = widget:getSize().w
+    widget:free()
+    return width <= Screen:getWidth() - 2 * (Notification.margin + Notification.padding)
+end
+
+function NotifyUtil.info(text)
+    if fitsNotification(text) then
+        Notification:notify(text, Notification.SOURCE_ALWAYS_SHOW, true)
+    else
+        UIManager:show(InfoMessage:new {
+            text = text,
+            timeout = LONG_TIMEOUT,
+        })
+    end
     UIManager:forceRePaint()
 end
 

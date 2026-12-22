@@ -61,7 +61,7 @@ function ResultsView:menuItems()
             callback = function()
                 NotifyUtil.info(
                     T(
-                        _("The books %1 finds are added here once it has."),
+                        _("The books found on %1 will be added here."),
                         MultiSearch.sitesName(view.plugin.search:pendingSources())
                     )
                 )

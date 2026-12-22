@@ -1082,7 +1082,7 @@ describe("KindleFetch", function()
                 -- as the search box says when there's no search term
                 assert.are.equal(
                     "Turn on at least one " .. preference[2] .. " in Kindle Fetch's settings first",
-                    helper.lastNotification()
+                    helper.lastShown().text
                 )
             end)
         end

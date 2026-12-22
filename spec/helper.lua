@@ -528,6 +528,8 @@ local function createStubs(state)
 
     stubs.notification = {
         SOURCE_ALWAYS_SHOW = 1,
+        margin = 2,
+        padding = 5,
         notify = function(_, text)
             table.insert(state.notifications, text)
         end,

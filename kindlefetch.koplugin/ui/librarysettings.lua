@@ -133,9 +133,7 @@ local function addAll(libraries, login, on_added)
         )
         return
     end
-    NotifyUtil.info(
-        T(_("Added %1, which is searched with the sites ticked in the search box"), table.concat(names, ", "))
-    )
+    NotifyUtil.info(T(_("Added %1 to the sites ticked in the search box"), table.concat(names, ", ")))
     if on_added then
         on_added()
     end
