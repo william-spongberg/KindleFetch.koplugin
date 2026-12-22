@@ -653,6 +653,22 @@ for name, setting in pairs(SCHEMA) do
     end
 end
 
+-- the languages preferred on a new install: English, and KOReader's own (e.g. "pt_BR") where it's one of those offered
+local function firstLanguages()
+    local koreader_language = tostring(G_reader_settings:readSetting("language"))
+    local own = koreader_language:find("^zh_TW") and "zh-Hant"
+        -- as sites say Norwegian, rather than which kind
+        or koreader_language:find("^nb") and "no"
+        or koreader_language:match("^%a+")
+    local languages = {}
+    for __, language in ipairs(AVAILABLE_LANGUAGES) do
+        if language.code == "en" or language.code == own then
+            table.insert(languages, language.code)
+        end
+    end
+    return languages
+end
+
 -- fill in missing or outdated settings, writing only on change, as this runs whenever the file manager or a book opens
 function KindleFetchSettings:load()
     local settings_file = getSettingsFile()
@@ -664,6 +680,10 @@ function KindleFetchSettings:load()
         end
     end
 
+    -- only on a new install, with nothing saved at all, as starting any version with languages to choose saved them
+    if next(settings_file.data) == nil then
+        fill("preferred_languages", firstLanguages())
+    end
     -- (keeping one that has gone missing, as it may be back, e.g. on an SD card that has been taken out)
     if not StringUtil.assertValidString(settings_file:readSetting("download_dir")) then
         local download_dir = self:getDownloadDir()

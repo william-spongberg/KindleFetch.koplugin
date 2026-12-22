@@ -626,6 +626,46 @@ describe("KindleFetchSettings", function()
             assert.are.equal(helper.ROOT, pluginSettings().download_dir)
         end)
 
+        describe("preferred languages", function()
+            local function loadIn(koreader_language)
+                helper.state.reader_settings.language = koreader_language
+                Settings:load()
+                return pluginSettings().preferred_languages
+            end
+
+            for koreader_language, languages in pairs({
+                fr = { "en", "fr" },
+                pt_BR = { "en", "pt" },
+                it_IT = { "en", "it" },
+                nb_NO = { "en", "no" },
+                zh_CN = { "en", "zh" },
+                ["zh_TW.Big5"] = { "en", "zh-Hant" },
+                en_GB = { "en" },
+                C = { "en" },
+                -- which can't be chosen
+                xx = { "en" },
+            }) do
+                it("start as English and KOReader's own, with KOReader in " .. koreader_language, function()
+                    assert.are.same(languages, loadIn(koreader_language))
+                    -- and stay so once KOReader's is another
+                    assert.are.same(languages, loadIn("de"))
+                end)
+            end
+
+            -- as every version since they could be chosen has saved them the first time it started
+            it("stay as they are for those who had Kindle Fetch before, whether or not they chose them", function()
+                local path = data_dir .. "/settings/kindlefetch_settings.lua"
+                helper.state.settings_files[path] = { preferred_languages = { "en" }, last_version = "0.9" }
+                assert.are.same({ "en" }, loadIn("fr"))
+            end)
+
+            it("stay English for those with other settings saved, but not languages", function()
+                local path = data_dir .. "/settings/kindlefetch_settings.lua"
+                helper.state.settings_files[path] = { download_dir = helper.abs(data_dir) }
+                assert.are.same({ "en" }, loadIn("fr"))
+            end)
+        end)
+
         -- every kind of book in every file type KOReader can open, in English
         it("fills in default preferences", function()
             Settings:load()

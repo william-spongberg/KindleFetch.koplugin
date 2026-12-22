@@ -108,7 +108,7 @@ Books that arrive later, from a slower site or from **Load more**, follow the sa
 | Download Folder | Where books are saved | Home folder, or `/mnt/us/documents` |
 | Z-Library Account | Log in or out | — |
 | Your Libraries | Add, edit or remove your own libraries | — |
-| Preferred Languages | Languages to search in | English |
+| Preferred Languages | Languages to search in | English, and KOReader's own language |
 | Preferred File Types | Formats to search for: ebooks (EPUB, MOBI, AZW, FB2, PRC), comics (CBR, CBZ), documents (PDF, TXT, RTF, DOC, DOCX, ODT, DJVU), images (JPG, TIF, PDB) and web (CHM, HTM, HTML, HTMLZ) | All |
 | Preferred Book Types | Library Genesis only: fiction, non-fiction, comics, magazines, scientific articles, standards | All |
 | Check for Updates Automatically | Check for plugin and curl updates at most once a day | On |
