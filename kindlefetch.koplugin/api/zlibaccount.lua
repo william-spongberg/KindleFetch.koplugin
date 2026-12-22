@@ -157,18 +157,29 @@ function ZlibAccount:login(email, password)
         LogUtil.warn("Z-Library's answer to logging in didn't say how to log in")
         return false, _("unexpected response from Z-Library")
     end
-    KindleFetchSettings:setZlibAccount({
+    local before = KindleFetchSettings:getZlibAccount()
+    local saved, save_err = KindleFetchSettings:setZlibAccount({
         email = email,
         user_id = user_id,
         user_key = user_key,
     })
+    if not saved then
+        -- as it would be once KOReader is restarted
+        KindleFetchSettings:setZlibAccount(before)
+        return false, save_err
+    end
     LogUtil.info("logged in to Z-Library")
     return true
 end
 
+-- log out: true, or nil and why it couldn't be saved, so it would be logged in again once KOReader is restarted
 function ZlibAccount:logout()
-    KindleFetchSettings:setZlibAccount(nil)
+    local saved, err = KindleFetchSettings:setZlibAccount(nil)
+    if not saved then
+        return nil, err
+    end
     LogUtil.info("logged out of Z-Library")
+    return true
 end
 
 return ZlibAccount

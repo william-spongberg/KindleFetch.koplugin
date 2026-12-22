@@ -467,7 +467,7 @@ function SettingsPage:changeZlibAccount()
         text = T(_("Log out of Z-Library (%1)?"), ZlibAccount:getEmail()),
         ok_text = _("Log out"),
         ok_callback = function()
-            ZlibAccount:logout()
+            saved(ZlibAccount:logout())
             this:refresh()
         end,
     })

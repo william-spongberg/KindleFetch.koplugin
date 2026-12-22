@@ -113,6 +113,21 @@ describe("ZlibAccount", function()
             assert.is_false(ZlibAccount:isLoggedIn())
         end)
 
+        it(
+            "says when the account couldn't be saved, rather than that it's logged in until KOReader restarts",
+            function()
+                web.pages[LOGIN_URL] = fixtures.zlibLogin(42, KEY)
+                helper.state.settings_unwritable = true
+
+                assert.are.same(
+                    { false, "Kindle Fetch's settings couldn't be saved" },
+                    { ZlibAccount:login("reader@example.com", "p4ssword") }
+                )
+                assert.is_false(ZlibAccount:isLoggedIn())
+                assert.is_nil(helper.logged("info", "^logged in to Z%-Library$"))
+            end
+        )
+
         it("passes on that it was called off", function()
             web.pages[LOGIN_URL] = function()
                 return nil, require("util.httputil").CANCELLED
@@ -273,11 +288,18 @@ describe("ZlibAccount", function()
 
     it("logs out, forgetting the account", function()
         loggedIn()
-        ZlibAccount:logout()
+        assert.is_true(ZlibAccount:logout())
 
         assert.is_false(ZlibAccount:isLoggedIn())
         assert.is_nil(ZlibAccount:getEmail())
         assert.is_nil(saved().zlib_account)
+    end)
+
+    it("says when logging out couldn't be saved", function()
+        loggedIn()
+        helper.state.settings_unwritable = true
+        assert.are.same({ nil, "Kindle Fetch's settings couldn't be saved" }, { ZlibAccount:logout() })
+        assert.is_nil(helper.logged("info", "^logged out of Z%-Library$"))
     end)
 
     -- catches Z-Library changing how it's logged into. needs an account, so it's skipped without one (as in CI)

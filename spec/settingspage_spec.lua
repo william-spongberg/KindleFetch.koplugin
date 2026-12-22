@@ -210,6 +210,16 @@ describe("SettingsPage", function()
             assert.is_nil(Settings:getZlibAccount())
             assert.are.equal("Not logged in", value("Z-Library Account"))
             assert.are.equal(0, #logins)
+            assert.is_nil(helper.lastError())
+        end)
+
+        it("says when logging out couldn't be saved", function()
+            Settings:setZlibAccount({ email = "reader@example.com", user_id = 42, user_key = "key" })
+            SettingsPage:showSettings()
+            tap("Z-Library Account")
+            helper.state.settings_unwritable = true
+            helper.lastShown().ok_callback()
+            assert.are.equal("Kindle Fetch's settings couldn't be saved", helper.lastError())
         end)
     end)
 
