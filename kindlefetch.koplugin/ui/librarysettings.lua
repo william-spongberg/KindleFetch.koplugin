@@ -209,7 +209,7 @@ function LibrarySettings.add(on_added, fields)
         title = _("Add a library"),
         fields = {
             { text = fields[1] or "", hint = _("Address, e.g. 192.168.1.10:8080") },
-            { text = fields[2] or "", hint = _("Username, where it asks for one") },
+            { text = fields[2] or "", hint = _("Username, if it needs one") },
             { text = fields[3] or "", hint = _("Password"), text_type = "password" },
         },
         buttons = {
@@ -267,7 +267,7 @@ function LibrarySettings.edit(library, on_changed, fields)
         fields = {
             { text = fields[1], hint = _("Name") },
             { text = fields[2], hint = _("Address") },
-            { text = fields[3], hint = _("Username, where it asks for one") },
+            { text = fields[3], hint = _("Username, if it needs one") },
             { text = fields[4], hint = _("Password"), text_type = "password" },
         },
         buttons = {
