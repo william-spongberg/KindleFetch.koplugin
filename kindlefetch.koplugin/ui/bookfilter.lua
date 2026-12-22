@@ -63,6 +63,17 @@ local function named(text)
     return { code = text:lower(), text = (text:gsub("^%l", string.upper)) }
 end
 
+-- the languages a book says it's in, e.g. Internet Archive's "English, Latin". the comma in Library Genesis' "Greek,
+-- Modern (1453-)", as in the others named by when they were spoken, is part of its name
+local function languagesOf(book)
+    local text = (book.language or ""):gsub(",(%s*[%a ]+%([^)]*%d[^)]*%))", "\1%1")
+    local languages = {}
+    for name in text:gmatch("[^,;/]+") do
+        table.insert(languages, (name:gsub("\1", ",")))
+    end
+    return languages
+end
+
 -- the year a book is from, whatever's with it, e.g. "2012 June", or nil: the latest of several, as "1813;2009" is an
 -- edition from 2009, and "2012;2004" one from 2012 ("1377 (Bengali)" is by another calendar)
 local function yearOf(book)
@@ -92,10 +103,9 @@ BookFilter.FILTERS = {
     {
         id = "language",
         name = _("Languages"),
-        -- e.g. Internet Archive's "English, Latin"
         valuesOf = function(book)
             local values = {}
-            for name in (book.language or ""):gmatch("[^,;/]+") do
+            for __, name in ipairs(languagesOf(book)) do
                 if StringUtil.trim(name) ~= "" then
                     table.insert(values, named(name))
                 end

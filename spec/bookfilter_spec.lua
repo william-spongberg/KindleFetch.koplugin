@@ -82,6 +82,20 @@ describe("BookFilter", function()
             assert.are.same({ "English (1)" }, counted({ { language = "English, english" } }, "language"))
         end)
 
+        it("counts a language with a comma in its name as one", function()
+            local books = {
+                { language = "Greek, Modern (1453-)" },
+                { language = "English, Greek, Modern (1453-)" },
+                { language = "German, Middle High (ca.1050-1500); French" },
+            }
+            assert.are.same({
+                "Greek, Modern (1453-) (2)",
+                "English (1)",
+                "French (1)",
+                "German, Middle High (ca.1050-1500) (1)",
+            }, counted(books, "language"))
+        end)
+
         it("lists the book types, which only Library Genesis has", function()
             local books = { { book_type = "Fiction" }, { book_type = "Comics issue" }, {} }
             assert.are.same({ "Comics issue (1)", "Fiction (1)", "Unknown (1)" }, counted(books, "book_type"))
