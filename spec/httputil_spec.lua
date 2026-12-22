@@ -408,6 +408,51 @@ describe("HttpUtil", function()
                 end)
             end)
 
+            describe("as it turned down the certificate of a page that could be anyone's", function()
+                before_each(function()
+                    curlAnswers(function()
+                        return nil, nil, 60
+                    end)
+                end)
+
+                -- as before logging in to a hotel's Wi-Fi, or with the clock wrong, which isn't curl's doing
+                it("doesn't count it where KOReader's own HTTP turns it down too", function()
+                    for i = 1, 4 do
+                        respond({ "", nil, "certificate verify failed" }, { "<html>page " .. i .. "</html>", 1, 200 })
+                        assert.is_truthy(HttpUtil.getBody("https://libgen.example/" .. i))
+                        assert.is_function(requests[2 * i - 1].create)
+                        assert.is_nil(requests[2 * i].create)
+                    end
+                    assert.is_true(require("util.curlversion").canFetch())
+                end)
+
+                it("doesn't count it where KOReader has nothing to check it with either", function()
+                    noAuthorities()
+                    for i = 1, 4 do
+                        respond({ "<html>page</html>", 1, 200 })
+                        assert.is_truthy(HttpUtil.getBody("https://libgen.example/" .. i))
+                    end
+                    assert.are.equal(4, #requests)
+                    assert.is_true(require("util.curlversion").canFetch())
+                end)
+
+                -- as on a device whose curl hasn't been updated for years
+                it("counts it where KOReader's own HTTP accepts it, as curl's own are out of date", function()
+                    for i = 1, 3 do
+                        respond({ "<html>page</html>", 1, 200 })
+                        assert.is_truthy(HttpUtil.getBody("https://libgen.example/" .. i))
+                    end
+                    assert.are.equal(3, #requests)
+                    assert.is_false(require("util.curlversion").canFetch())
+                end)
+
+                it("doesn't ask a third time where the site doesn't answer", function()
+                    respond({ "", nil, "timeout" }, { "<html>page</html>", 1, 200 })
+                    assert.is_nil(HttpUtil.getBody("https://libgen.example/"))
+                    assert.are.equal(1, #requests)
+                end)
+            end)
+
             it("keeps fetching pages with curl when it connects in between", function()
                 for i = 1, 4 do
                     if i == 3 then

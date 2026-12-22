@@ -55,6 +55,22 @@ end
 local TLS_FALLBACKS = 3
 local tls_fallbacks = 0
 
+-- the page curl couldn't fetch securely with KOReader's own HTTP, then whether that's curl's doing, not the network's
+local function fetchInstead(request, rejected)
+    if rejected then
+        -- checking its certificate too: only curl turns it down where those it checks with are out of date, but both do
+        -- where the network answers in the site's place (e.g. until logged in to), or the device's clock is wrong
+        request.check_certificate = true
+        local body, err, status = KoreaderTransport.fetchPage(request)
+        request.check_certificate = false
+        if body or not (CurlUtil.isCertificateFailure(err) or Errors.isRefusal(err)) then
+            return body, err, status, true
+        end
+    end
+    local body, err, status = KoreaderTransport.fetchPage(request)
+    return body, err, status, not rejected
+end
+
 -- fetch a page with curl, or KOReader's own HTTP where curl can't, through KOReader's HTTP proxy where it's on
 function HttpUtil.requestBody(request_url, opts)
     local request = Request.new(request_url, opts)
@@ -65,8 +81,8 @@ function HttpUtil.requestBody(request_url, opts)
     local body, err, status, final_url = CurlTransport.fetchPage(request, HttpUtil.getTrapWidget())
     -- (not on a library's site, whose certificate KOReader's HTTP may not check, nor to stop curl for every site; nor
     -- where someone else answered in place of a site that has to be the real one)
-    local rejected = CurlUtil.isCertificateFailure(err) and request.check_certificate
-    if body or not CurlUtil.isTlsFailure(err) or request.library or rejected then
+    local rejected = CurlUtil.isCertificateFailure(err)
+    if body or not CurlUtil.isTlsFailure(err) or request.library or rejected and request.check_certificate then
         if body then
             tls_fallbacks = 0
         end
@@ -79,9 +95,12 @@ function HttpUtil.requestBody(request_url, opts)
         "securely:",
         err .. ", so trying KOReader's own HTTP"
     )
-    local fetched, fetch_err, fetch_status = KoreaderTransport.fetchPage(request)
+    local fetched, fetch_err, fetch_status, curls_fault = fetchInstead(request, rejected)
     if not fetched then
         return nil, Errors.isRefusal(fetch_err) and fetch_err or err, status
+    end
+    if not curls_fault then
+        return fetched, fetch_err, fetch_status
     end
     tls_fallbacks = tls_fallbacks + 1
     if tls_fallbacks >= TLS_FALLBACKS then
