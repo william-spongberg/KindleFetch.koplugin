@@ -284,6 +284,34 @@ describe("CoverCache", function()
             assert.are.same({ "KindleFetchCoversDownloaded" }, helper.state.broadcasts)
         end)
 
+        -- as where it has no certificates to check sites' with, which left every cover out
+        it("downloads them with KOReader's own HTTP where curl turns out not to work", function()
+            local koreader_downloads = {}
+            require("util.httpdownload").startMultiple = function(urls, paths, opts)
+                table.insert(koreader_downloads, urls)
+                return CurlUtil.downloadMultiple(urls, paths, true, 1, false, 15, opts)
+            end
+            local books = { book("a", "https://covers.example/a.jpg") }
+            CoverCache:downloadMultiple(books, 6, onDone)
+            finishRun(runs[1], {}, 77)
+            helper.tick()
+            assert.are.same({}, results)
+            assert.are.same({ { "https://covers.example/a.jpg" } }, koreader_downloads)
+
+            finishRun(runs[2], { true })
+            helper.runScheduled()
+            assert.are.same({ 1 }, results)
+
+            -- but once only
+            CoverCache:downloadMultiple({ book("b", "https://covers.example/b.jpg") }, 6, onDone)
+            finishRun(runs[3], {}, 139)
+            helper.tick()
+            finishRun(runs[4], {}, 35)
+            helper.runScheduled()
+            assert.are.equal(4, #runs)
+            assert.are.same({ 1, 0 }, results)
+        end)
+
         -- as curl is given a library's login once for all of a download's files, which mustn't go to the other sites
         it("downloads the covers on each library's site apart from the rest, finishing once they all have", function()
             require("util.librarysites").add("http://nas:8080/opds", { username = "will", password = "secret" })

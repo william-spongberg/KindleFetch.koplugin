@@ -184,7 +184,8 @@ local function downloadedPaths(results, filepaths, exit_code)
     return downloaded
 end
 
--- wait for curl's downloads, calling on_progress with the paths downloaded so far, then on_done with those that did
+-- wait for curl's downloads, calling on_progress with the paths downloaded so far, then on_done with those that did and
+-- curl's exit code
 local function pollDownloads(process, config_file, filepaths, on_progress, on_done)
     local results_file = CurlUtil.getResultsFile(config_file)
     local exit_code, running = process:poll()
@@ -228,12 +229,14 @@ local function pollDownloads(process, config_file, filepaths, on_progress, on_do
         )
     end
 
-    on_done(downloaded)
+    on_done(downloaded, exit_code)
 end
 
 -- with curl, or KOReader's own HTTP where it can't (see HttpUtil.transport), as a Kobo may have no curl at all (#63)
-local function startDownloads(download_urls, filepaths, parallel_jobs, on_progress, on_done)
-    local transport = HttpUtil.transport(Request.batch(download_urls))
+-- (instead: the transport to use once curl has failed)
+local function startDownloads(download_urls, filepaths, parallel_jobs, on_progress, on_done, instead)
+    local batch = Request.batch(download_urls)
+    local transport = instead or HttpUtil.transport(batch)
     local pid, exit_file, config_file, err = transport.startDownloadMany(download_urls, filepaths, {
         parallel_jobs = parallel_jobs,
         connect_timeout = 15,
@@ -248,7 +251,14 @@ local function startDownloads(download_urls, filepaths, parallel_jobs, on_progre
 
     local process = BackgroundProcess.new(pid, exit_file)
     Guard.scheduleIn(POLL_INTERVAL, "checking on covers' downloads", function()
-        pollDownloads(process, config_file, filepaths, on_progress, on_done)
+        pollDownloads(process, config_file, filepaths, on_progress, function(downloaded, exit_code)
+            local other = not instead and #downloaded == 0 and HttpUtil.transportInstead(batch, exit_code)
+            if other then
+                startDownloads(download_urls, filepaths, parallel_jobs, on_progress, on_done, other)
+                return
+            end
+            on_done(downloaded)
+        end)
     end, function()
         on_done({})
     end)

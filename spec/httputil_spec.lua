@@ -314,6 +314,29 @@ describe("HttpUtil", function()
         end)
 
         -- which a curl built without TLS, or too old for a site's, can't, and KOReader's own HTTP was never tried
+        -- as on a device without its libraries, or without certificates to check any site's with
+        it("stops using a curl that doesn't work, once KOReader's own HTTP fetches a page", function()
+            for exit_code, said in pairs({
+                [77] = "problem reading the TLS certificates to check sites' against",
+                [139] = "curl crashed",
+            }) do
+                requests, fetches = {}, {}
+                require("util.curlversion").forgetVersion()
+                curlAnswers(function()
+                    return nil, nil, exit_code
+                end)
+                respond({ "", nil, "connection refused" }, { "<html>results</html>", 1, 200 })
+                local _, err = HttpUtil.getBody("https://libgen.example")
+                assert.are.equal(said, err)
+                assert.is_true(require("util.curlversion").canFetch())
+                -- also from a library
+                require("util.librarysites").add("https://books.example/opds")
+                assert.are.equal("<html>results</html>", (HttpUtil.getBody("https://books.example/opds")))
+                assert.is_false(require("util.curlversion").canFetch())
+                assert.are.equal(2, #fetches)
+            end
+        end)
+
         describe("when curl can't connect securely", function()
             before_each(function()
                 curlAnswers(function()
@@ -329,7 +352,7 @@ describe("HttpUtil", function()
                 assert.are.equal(200, status)
                 assert.are.equal(1, #fetches)
                 assert.are.equal(1, #requests)
-                assert.is_truthy(helper.logged("warn", "^curl couldn't connect to libgen.example securely"))
+                assert.is_truthy(helper.logged("warn", "^curl couldn't fetch from libgen.example"))
             end)
 
             it("says curl's error when KOReader's own HTTP can't either", function()

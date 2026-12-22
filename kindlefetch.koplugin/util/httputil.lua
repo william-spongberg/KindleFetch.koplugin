@@ -57,20 +57,47 @@ end
 local TLS_FALLBACKS = 3
 local tls_fallbacks = 0
 
--- the page curl couldn't fetch securely with KOReader's own HTTP, then whether that's curl's doing, not the network's
+-- whether to ask with KOReader's own HTTP for what curl failed to get with err: as curl doesn't work, or can't connect
+-- securely, as when built without TLS or too old for the site's (but not a library's site, whose certificate that may
+-- not check, nor where someone else answered in place of a site that has to be the real one)
+local function canAskInstead(request, err)
+    if CurlUtil.isBroken(err) then
+        return true
+    end
+    return CurlUtil.isTlsFailure(err)
+        and not (request.library or CurlUtil.isCertificateFailure(err) and request.check_certificate)
+end
+
+-- stop using curl at once where it's curl itself that doesn't work, going by err
+local function stopIfBroken(err)
+    if CurlUtil.isBroken(err) then
+        CurlVersion.stopFetching(string.format("curl can't fetch anything here (%s)", err))
+    end
+end
+
+-- the transport to download with instead of curl, by the exit code curl failed with, or nil where that wouldn't help
+function HttpUtil.transportInstead(request, exit_code)
+    local err = CurlUtil.getErrorMeaning(exit_code)
+    if HttpUtil.transport(request) ~= CurlTransport or not canAskInstead(request, err) then
+        return nil
+    end
+    stopIfBroken(err)
+    return not KoreaderHttp.refusal(request) and KoreaderTransport or nil
+end
+
+-- the page curl couldn't fetch with KOReader's own HTTP, after whether that's curl's doing, rather than the network's
 local function fetchInstead(request, rejected)
     if rejected then
         -- checking its certificate too: only curl turns it down where those it checks with are out of date, but both do
         -- where the network answers in the site's place (e.g. until logged in to), or the device's clock is wrong
         request.check_certificate = true
-        local body, err, status = KoreaderTransport.fetchPage(request)
+        local body, err, status, final_url = KoreaderTransport.fetchPage(request)
         request.check_certificate = false
         if body or not (CurlUtil.isCertificateFailure(err) or Errors.isRefusal(err)) then
-            return body, err, status, true
+            return true, body, err, status, final_url
         end
     end
-    local body, err, status = KoreaderTransport.fetchPage(request)
-    return body, err, status, not rejected
+    return not rejected, KoreaderTransport.fetchPage(request)
 end
 
 -- fetch a page with curl, or KOReader's own HTTP where curl can't, through KOReader's HTTP proxy where it's on
@@ -81,36 +108,28 @@ function HttpUtil.requestBody(request_url, opts)
     end
 
     local body, err, status, final_url = CurlTransport.fetchPage(request, HttpUtil.getTrapWidget())
-    -- (not on a library's site, whose certificate KOReader's HTTP may not check, nor to stop curl for every site; nor
-    -- where someone else answered in place of a site that has to be the real one)
-    local rejected = CurlUtil.isCertificateFailure(err)
-    if body or not CurlUtil.isTlsFailure(err) or request.library or rejected and request.check_certificate then
+    if body or not canAskInstead(request, err) then
         if body then
             tls_fallbacks = 0
         end
         return body, err, status, final_url
     end
-    -- curl couldn't connect securely, as when built without TLS or too old for the site's, so KOReader's own HTTP tries
-    LogUtil.warn(
-        "curl couldn't connect to",
-        LogUtil.site(request_url),
-        "securely:",
-        err .. ", so trying KOReader's own HTTP"
-    )
-    local fetched, fetch_err, fetch_status, curls_fault = fetchInstead(request, rejected)
+    LogUtil.warn("curl couldn't fetch from", LogUtil.site(request_url) .. ":", err .. ", so trying KOReader's own HTTP")
+    local curls_fault, fetched, fetch_err, fetch_status, fetch_url =
+        fetchInstead(request, CurlUtil.isCertificateFailure(err))
     if not fetched then
         return nil, Errors.isRefusal(fetch_err) and fetch_err or err, status
     end
-    if not curls_fault then
-        return fetched, fetch_err, fetch_status
+    stopIfBroken(err)
+    if curls_fault then
+        tls_fallbacks = tls_fallbacks + 1
+        if tls_fallbacks >= TLS_FALLBACKS then
+            CurlVersion.stopFetching(
+                string.format("curl couldn't connect securely %d times in a row where it could", tls_fallbacks)
+            )
+        end
     end
-    tls_fallbacks = tls_fallbacks + 1
-    if tls_fallbacks >= TLS_FALLBACKS then
-        CurlVersion.stopFetching(
-            string.format("curl couldn't connect securely %d times in a row where it could", tls_fallbacks)
-        )
-    end
-    return fetched, fetch_err, fetch_status
+    return fetched, fetch_err, fetch_status, fetch_url
 end
 
 -- a page's body, or nil and why, its HTTP status, and where it was once redirected (always known for a library's); not
@@ -149,10 +168,20 @@ function HttpUtil.downloadFile(url, path, hash_known)
     LogUtil.debug("downloading from", LogUtil.site(url), "to", path)
     local request = Request.new(url)
     request.check_certificate = request.check_certificate and not hash_known
-    local ok, err = HttpUtil.transport(request).download(request, path, {
+    local opts = {
         max_time = Request.FILE_TIMEOUT,
         stall_time = Request.FILE_STALL_TIME,
-    })
+    }
+    local transport = HttpUtil.transport(request)
+    local ok, err = transport.download(request, path, opts)
+    if not ok and transport == CurlTransport and canAskInstead(request, err) then
+        LogUtil.warn("curl couldn't download it:", err .. ", so trying KOReader's own HTTP")
+        local curl_err = err
+        ok, err = KoreaderTransport.download(request, path, opts)
+        if ok then
+            stopIfBroken(curl_err)
+        end
+    end
     if not ok then
         return nil, CurlUtil.nameProxy(err, url)
     end

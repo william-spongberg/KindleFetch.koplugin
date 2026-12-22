@@ -82,7 +82,8 @@ end
 -- start the download in the background with curl, or KOReader's HTTP where a device has none, as a Kobo can (#63)
 function Transfer:spawn()
     local request = Request.new(self.download_url)
-    local pid, exit_file_or_err = HttpUtil.transport(request).startDownload(request, self.part_path, {
+    local transport = self.transport or HttpUtil.transport(request)
+    local pid, exit_file_or_err = transport.startDownload(request, self.part_path, {
         headers_file = self.headers_file,
         stall_time = DOWNLOAD_STALL_TIME,
         -- (which KOReader's HTTP can't, starting from the beginning)
@@ -199,11 +200,19 @@ end
 
 -- try again when a download fails or isn't the book: from the start where the site can't resume, or with another link
 function Transfer:retry(exit_code, http_status, bad_book)
+    local instead = not bad_book
+        and not self.transport
+        and HttpUtil.transportInstead(Request.new(self.download_url), exit_code)
     if bad_book then
         -- (which can't be carried on from)
         FileUtil.removeFile(self.part_path)
-    elseif exit_code == 33 and self.carry_on then
-        LogUtil.info("downloading the book again from the beginning, as the site can't carry on from where it stopped")
+    elseif instead or exit_code == 33 and self.carry_on then
+        LogUtil.info(
+            "downloading the book again from the beginning,",
+            instead and "with KOReader's own HTTP, as curl can't: " .. CurlUtil.getErrorMeaning(exit_code)
+                or "as the site can't carry on from where it stopped"
+        )
+        self.transport = instead or nil
         self.carry_on = false
         FileUtil.removeFile(self.part_path)
         local started, spawn_err = self:spawn()

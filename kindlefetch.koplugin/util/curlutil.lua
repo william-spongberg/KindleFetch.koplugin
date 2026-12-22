@@ -52,9 +52,14 @@ local CURL_ERRORS = {
     [83] = _("TLS certificate issuer check failed"),
     [92] = _("HTTP/2 stream error"),
     [97] = _("the proxy turned the connection down"),
-    -- from the shell rather than from curl, when it can't run curl or can't find it
+    -- from the shell rather than from curl, when it can't run curl or can't find it, or curl crashes (128 + the signal)
     [126] = _("curl can't be run on this device"),
     [127] = _("curl isn't installed on this device"),
+    [132] = _("curl crashed"),
+    [134] = _("curl crashed"),
+    [135] = _("curl crashed"),
+    [136] = _("curl crashed"),
+    [139] = _("curl crashed"),
 }
 
 local function ensureTmpDir()
@@ -142,6 +147,8 @@ end
 local TLS_ERRORS = { [35] = true, [51] = true, [58] = true, [59] = true, [60] = true, [77] = true, [83] = true }
 -- and of those, what it fails with when it turns the site's certificate down, as it may not be the site that answered
 local CERTIFICATE_ERRORS = { [51] = true, [60] = true, [83] = true }
+-- what a curl that can fetch nothing here fails with, crashing or without certificates to check any site's with
+local BROKEN_ERRORS = { [77] = true, [132] = true, [134] = true, [135] = true, [136] = true, [139] = true }
 CurlUtil.OUTDATED_ERROR = Errors.OUTDATED_CURL
 
 -- whether err is what one of these exit codes means
@@ -162,6 +169,11 @@ end
 -- whether what went wrong was the site's certificate, which someone else answering in its place wouldn't have
 function CurlUtil.isCertificateFailure(err)
     return isOneOf(err, CERTIFICATE_ERRORS)
+end
+
+-- whether what went wrong is that curl itself doesn't work here
+function CurlUtil.isBroken(err)
+    return isOneOf(err, BROKEN_ERRORS)
 end
 
 -- what goes wrong when a site can't be connected to, or just as well the proxy, or the site from there
