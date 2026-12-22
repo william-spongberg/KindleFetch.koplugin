@@ -1,7 +1,7 @@
 local Menu = require("ui/widget/menu")
 local UIManager = require("ui/uimanager")
-local Screen = require("device").screen
 local Sites = require("api.sites")
+local FullScreenMenu = require("ui.fullscreenmenu")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
@@ -22,18 +22,10 @@ function BookChooser.show(book, on_chosen)
             end,
         })
     end
-    local size = Screen:getSize()
-    menu = Menu:new {
+    menu = FullScreenMenu.new(Menu, {
         title = T(_("Choose one of these %1 to download"), #items),
         item_table = items,
-        covers_fullscreen = true,
-        is_borderless = true,
-        -- (see SettingsPage:newMenu)
-        is_popout = false,
-        _sui_keep_homescreen = true,
-        width = size.w,
-        height = size.h,
-    }
+    })
     UIManager:show(menu)
 end
 
