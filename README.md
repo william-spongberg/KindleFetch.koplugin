@@ -23,7 +23,7 @@ Want to contribute or see how it works? Read [DEVELOPMENT.md](DEVELOPMENT.md).
 ## Features
 
 - **Search several sites at once**, with each site's results shown as soon as they arrive
-- **Your own libraries**: Calibre's content server, Calibre-Web and other OPDS catalogues
+- **Your own libraries**: Calibre's content server, Calibre-Web and other OPDS catalogues that list books when searched
 - **Filter** by language, file type, site, decade, size and more
 - **Search from a book**: find more by its author, or search for highlighted text
 - **Background downloads** that survive sleep and lost Wi-Fi, and are checked before they're saved
@@ -33,7 +33,7 @@ Want to contribute or see how it works? Read [DEVELOPMENT.md](DEVELOPMENT.md).
 - **Offline results**: recent searches are cached
 - **Works with UI plugins** such as [SimpleUI, Bookshelf, Project: Title and ZenOS](#ui-plugins)
 - **Self-updating**, or stays on any version you choose, and offers a newer curl on Kindles
-- **Works without curl** (e.g. on some Kobos), using KOReader's own HTTP
+- **Works without curl** (e.g. on some Kobos), using KOReader's own HTTP. Updating and logging in then need KOReader v2026.07 or later
 
 ### UI plugins
 
@@ -45,7 +45,7 @@ KindleFetch works alongside plugins that change how KOReader looks. It has been 
 
 ### Searching
 
-Type a title, author or keyword, or tap **Recent** for one of your last 10 searches. **Sites** chooses which sites to search (by default all of them, once you've logged in to Z-Library), and on Library Genesis, Internet Archive and Calibre, **Search in** limits the search to titles, authors or ISBNs. Tap **Cancel** to stop a search.
+Type a title, author or keyword, or tap **Recent** for one of your last 10 searches. **Sites** chooses which sites to search (by default all of them, once you've logged in to Z-Library), and on Library Genesis, Internet Archive and Calibre, **Search in** limits the search to titles, authors or ISBNs. It's greyed out while none of those is ticked. On Library Genesis, an ISBN is found without choosing it there. Tap **Cancel** to stop a search.
 
 <img width="350" alt="Search box" src="docs/screenshots/03-search-dialog.png" /> <img width="350" alt="Message saying it's searching, with a button to cancel" src="docs/screenshots/04-searching.png" />
 
@@ -84,16 +84,16 @@ To search again instead, the same menu has **Change sites, languages or file typ
 
 ### About each site
 
-- **Library Genesis** is the only site that sorts books into fiction, non-fiction, comics and so on.
+- **Library Genesis** is the only site that sorts books into fiction, non-fiction, comics and so on. AZW3 books download as AZW, which KOReader opens.
 - **Z-Library** needs an account. Tap it in **Sites**, where it says *(log in)*, and enter your email and password. KindleFetch keeps the login key Z-Library gives it, not your password. Accounts have a daily download limit, and KindleFetch tells you when you've reached it.
 
   <img width="350" alt="Logging in to Z-Library, then searching it and downloading a book" src="docs/gifs/z-library.gif" />
 
-- **Internet Archive** only offers books anyone can download (not borrowable ones). These are mostly older, scanned books whose EPUBs were made by text recognition, so they can contain mistakes. It doesn't report file sizes, so the size shows once the download starts.
+- **Internet Archive** only offers books anyone can download (not borrowable ones). These are mostly older, scanned books whose EPUBs were made by text recognition, so they can contain mistakes. It doesn't report file sizes, so the size shows once the download starts. Where one entry holds several books, such as volumes, KindleFetch asks which to download.
 
   <img width="350" alt="Searching Internet Archive, then downloading a book" src="docs/gifs/internet-archive.gif" />
 
-- **Project Gutenberg** has over 75,000 free public-domain ebooks in EPUB, MOBI and TXT. Its search can't be limited to titles or authors.
+- **Project Gutenberg** has over 75,000 free public-domain ebooks in EPUB, MOBI and TXT. Its search can't be limited to titles or authors, and its audiobooks are left out.
 
 ### Your own libraries
 
@@ -103,7 +103,7 @@ To search again instead, the same menu has **Change sites, languages or file typ
 
 - **Calibre**: start the server with **Connect/share → Start Content server** (port 8080 by default). Calibre doesn't record books' languages, so they show as *Unknown* when filtering, although your language settings still apply to the search. AZW3 books download as AZW, which KOReader opens.
 - **Calibre-Web** uses port 8083 by default.
-- **Kavita**, **Komga** and **COPS** can't be used yet, as searching them lists series rather than books.
+- **Kavita**, **Komga** and **COPS** can be added, but searching them only lists series or categories, which KindleFetch can't open.
 - A library on your home network can't be reached away from home. KindleFetch says so once, then only lists it at the end of the results.
 
 ## Settings
@@ -117,7 +117,7 @@ To search again instead, the same menu has **Change sites, languages or file typ
 | Preferred Languages | Languages to search in | English, and KOReader's own language |
 | Preferred File Types | Formats to search for: ebooks (EPUB, MOBI, AZW, FB2, PRC), comics (CBR, CBZ), documents (PDF, TXT, RTF, DOC, DOCX, ODT, DJVU), images (JPG, TIF, PDB) and web (CHM, HTM, HTML, HTMLZ) | All |
 | Preferred Book Types | Library Genesis only: fiction, non-fiction, comics, magazines, scientific articles, standards | All |
-| Show Book Covers | Show covers in search results | On |
+| Show Book Covers | Show covers in search results and when downloading | On |
 | Your Libraries | Add, edit or remove your own libraries | — |
 | Z-Library Account | Log in or out | — |
 | Download Folder | Where books are saved | Home folder, or `/mnt/us/documents` |
@@ -182,7 +182,7 @@ To restore the old curl: `mntroot rw && cp /usr/bin/curl.system.bak /usr/bin/cur
 
 ### Anything else
 
-Open **Kindle Fetch → Diagnostics** and tap **Test connection** to see which sites the device can reach. Then **Copy** or **Save** the report (saved as `kindlefetch-diagnostics.txt` in KOReader's folder) and attach it to an [issue](https://github.com/william-spongberg/KindleFetch.koplugin/issues). It contains versions, settings and recent logs, but nothing that would give access to your accounts. KOReader's `crash.log` is also useful.
+Open **Kindle Fetch → Diagnostics** and tap **Test connection** to see which sites the device can reach, or whether the Wi-Fi needs logging into first. Then **Copy** or **Save** the report (saved as `kindlefetch-diagnostics.txt` in KOReader's folder) and attach it to an [issue](https://github.com/william-spongberg/KindleFetch.koplugin/issues). It contains versions, settings and recent logs, but nothing that would give access to your accounts. KOReader's `crash.log` is also useful.
 
 <img width="350" alt="Kindle Fetch's diagnostics" src="docs/screenshots/27-diagnostics.png" />
 

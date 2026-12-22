@@ -39,7 +39,7 @@ flatpak install flathub rocks.koreader.KOReader
 rsync -av --delete kindlefetch.koplugin ~/.var/app/rocks.koreader.KOReader/config/koreader/plugins && flatpak run rocks.koreader.KOReader 2>&1 | tee crash.log
 ```
 
-Run the `rsync` line again after each change. KindleFetch is under **Search → Kindle Fetch**. For more detail in the log, turn on **Tools → More tools → Developer options → Enable debug logging** and look for `KindleFetch:` lines. On a computer, KindleFetch skips its plugin and curl update checks.
+Run the `rsync` line again after each change. KindleFetch is under **Search → Kindle Fetch**. For more detail in the log, turn on **Tools → More tools → Developer options → Enable debug logging** and look for `KindleFetch:` lines. On a computer, KindleFetch skips its plugin and curl update checks, and says so when asked to check.
 
 > Don't also copy it into the Flatpak's own `plugins` folder under `/var/lib/flatpak/…`. KOReader loads a plugin it finds in both places twice. That folder is also replaced whenever KOReader updates.
 
@@ -127,7 +127,7 @@ It runs the tests, bumps `version.txt`, tags the release, and publishes `kindlef
 kindlefetch.koplugin/
 ├── main.lua              # Entry point: loads the plugin, falling back to safe mode if it fails to start
 ├── kindlefetch.lua       # Menus, running searches, downloading and opening books
-├── safemode.lua          # Minimal menu shown when the plugin can't start, offering other versions
+├── safemode.lua          # Minimal menu shown when the plugin can't start, offering other versions, or the latest if the updater is broken too
 ├── _meta.lua             # Plugin metadata
 ├── settings/
 │   ├── settings.lua          # Persistent preferences
@@ -155,12 +155,16 @@ kindlefetch.koplugin/
 │   ├── resultsview.lua       # Results list with filtering and searching again
 │   ├── bookmenu.lua          # Menu with covers and pagination
 │   ├── bookfilter.lua        # Filters over the results, with counts
+│   ├── bookchooser.lua       # Choosing one of several books in one
+│   ├── fullscreenmenu.lua    # What the settings, lists and results have in common
 │   ├── coverplaceholder.lua  # Placeholder while a cover downloads
 │   ├── downloadprompt.lua    # Book details, cover and save location, to download or read it
 │   ├── downloadprogress.lua  # Progress with Hide and Cancel
 │   ├── waitingmessage.lua    # "Waiting for…" message with Cancel
 │   ├── backgroundtask.lua    # Runs network work without blocking KOReader
 │   ├── errorfixes.lua        # The fix buttons offered with errors
+│   ├── secondtap.lua         # Ignores a second tap on what closes something
+│   ├── partlybold.lua        # Text with part of it in bold
 │   ├── zliblogin.lua         # Z-Library login dialog
 │   ├── librarysettings.lua   # Adding, editing and removing libraries
 │   └── diagnostics.lua       # Diagnostics report and connection test
@@ -171,11 +175,13 @@ kindlefetch.koplugin/
 │   └── covercache.lua        # Covers on disk (500 entries)
 ├── updater/
 │   ├── pluginupdater.lua     # Updates from GitHub releases, or installs any of them
+│   ├── rescue.lua            # Installs the latest release from safe mode, using only KOReader's modules
 │   └── curlupdater.lua       # Installs static curl 8.21.0 on Kindles
 └── util/
     ├── httputil.lua          # Fetches pages and files, picking a transport
     ├── curltransport.lua     # Transport: curl in the background
     ├── koreadertransport.lua # Transport: KOReader's own HTTP
+    ├── koreaderhttp.lua      # KOReader's HTTP, checking certificates where it matters
     ├── request.lua           # Per-host request options: proxy, DNS, login, timeouts
     ├── httpdownload.lua      # Downloads with KOReader's HTTP in a child process
     ├── httplogin.lua         # Basic and Digest login for KOReader's HTTP
@@ -202,26 +208,28 @@ kindlefetch.koplugin/
 
 ### Networking
 
-- Pages and files are fetched with **curl** in the background where it's available and can connect securely, so KOReader stays responsive and searches can be cancelled. Otherwise KindleFetch falls back to **KOReader's own HTTP**, which blocks KOReader until each request finishes, so sites are then searched one after another, with no **Cancel**. KOReader's HTTP may not check certificates, so once curl has rejected one, logins are only sent with curl.
-- Everything goes through KOReader's HTTP proxy when it's set. Proxy settings, forms, cookies and logins are passed to curl in a file, never on its command line.
+- Pages and files are fetched with **curl** in the background where it's available and can connect securely, so KOReader stays responsive and searches can be cancelled. Otherwise KindleFetch falls back to **KOReader's own HTTP**, which blocks KOReader until each request finishes, so sites are then searched one after another, with no **Cancel**. A curl that crashes or can't read its certificates is given up on at once. Pages over 10 MB are refused.
+- KOReader's HTTP doesn't check certificates itself, so `koreaderhttp.lua` has it check them, and the host name, for GitHub and for anything that sends a login, on every redirect. Where it can't (no certificate bundle, as before KOReader v2026.07, or through an HTTP proxy), the request is refused. A certificate curl rejects only counts towards giving up on curl if KOReader's HTTP accepts it.
+- Everything goes through KOReader's HTTP proxy when it's set. Proxy settings, forms, cookies and logins are passed to curl in a file, never on its command line. If that file can't be written, the request fails rather than going without.
 - Hosts on the local network (e.g. `192.168.1.10` or `nas.local`) skip the proxy and encrypted DNS, and time out after 5 seconds.
 
 ### Mirrors
 
 - Library Genesis mirrors and Z-Library addresses are looked up on [Open Slum](https://open-slum.org), then Wikipedia, then the last known list, then the list built into the release. Mirrors Open Slum reports as down are tried last.
-- Only plain host names are accepted, as Wikipedia can be edited by anyone. Z-Library addresses must match known Z-Library domains, since your password is sent to them, and a redirect is only followed to another of the addresses found.
-- The last mirror that worked is tried first. A mirror that doesn't answer is moved to the back for an hour. One that answers with something other than Library Genesis is dropped. A mirror that connects but sends nothing for 20 seconds is abandoned.
+- Only plain host names are accepted, as Wikipedia can be edited by anyone. A Z-Library address must have exactly one of Z-Library's names (z-lib, z-library, 1lib or singlelogin, with any ending), since your password is sent to it, and the built-in address is tried before any from Wikipedia. A redirect is only followed to another of the addresses found.
+- The last mirror that worked is tried first. A mirror that doesn't answer, or whose file fails to download, is moved to the back for an hour. One that answers with something other than Library Genesis is dropped. A mirror that connects but sends nothing for 20 seconds is abandoned.
 - If Library Genesis' shared database is overloaded, every mirror reports it at once, so KindleFetch says so rather than looking mirrors up again.
+- When another site answers instead (a redirect elsewhere, or a page asking for something that doesn't name the site), KindleFetch says the Wi-Fi may need logging into.
 - The search message and download progress show which mirror is being tried and why the previous one failed.
 
 ### Searching
 
-- Ticked sites are searched in parallel with `MultiSearch`, one coroutine each. Results are shown as each site answers, and results are cached per query, page and preferences. Offline, the sites with saved results show them, and the rest are listed as not searched.
-- **Library Genesis** has no language or file type filter and returns 25 results a page, so KindleFetch reads up to 5 pages at a time until it has at least 10 matching books.
+- Ticked sites are searched in parallel with `MultiSearch`, one coroutine each. Results are shown as each site answers, and results are cached per query, page and preferences. Offline, the sites with saved results show them, and the rest are listed as not searched. The saved searches are written to disk once, 10 seconds after the last site answers, or when KOReader saves its settings.
+- **Library Genesis** has no language or file type filter and returns 25 results a page, so KindleFetch reads up to 5 pages at a time until it has at least 10 matching books. A valid ISBN is searched for in the ISBN column only, and fiction includes the separate Russian fiction section.
 - **Z-Library** uses its app's API, 50 books per page, filtered by language and file type on the server.
-- **Internet Archive** uses its search API for downloadable books in the preferred languages and formats, most downloaded first, 50 per page. Its searches can be 2047 characters long, so with many languages chosen, they are left out and the results filtered instead.
-- **Project Gutenberg** uses its OPDS search, 25 per page. When more than one language is chosen, it filters by the language tag the catalogue adds to non-English titles.
-- **Your libraries** use their OPDS search link or OpenSearch description, found when the library is added. Calibre is searched with its own query syntax, filtered on the server, and a 404 means no results. These searches aren't cached.
+- **Internet Archive** uses its search API for downloadable books in the preferred languages and formats, most downloaded first, 50 per page. Its searches can be 2047 characters long, so with many languages chosen, they are left out and the results filtered instead. Quotation marks are left out too, as it answers them with an error.
+- **Project Gutenberg** uses its OPDS search, 25 per page. When more than one language is chosen, it filters by the language tag the catalogue adds to non-English titles, including languages the settings don't offer. Audiobooks are recognised by their icon and left out.
+- **Your libraries** use their OPDS search link or OpenSearch description, found when the library is added. Calibre is searched with its own query syntax, filtered on the server, and a 404 means no results. These searches aren't cached. Libraries whose searches only list series (Kavita, Komga, COPS) say so.
 - Filtering in the results (`BookFilter`) is a hide-list rather than a show-list, so books arriving later with new values still appear.
 
 ### Covers
@@ -230,29 +238,30 @@ Covers for the visible page download in parallel with curl's `--parallel`, with 
 
 ### Downloading
 
-1. The destination folder is checked first: it must exist and be writable, and no other download may be writing to the same name. If the configured folder is missing (e.g. an SD card was removed), the default folder is used instead.
+1. The destination folder is checked first: it must exist, be writable and have room, and no other download may be writing to the same name, whatever its capitals, as SD cards don't tell them apart. Where KOReader is set to ignore Wi-Fi being off, the download shows that it's waiting for it. If the configured folder is missing (e.g. an SD card was removed), the default folder is used instead.
 2. The download link is resolved:
    - **Library Genesis**: the mirror's ads page, found by the book's MD5.
    - **Z-Library**: the API, after checking the daily limit. Links point to random servers, so a failing one is retried with a fresh link, which doesn't count again.
-   - **Internet Archive**: the best file for the format, e.g. a text PDF over an image-only one.
+   - **Internet Archive**: the best file for the format, e.g. a text PDF over an image-only one. Where there are several books in that format, it asks which.
+   - **Project Gutenberg**: the best file in the book's catalogue entry, or for TXT, which that doesn't list, `/ebooks/<id>.txt.utf-8`.
    - **Your libraries**: the catalogue's link, logging in where needed.
-3. The file downloads to a `.part` file next to its destination, so half a book never appears in your library. Progress comes from the response headers and updates every 0.5 seconds, reporting a stall after 10 seconds without data. After 30 seconds without data, or when the connection drops, the download resumes from where it stopped, up to two more times. A site that only answers that it's busy is given up on after 30 seconds.
+3. The file downloads to a `.part` file next to its destination, so half a book never appears in your library. Its path is noted in `settings/tmp`, so one left by a crash is removed at the next start. The download stops if its folder goes, e.g. with the SD card. Progress comes from the response headers and updates every 0.5 seconds, reporting a stall after 10 seconds without data. After 30 seconds without data, or when the connection drops, the download resumes from where it stopped, up to two more times. A site that only answers that it's busy is given up on after 30 seconds.
 4. While downloading, standby, AutoSuspend and the Kindle screensaver are held off. If Wi-Fi drops anyway, the download pauses and resumes with the same link, and the device can sleep while every download is paused.
-5. The finished file is checked against its expected type (catching HTML error pages), its size, and its MD5 where the site gives one (Library Genesis and Internet Archive). Z-Library downloads that fail the check are retried with a new link.
-6. The `.part` file is renamed into place.
+5. The finished file is checked against its expected type (catching HTML error pages), its size, whether it stops partway (by the end of a ZIP, or of a PDF whose size isn't given), and its MD5 where the site gives one (Library Genesis and Internet Archive). Z-Library downloads that fail the check are retried with a new link.
+6. The `.part` file is renamed into place, or to "Title (2)" if a file with its name appeared meanwhile.
 
 Downloads are cancelled when KOReader closes, including when USB storage is shared from a book or the file browser, so curl doesn't keep writing to storage the computer is using.
 
 ### Library logins
 
-A library's login is only sent to its own host and the one its catalogue names for searching (usually the same), and never logged or placed in a URL. A library added at an `http://` address that redirects to HTTPS on the same host is saved at its HTTPS address. Where several libraries share a host, the one whose address shares the most folders with the URL gives the login. curl handles Basic and Digest authentication itself. KOReader's HTTP only supports Basic, so `httplogin.lua` implements Digest (as Calibre uses without HTTPS) and follows redirects manually so the login isn't forwarded elsewhere. A library whose HTTPS certificate curl rejects isn't retried with KOReader's HTTP.
+A library's login is only sent to its own host and the one its catalogue names for searching (usually the same), and never logged or placed in a URL. A library added at an `http://` address that redirects to HTTPS on the same host is saved at its HTTPS address. Where several libraries share a host, the one whose address shares the most folders with the URL gives the login. curl handles Basic and Digest authentication itself. KOReader's HTTP only supports Basic, so `httplogin.lua` implements Digest (as Calibre uses without HTTPS) and follows redirects manually so the login isn't forwarded elsewhere. A library whose HTTPS certificate is rejected isn't asked again without checking it.
 
 ### Updates
 
 - At most once a day while connected (or from **Check for updates**), the latest release is fetched from GitHub in the background. Without a usable curl, this only happens on a manual check, as KOReader's HTTP would block it.
-- Plugin updates show release notes and unzip next to the plugin, putting the installed version back if that fails.
-- **Choose Version** lists the releases on GitHub. Installing one turns automatic checks off, so it isn't offered an update. Versions before v0.4 aren't listed: v0.3 offers updates regardless, and v0.1 and v0.2 can't update. If Kindle Fetch can't start, safe mode offers the same list.
-- On Kindles with curl older than 8.21.0, KindleFetch offers a static build. It downloads it with KOReader's HTTP, verifies it is the released build and that it runs, then replaces the old one.
+- Plugin updates show release notes, download in the background with a **Cancel**, and unzip next to the plugin. They're written out to storage before replacing the installed version, which is put back if that fails. A zip with links in it is refused.
+- **Choose Version** lists the releases on GitHub, without prereleases, those missing the zip, or versions that aren't just numbers. Installing one turns automatic checks off, so it isn't offered an update. Versions before v0.4 aren't listed: v0.3 offers updates regardless, and v0.1 and v0.2 can't update. If Kindle Fetch can't start, safe mode offers the same list. If the updater can't load either, safe mode offers to install the latest release, checking GitHub's certificate at each redirect.
+- On Kindles with curl older than 8.21.0, KindleFetch offers a static build. It downloads it with KOReader's HTTP (without checking the certificate, as the file's hash is known), verifies it is the released build and that it runs, then replaces the old one.
 - **Skip this version** only offers it again on a manual check. Closing the offer to update leaves it for the next day.
 
 ### Errors
