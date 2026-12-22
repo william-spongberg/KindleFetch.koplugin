@@ -1,5 +1,6 @@
 local util = require("util")
 local LogUtil = require("util.logutil")
+local Isbn = require("util.isbn")
 local StringUtil = require("util.stringutil")
 local HttpUtil = require("util.httputil")
 local CurlUtil = require("util.curlutil")
@@ -115,8 +116,8 @@ end
 function OpdsSearch.calibreSearch(query, scope, languages, file_types)
     local search
     if scope == "isbn" then
-        local isbn = query:upper():gsub("[^%dX]", "")
-        if isbn == "" then
+        local isbn = Isbn.digits(query)
+        if not isbn then
             return nil
         end
         search = string.format('identifiers:"=isbn:%s"', isbn)

@@ -77,7 +77,7 @@ describe("MultiSearch", function()
             end,
         })
         sites = {
-            libgen = fakeSite("Library Genesis", { "title", "author" }),
+            libgen = fakeSite("Library Genesis", { "title", "author", "isbn" }),
             archive = fakeSite("Internet Archive", { "title", "author" }),
             zlib = fakeSite("Z-Library"),
         }
@@ -122,6 +122,20 @@ describe("MultiSearch", function()
         helper.runScheduled()
         assert.are.equal("author", searched("Library Genesis")[1].scope)
         assert.is_nil(searched("Z-Library")[1].scope)
+    end)
+
+    -- as it isn't in a book's title or among its authors
+    it("searches the ISBNs for one, on the sites that can be", function()
+        MultiSearch.start("978-0-441-17271-9", { libgen = 1, archive = 1 }, nil, handlers)
+        MultiSearch.start("978-0-441-17271-9", { libgen = 1 }, "title", handlers)
+        MultiSearch.start("9780441172710", { libgen = 1 }, nil, handlers)
+        helper.runScheduled()
+        local found = searched("Library Genesis")
+        assert.are.equal("isbn", found[1].scope)
+        assert.is_nil(searched("Internet Archive")[1].scope)
+        assert.are.equal("title", found[2].scope)
+        -- (which isn't one, by its last digit)
+        assert.is_nil(found[3].scope)
     end)
 
     it("calls off the sites still being searched, each saying so", function()

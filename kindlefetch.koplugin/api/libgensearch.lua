@@ -1,5 +1,6 @@
 local util = require("util")
 local LogUtil = require("util.logutil")
+local Isbn = require("util.isbn")
 local StringUtil = require("util.stringutil")
 local HttpUtil = require("util.httputil")
 local KindleFetchSettings = require("settings.settings")
@@ -220,33 +221,10 @@ local SCOPE_COLUMNS = {
 }
 local COLUMNS = { "t", "a", "s" }
 
--- whether the text is an ISBN, of 10 or 13 digits with the last checking the others, so not just any long number
-local function isIsbn(text)
-    local isbn = text:upper():gsub("[%s%-]", "")
-    local sum = 0
-    if isbn:find("^97[89]%d%d%d%d%d%d%d%d%d%d$") then
-        for i = 1, 13 do
-            sum = sum + tonumber(isbn:sub(i, i)) * (i % 2 == 0 and 3 or 1)
-        end
-        return sum % 10 == 0
-    elseif isbn:find("^%d%d%d%d%d%d%d%d%d[%dX]$") then
-        for i = 1, 10 do
-            sum = sum + (tonumber(isbn:sub(i, i)) or 10) * (11 - i)
-        end
-        return sum % 11 == 0
-    end
-    return false
-end
-
 function LibgenSearch.buildParams(query, page, book_types, scope)
-    -- an ISBN is only found in its own field, which isn't one of those searched otherwise
-    if not scope and isIsbn(query) then
-        scope = "isbn"
-    end
     if scope == "isbn" then
         -- without its hyphens or spaces, as it's listed
-        local isbn = query:upper():gsub("[^%dX]", "")
-        query = isbn ~= "" and isbn or query
+        query = Isbn.digits(query) or query
     end
     local params = {
         "req=" .. util.urlEncode(query),

@@ -198,6 +198,7 @@ kindlefetch.koplugin/
     ├── pathutil.lua          # Plugin and temp folder paths
     ├── errors.lua            # Error types and their fixes
     ├── guard.lua             # Catches errors in scheduled callbacks and cleans up
+    ├── isbn.lua              # Reads and checks ISBNs
     ├── languagecodes.lua     # Language code mapping
     ├── stringutil.lua        # String helpers
     ├── versionutil.lua       # Version comparison
@@ -225,8 +226,8 @@ kindlefetch.koplugin/
 
 ### Searching
 
-- Ticked sites are searched in parallel with `MultiSearch`, one coroutine each. Results are shown as each site answers, and results are cached per query, page and preferences. Offline, the sites with saved results show them, and the rest are listed as not searched. The saved searches are written to disk once, 10 seconds after the last site answers, or when KOReader saves its settings.
-- **Library Genesis** has no language or file type filter and returns 25 results a page, so KindleFetch reads up to 5 pages at a time until it has at least 10 matching books. A valid ISBN is searched for in the ISBN column only, and fiction includes the separate Russian fiction section.
+- Ticked sites are searched in parallel with `MultiSearch`, one coroutine each. Results are shown as each site answers, and results are cached per query, page and preferences. Offline, the sites with saved results show them, and the rest are listed as not searched. A valid ISBN is searched for among ISBNs only, on the sites that can. The saved searches are written to disk once, 10 seconds after the last site answers, or when KOReader saves its settings.
+- **Library Genesis** has no language or file type filter and returns 25 results a page, so KindleFetch reads up to 5 pages at a time until it has at least 10 matching books. Fiction includes the separate Russian fiction section.
 - **Z-Library** uses its app's API, 50 books per page, filtered by language and file type on the server.
 - **Internet Archive** uses its search API for downloadable books in the preferred languages and formats, most downloaded first, 50 per page. Its searches can be 2047 characters long, so with many languages chosen, they are left out and the results filtered instead. Quotation marks are left out too, as it answers them with an error.
 - **Project Gutenberg** uses its OPDS search, 25 per page. When more than one language is chosen, it filters by the language tag the catalogue adds to non-English titles, including languages the settings don't offer. Audiobooks are recognised by their icon and left out.

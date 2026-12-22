@@ -215,8 +215,8 @@ describe("OpdsSearch", function()
                 OpdsSearch.calibreSearch("austen", "author", { "en" }, { "epub" })
             )
             assert.matches(
-                '^%(identifiers:"=isbn:978014143958X"%) and ',
-                OpdsSearch.calibreSearch("978-0-14-143958-x", "isbn", { "en" }, { "epub" })
+                '^%(identifiers:"=isbn:080442957X"%) and ',
+                OpdsSearch.calibreSearch("0-8044-2957-x", "isbn", { "en" }, { "epub" })
             )
             assert.is_nil(OpdsSearch.calibreSearch("no digits", "isbn", { "en" }, { "epub" }))
         end)

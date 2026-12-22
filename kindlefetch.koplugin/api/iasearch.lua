@@ -1,6 +1,7 @@
 local util = require("util")
 local JSON = require("json")
 local LogUtil = require("util.logutil")
+local Isbn = require("util.isbn")
 local StringUtil = require("util.stringutil")
 local HttpUtil = require("util.httputil")
 local KindleFetchSettings = require("settings.settings")
@@ -92,8 +93,8 @@ local SCOPE_FIELDS = {
 -- each word in the title or author (or the one narrowed to), as searching all finds too much; ISBNs without hyphens
 local function wordClauses(query, scope)
     if scope == "isbn" then
-        local isbn = query:upper():gsub("[^%dX]", "")
-        return isbn ~= "" and { "isbn:" .. quote(isbn) } or {}
+        local isbn = Isbn.digits(query)
+        return isbn and { "isbn:" .. quote(isbn) } or {}
     end
     local clauses = {}
     -- (without quotes and backslashes, as Internet Archive answers any search with an escaped one in it with an error)

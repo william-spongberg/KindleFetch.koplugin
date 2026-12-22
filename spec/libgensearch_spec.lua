@@ -85,22 +85,6 @@ describe("LibgenSearch", function()
             assert.are.equal("978-0-441-17271-9", searchedFor("978-0-441-17271-9", "title"))
         end)
 
-        -- which found nothing among titles, authors and series
-        it("searches for an ISBN by ISBN, without the search being narrowed to it", function()
-            -- the ISBN searched for, or nil where it's searched for as other text is
-            local function isbn(query)
-                return LibgenSearch.buildParams(query, 1, {}):match("^req=([^&]*)&res=100&columns%%5B%%5D=i&objects")
-            end
-            assert.are.equal("9780441172719", isbn("9780441172719"))
-            assert.are.equal("9780441172719", isbn(" 978-0-441-17271-9 "))
-            assert.are.equal("080442957X", isbn("0-8044-2957-x"))
-            assert.are.equal("0141439513", isbn("0 14 143951 3"))
-            -- but not a number that isn't one, going by its last digit, or that's too short or long
-            for _, other in ipairs({ "9780441172710", "0141439512", "1234567890128", "978044117271", "1984" }) do
-                assert.is_nil(isbn(other))
-            end
-        end)
-
         -- which finds different books
         it("saves a search that's narrowed down apart from one that isn't", function()
             local book_types = require("settings.settings"):getPreferredBookTypes()

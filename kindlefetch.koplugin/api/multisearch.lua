@@ -1,6 +1,7 @@
 local BackgroundTask = require("ui.backgroundtask")
 local Sites = require("api.sites")
 local HttpUtil = require("util.httputil")
+local Isbn = require("util.isbn")
 local Guard = require("util.guard")
 local Errors = require("util.errors")
 local ZlibAccount = require("api.zlibaccount")
@@ -96,12 +97,18 @@ function MultiSearch.canNarrow(source, scope)
     return false
 end
 
+-- what the site narrows a search for query to: scope, or to ISBNs for one of those, as it isn't in titles or among
+-- authors. nil for all the site searches, or where it can't
+local function narrowedTo(source, query, scope)
+    scope = scope or Isbn.isValid(query) and "isbn" or nil
+    return MultiSearch.canNarrow(source, scope) and scope or nil
+end
+
 -- those of pages (see start) saved from an earlier search, to show straight away, even offline, and those that aren't
 function MultiSearch.savedPages(query, pages, scope)
     local saved, unsaved = {}, {}
     for source, page in pairs(pages) do
-        local narrowed_to = MultiSearch.canNarrow(source, scope) and scope or nil
-        local list = Sites[source]:isCached(query, page, narrowed_to) and saved or unsaved
+        local list = Sites[source]:isCached(query, page, narrowedTo(source, query, scope)) and saved or unsaved
         list[source] = page
     end
     return saved, unsaved
@@ -171,7 +178,7 @@ function MultiSearch:searchSite(source)
     }
     self.traps[source] = trap
     local what = string.format("search of %s for %q", site.NAME, self.query)
-    local scope = MultiSearch.canNarrow(source, self.scope) and self.scope or nil
+    local scope = narrowedTo(source, self.query, self.scope)
     BackgroundTask.run(what, trap, function()
         return Guard.pcall(what, site.search, site, self.query, self.pages[source], scope)
     end, function(ok, books, err, next_page, results_read)
