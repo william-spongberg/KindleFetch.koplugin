@@ -50,6 +50,14 @@ function StringUtil.collapseDashes(text)
     return text:gsub("-+", "-")
 end
 
+-- text in small letters, whatever its alphabet, as KOReader's util.stringLower has it, which came in v2026.03
+function StringUtil.lower(text)
+    if util.stringLower then
+        return util.stringLower(text)
+    end
+    return require("ffi/utf8proc").lowercase(util.fixUtf8(text, "?"))
+end
+
 function StringUtil.convertHtmlToText(text)
     if not StringUtil.assertValidString(text) then
         return ""

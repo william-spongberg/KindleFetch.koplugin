@@ -202,6 +202,28 @@ describe("StringUtil", function()
         end)
     end)
 
+    describe("lower", function()
+        it("puts text in small letters", function()
+            assert.are.equal("dune messiah", StringUtil.lower("Dune MESSIAH"))
+        end)
+
+        -- which has no util.stringLower, and so closed on looking through the books found
+        it("does before KOReader v2026.03 too, with text that isn't all UTF-8", function()
+            local util = require("util")
+            util.stringLower = nil
+            util.fixUtf8 = function(text, replacement)
+                return (text:gsub("\255", replacement))
+            end
+            helper.stub("ffi/utf8proc", {
+                lowercase = function(text)
+                    assert(not text:find("\255"), "KOReader would exit on it")
+                    return (text:lower():gsub("É", "é"))
+                end,
+            })
+            assert.are.equal("les misérables ?", StringUtil.lower("LES MISÉRABLES \255"))
+        end)
+    end)
+
     it("turns the line breaks in github's release notes into new lines", function()
         assert.are.equal("line 1\nline 2\n", StringUtil.replaceCarriageReturns("line 1\r\nline 2\r\n"))
     end)

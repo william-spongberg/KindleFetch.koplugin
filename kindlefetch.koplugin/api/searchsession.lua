@@ -1,4 +1,3 @@
-local util = require("util")
 local KindleFetchSettings = require("settings.settings")
 local Sites = require("api.sites")
 local Book = require("api.book")
@@ -95,8 +94,8 @@ end
 
 -- whether it's shown: having the text looked for (see filter), and not only values hidden (see hidden)
 function SearchSession:isShown(book)
-    local filter = self.filter and util.stringLower(self.filter)
-    if filter and not util.stringLower(self:bookItemText(book)):find(filter, 1, true) then
+    local filter = self.filter and StringUtil.lower(self.filter)
+    if filter and not StringUtil.lower(self:bookItemText(book)):find(filter, 1, true) then
         return false
     end
     return BookFilter.isShown(book, self.hidden, function(b)
