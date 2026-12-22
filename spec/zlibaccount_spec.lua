@@ -149,6 +149,20 @@ describe("ZlibAccount", function()
             assert.is_false(ZlibAccount:isLoggedIn())
         end)
 
+        -- as when a search was still waiting for its answer
+        it("keeps an account logged into since it asked", function()
+            loggedIn()
+            web.pages[PROFILE_URL] = function()
+                Settings:setZlibAccount({ email = "reader@example.com", user_id = 42, user_key = "new" .. KEY })
+                return fixtures.zlibError("Please login"), nil, 400
+            end
+
+            local data, err = ZlibAccount:request("/eapi/user/profile")
+            assert.is_nil(data)
+            assert.are.equal(ZlibAccount.LOGGED_OUT_ERROR, err)
+            assert.are.equal("new" .. KEY, Settings:getZlibAccount().user_key)
+        end)
+
         -- e.g. downloading a book found before logging out
         it("says to log in again when there's no account to ask as", function()
             web.pages[PROFILE_URL] = function()

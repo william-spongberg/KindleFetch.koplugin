@@ -30,7 +30,9 @@ local function readAnswer(self, data, path, account)
         LogUtil.warn("Z-Library answered", path, "with an error:", message or "none given")
         -- "Please login", once the key no longer logs into the account, or when it was logged out of
         if message and message:lower():find("login", 1, true) then
-            if account then
+            -- (but not one logged into while waiting for this answer)
+            local current = KindleFetchSettings:getZlibAccount()
+            if account and current and current.user_key == account.user_key then
                 KindleFetchSettings:setZlibAccount(nil)
             end
             return nil, self.LOGGED_OUT_ERROR
