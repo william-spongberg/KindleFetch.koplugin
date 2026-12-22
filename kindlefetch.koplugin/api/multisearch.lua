@@ -62,7 +62,8 @@ function MultiSearch.sitesName(sources)
         return names[1] or ""
     end
     local last = table.remove(names)
-    return T(_("%1 and %2"), table.concat(names, ", "), last)
+    -- (apart from KOReader's own "%1 and %2", which some languages have as from one to another)
+    return T(_.pgettext("names of sites", "%1 and %2"), table.concat(names, ", "), last)
 end
 
 -- the sites in pages (see start), in the order they're offered

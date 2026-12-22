@@ -304,6 +304,11 @@ function DownloadPrompt:refreshCover()
     end
 end
 
+-- a label of KOReader's own book information without its colon, as "Language" alone is its menu for the interface's
+local function labelOf(text)
+    return (text:gsub("[%s\194\160]*:%s*$", ""):gsub("%s*：%s*$", ""))
+end
+
 -- the book's details that it has, as label and value pairs
 function DownloadPrompt:details()
     local book = self.book
@@ -314,8 +319,8 @@ function DownloadPrompt:details()
         end
     end
 
-    add(_("Format"), StringUtil.joinDetails(book.file_type and book.file_type:upper(), book.file_size))
-    add(_("Language"), book.language)
+    add(labelOf(_("Format:")), StringUtil.joinDetails(book.file_type and book.file_type:upper(), book.file_size))
+    add(labelOf(_("Language:")), book.language)
     add(_("Year"), book.year)
     add(_("Type"), book.book_type)
     return details
