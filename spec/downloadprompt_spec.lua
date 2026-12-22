@@ -115,6 +115,20 @@ describe("DownloadPrompt", function()
         assert.is_true(helper.wasClosed(prompt.outer_container))
     end)
 
+    it(
+        "ignores taps for a moment once it, or its cover enlarged, is showing, as the book may be tapped twice",
+        function()
+            cacheCover()
+            local prompt = newPrompt()
+            prompt:show()
+            assert.is_true(helper.state.input_inhibited)
+
+            helper.state.input_inhibited = nil
+            prompt:showFullscreenCover()
+            assert.is_true(helper.state.input_inhibited)
+        end
+    )
+
     it("closes on Back, or only the cover where that's enlarged", function()
         assert.is_nil(newPrompt().outer_container.key_events)
         helper.stubs.device.keys = true

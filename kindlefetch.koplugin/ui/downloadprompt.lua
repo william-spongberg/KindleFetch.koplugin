@@ -59,6 +59,11 @@ local function closeOnBack(container, close)
     end
 end
 
+-- so that a second tap on what opened something doesn't land on what's opened
+local function ignoreSecondTap()
+    Device.input:inhibitInputUntil(true)
+end
+
 function DownloadPrompt.new(book, filepath, on_download)
     local self = setmetatable({}, DownloadPrompt)
 
@@ -539,6 +544,7 @@ function DownloadPrompt:showFullscreenCover()
 
     UIManager:show(self.fullscreen_container)
     UIManager:setDirty(self.fullscreen_container, "full")
+    ignoreSecondTap()
     -- over the thumbnail until the full-size cover arrives, unlike other notices, so it's clear something's happening
     if loading_full_size then
         self.loading_notice = Notification:new {
@@ -573,6 +579,7 @@ function DownloadPrompt:show()
     UIManager:setDirty(self.outer_container, function()
         return "ui", self.frame.dimen
     end)
+    ignoreSecondTap()
 end
 
 function DownloadPrompt:close()
