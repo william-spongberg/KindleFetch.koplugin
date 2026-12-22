@@ -101,7 +101,7 @@ local function explainFailure(exit_code, headers_file)
     elseif status then
         return T(_("GitHub answered with HTTP error %1"), status)
     end
-    return exit_code and CurlUtil.explainExitCode(exit_code) or _("GitHub didn't answer")
+    return exit_code and CurlUtil.explainExitCode(exit_code, REPO_VERSION_URL) or _("GitHub didn't answer")
 end
 
 -- download url to path in the background, as KOReader is in use, for at most max_time seconds, then call on_done with

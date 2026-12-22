@@ -5,7 +5,9 @@ local KoreaderTransport = require("util.koreadertransport")
 local KoreaderHttp = require("util.koreaderhttp")
 local LogUtil = require("util.logutil")
 local Request = require("util.request")
+local ProxyUtil = require("util.proxyutil")
 local Errors = require("util.errors")
+local _ = require("gettext")
 
 -- fetches pages and downloads files the way that works here (see transport), saying what's waited for
 local HttpUtil = {}
@@ -125,6 +127,10 @@ function HttpUtil.getBody(url, opts)
         LogUtil.debug("fetching from", site)
     end
     local body, err, status, final_url = HttpUtil.requestBody(url, opts)
+    -- which the proxy answers, not the site, when it needs a login
+    if status == 407 and ProxyUtil.forUrl(url) then
+        body, err = nil, _("the proxy needs a user name and password")
+    end
     if body then
         LogUtil.debug("fetched", #body, "bytes, HTTP", status, "from", site)
         return body, nil, status, final_url
@@ -134,7 +140,7 @@ function HttpUtil.getBody(url, opts)
         return nil, err
     end
     LogUtil.warn("could not fetch from", site, "error:", err)
-    return nil, err, status, final_url
+    return nil, CurlUtil.nameProxy(err, url), status, final_url
 end
 
 -- download to path with curl, or KOReader's HTTP where it can't, with time limits, as a stall froze KOReader mid-update
@@ -148,7 +154,7 @@ function HttpUtil.downloadFile(url, path, hash_known)
         stall_time = Request.FILE_STALL_TIME,
     })
     if not ok then
-        return nil, err
+        return nil, CurlUtil.nameProxy(err, url)
     end
     return true
 end

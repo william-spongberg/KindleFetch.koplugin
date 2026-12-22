@@ -1,5 +1,6 @@
 local LogUtil = require("util.logutil")
 local Request = require("util.request")
+local ProxyUtil = require("util.proxyutil")
 local CurlVersion = require("util.curlversion")
 local BackgroundProcess = require("util.backgroundprocess")
 local ShellUtil = require("util.shellutil")
@@ -50,6 +51,7 @@ local CURL_ERRORS = {
     [78] = _("requested resource was not found"),
     [83] = _("TLS certificate issuer check failed"),
     [92] = _("HTTP/2 stream error"),
+    [97] = _("the proxy turned the connection down"),
     -- from the shell rather than from curl, when it can't run curl or can't find it
     [126] = _("curl can't be run on this device"),
     [127] = _("curl isn't installed on this device"),
@@ -100,6 +102,7 @@ end
 
 -- what KOReader's own HTTP says went wrong, in lower case, with curl's exit code for it, so it's said the same way
 local LUASOCKET_ERRORS = {
+    { "the proxy's name: ", 5 },
     { "host or service not provided, or not known", 6 },
     { "no address associated with hostname", 6 },
     { "name or service not known", 6 },
@@ -161,12 +164,25 @@ function CurlUtil.isCertificateFailure(err)
     return isOneOf(err, CERTIFICATE_ERRORS)
 end
 
--- what went wrong for curl to exit with exit_code, or on a Kindle with too old a curl, that and how to update it
-function CurlUtil.explainExitCode(exit_code)
+-- what goes wrong when a site can't be connected to, or just as well the proxy, or the site from there
+local CONNECTION_ERRORS = { [7] = true, [28] = true, [35] = true, [52] = true, [55] = true, [56] = true, [97] = true }
+
+-- err from asking for url, saying which proxy it went through, if any, where that may be what failed
+function CurlUtil.nameProxy(err, url)
+    local proxy = ProxyUtil.forUrl(url)
+    if proxy and isOneOf(err, CONNECTION_ERRORS) then
+        return T(_("%1, through the proxy %2"), err, ProxyUtil.describe(proxy))
+    end
+    return err
+end
+
+-- what went wrong for curl to exit with exit_code asking for url, or on a Kindle with too old a curl, that and how to
+-- update it
+function CurlUtil.explainExitCode(exit_code, url)
     if TLS_ERRORS[exit_code] and CurlVersion.isOutdated() then
         return CurlUtil.OUTDATED_ERROR
     end
-    return CurlUtil.getErrorMeaning(exit_code)
+    return CurlUtil.nameProxy(CurlUtil.getErrorMeaning(exit_code), url)
 end
 
 -- the size of the file a site is sending, from its responses' headers (several when redirected or carried on)

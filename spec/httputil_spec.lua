@@ -130,6 +130,23 @@ describe("HttpUtil", function()
         assert.is_truthy(helper.logged("info", "^KOReader's HTTP said: timeout"))
     end)
 
+    it("says when it's the proxy that may have failed, naming it", function()
+        helper.stubs.http.PROXY = "http://reader:secret@proxy.example:3128"
+        respond({ "", nil, "connection refused" }, { "<html>Log in</html>", 1, 407 }, { "", nil, "timeout" })
+        local _, err = HttpUtil.getBody("https://libgen.example")
+        assert.are.equal("failed to connect to server, through the proxy http://proxy.example:3128", err)
+        -- so it isn't taken for having no connection at all
+        assert.are_not.equal(require("api.urlapi").NO_CONNECTION_ERROR, require("api.urlapi").explainLookupFailure(err))
+
+        local body
+        body, err = HttpUtil.getBody("https://libgen.example")
+        assert.is_nil(body)
+        assert.are.equal("the proxy needs a user name and password", err)
+
+        _, err = HttpUtil.downloadFile("https://libgen.example/file", data_dir .. "/file")
+        assert.are.equal("request timed out, through the proxy http://proxy.example:3128", err)
+    end)
+
     -- which said luasocket's and its TLS library's own words, e.g. "wantread", unlike when curl fetched the page
     it("says what went wrong as curl says it", function()
         for luasocket_err, said in pairs({

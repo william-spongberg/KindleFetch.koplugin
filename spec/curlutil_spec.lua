@@ -54,6 +54,18 @@ describe("CurlUtil", function()
         assert.are.equal("(curl exit code 99)", CurlUtil.getErrorMeaning(99))
     end)
 
+    -- as the site's connection failing says the same, with nothing about the proxy, which few would think of
+    it("says which proxy a site couldn't be connected to through", function()
+        assert.are.equal("request timed out", CurlUtil.explainExitCode(28, "https://libgen.example/"))
+        helper.stubs.http.PROXY = "http://reader:secret@proxy.example:3128"
+        assert.are.equal(
+            "failed to connect to server, through the proxy http://proxy.example:3128",
+            CurlUtil.explainExitCode(7, "https://libgen.example/")
+        )
+        assert.are.equal("HTTP error response", CurlUtil.explainExitCode(22, "https://libgen.example/"))
+        assert.are.equal("failed to connect to server", CurlUtil.explainExitCode(7, "http://nas.local/opds"))
+    end)
+
     -- which were said only as numbers, like the TLS ones from a Kindle's own curl, which can't reach Library Genesis
     it("explains each exit code of curl's that can come up", function()
         for _, exit_code in ipairs({ 16, 51, 58, 59, 77, 83, 92 }) do

@@ -1,6 +1,7 @@
 local http = require("socket.http")
 local https = require("ssl.https")
 local lfs = require("libs/libkoreader-lfs")
+local CurlUtil = require("util.curlutil")
 local CurlVersion = require("util.curlversion")
 local LogUtil = require("util.logutil")
 local Errors = require("util.errors")
@@ -99,6 +100,10 @@ function KoreaderHttp.send(request, options)
     if not requested then
         LogUtil.warn("KOReader's HTTP raised an error rather than returning it:", tostring(ok))
         return nil, ok
+    end
+    -- as the only name it looks up then is the proxy's, which looks up the site's
+    if not ok and request.proxy and CurlUtil.exitCodeFor(code) == 6 then
+        return nil, "the proxy's name: " .. tostring(code)
     end
     return ok, code, headers, status
 end

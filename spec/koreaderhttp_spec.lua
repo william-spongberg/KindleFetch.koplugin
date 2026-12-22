@@ -121,6 +121,18 @@ describe("KoreaderHttp", function()
         assert.is_false(isFor("github.com", nil))
     end)
 
+    -- as the proxy looks the site's name up
+    it("says when it's the proxy's name that can't be looked up", function()
+        helper.stubs.http.PROXY = "http://proxy.example:3128"
+        helper.stubs.http.request = function()
+            return nil, "host or service not provided, or not known"
+        end
+        local _, err = send("https://libgen.example/")
+        assert.are.equal(5, require("util.curlutil").exitCodeFor(err))
+        _, err = send("http://nas.local/opds")
+        assert.are.equal(6, require("util.curlutil").exitCodeFor(err))
+    end)
+
     it("goes through the request's proxy or none, putting KOReader's back", function()
         helper.stubs.http.PROXY = "http://proxy.example:3128"
         send("https://libgen.example/")

@@ -470,7 +470,8 @@ function Transfer:poll()
         end
 
         FileUtil.removeFile(part_path)
-        local err = exit_code == 0 and _("download produced empty file") or CurlUtil.explainExitCode(exit_code)
+        local err = exit_code == 0 and _("download produced empty file")
+            or CurlUtil.explainExitCode(exit_code, self.download_url)
         if http_status == 401 and self.site.library then
             -- a library that turned its login down (see OpdsSearch)
             err = Errors.LIBRARY_LOGIN
