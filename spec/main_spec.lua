@@ -1160,7 +1160,8 @@ describe("KindleFetch", function()
             local plugin = openUI()
             search(plugin, "   ")
 
-            assert.is_true(plugin.search_box.keyboard_closed)
+            -- (keeping the keyboard, to type one)
+            assert.is_nil(plugin.search_box.keyboard_closed)
             assert.are.equal("Enter a search term first", helper.lastNotification())
             assert.are.equal(0, #searches)
         end)
@@ -1555,11 +1556,18 @@ describe("KindleFetch", function()
 
         -- in a message that stays, as it may come a while after the search was started
         it("says when nothing was found", function()
-            search(openUI(), "dune")
+            local plugin = openUI()
+            search(plugin, "dune")
 
             local explanation = helper.lastShown()
-            assert.are.equal("Library Genesis found no books for “dune”.", explanation.text)
-            assert.are.same({ { "Choose sites…" } }, rowsOf(explanation.other_buttons))
+            assert.are.equal(
+                "Library Genesis found no books for “dune”. Check the spelling, or try fewer words.",
+                explanation.text
+            )
+            assert.are.same({ { "Change the search" }, { "Choose sites…" } }, rowsOf(explanation.other_buttons))
+            plugin.search_box.keyboard_shown = false
+            explanation.other_buttons[1][1].callback()
+            assert.is_true(plugin.search_box.keyboard_shown)
             assert.is_true(explanation.no_ok_button)
             assert.are.equal("Close", explanation.cancel_text)
             helper.tap(explanation)
@@ -1569,20 +1577,21 @@ describe("KindleFetch", function()
         end)
 
         -- as a site that's only asked for books in the languages chosen doesn't say there are some in others
-        it("says when nothing was found in the languages chosen, where a site was only asked for those", function()
+        it("offers other languages when nothing was found, where a site was only asked for those chosen", function()
             require("api.iasearch").ASKED_FOR_CHOICES = true
             search(openUI(), "dune", "archive")
 
             local explanation = helper.lastShown()
             assert.are.equal(
-                "Internet Archive found no books for “dune” in the languages and file types you've chosen.",
+                "Internet Archive found no books for “dune”. "
+                    .. "Check the spelling, or choose other languages or file types.",
                 explanation.text
             )
             assert.are.same(
-                { { "Languages…", "File types…" }, { "Choose sites…" } },
+                { { "Change the search" }, { "Languages…", "File types…" }, { "Choose sites…" } },
                 rowsOf(explanation.other_buttons)
             )
-            explanation.other_buttons[1][1].callback()
+            explanation.other_buttons[2][1].callback()
             search_results[1] = { { book("Dune") } }
             andSearch(choosers[1].on_closed, true)
             assert.are.same({ "Dune" }, itemTexts(menus[1]))
@@ -1670,8 +1679,6 @@ describe("KindleFetch", function()
             it("searches those ticked for the same thing when nothing was found", function()
                 local plugin = openUI()
                 search(plugin, "dune")
-                assert.are.same({ { "Choose sites…" } }, rowsOf(helper.lastShown().other_buttons))
-
                 local dialog = chooseSites()
                 assert.are.equal("Sites", dialog.title)
                 assert.are.same({
@@ -1691,7 +1698,10 @@ describe("KindleFetch", function()
                 assert.are.equal(1, #searches)
                 assert.are.equal("Sites: Internet Archive", buttonWithId(plugin.search_box, "sites").text)
                 -- and offers it again, however many have been searched
-                assert.are.same({ { "Choose sites…" } }, rowsOf(helper.lastShown().other_buttons))
+                assert.are.same(
+                    { { "Change the search" }, { "Choose sites…" } },
+                    rowsOf(helper.lastShown().other_buttons)
+                )
             end)
 
             it("doesn't search when it's cancelled", function()
@@ -2051,8 +2061,8 @@ describe("KindleFetch", function()
         it("says none of them found any books", function()
             searchSites("x")
             local explanation = helper.lastShown()
-            assert.are.equal("Library Genesis and Internet Archive found no books for “x”.", explanation.text)
-            assert.are.same({ { "Choose sites…" } }, rowsOf(explanation.other_buttons))
+            assert.matches("^Library Genesis and Internet Archive found no books for “x”%. ", explanation.text)
+            assert.are.same({ { "Change the search" }, { "Choose sites…" } }, rowsOf(explanation.other_buttons))
         end)
 
         it(
@@ -2395,6 +2405,59 @@ describe("KindleFetch", function()
             andSearch(button(dialog, "Search").callback)
             assert.are.same({ { "herbert", 1, "author" } }, archive_searches)
             assert.are.equal("Search in: Author", button(plugin.search_box, "Search in: Author").text)
+        end)
+
+        -- rather than that there are none, or blaming the languages chosen
+        it("says so when nothing was found, offering to search everything", function()
+            local plugin = openUI()
+            for scope, said in pairs({
+                title = "^Library Genesis found no books with “herbert” in the title%. Check the spelling",
+                author = "^Library Genesis found no books by “herbert”%. Check the spelling",
+            }) do
+                searches = {}
+                andSearch(plugin.setupUI, plugin, "herbert", scope, { "libgen" }, true)
+                local explanation = helper.lastShown()
+                assert.matches(said, explanation.text)
+                assert.are.same(
+                    { { "Search everything", "Change the search" }, { "Choose sites…" } },
+                    rowsOf(explanation.other_buttons)
+                )
+                andSearch(explanation.other_buttons[1][1].callback)
+                assert.are.same({ { "herbert", 1, scope }, { "herbert", 1 } }, searches)
+                assert.are.equal("Search in: All", buttonWithId(plugin.search_box, "scope").text)
+            end
+        end)
+
+        it("says whether an ISBN that wasn't found is one", function()
+            local plugin = openUI()
+            for isbn, advice in pairs({
+                ["978-0-441-17271-9"] = "Not every book there has its ISBN, so try its title.",
+                ["978-0-441-17271-0"] = "It isn't a valid ISBN, so check its digits.",
+            }) do
+                andSearch(plugin.setupUI, plugin, isbn, "isbn", { "libgen" }, true)
+                local explanation = helper.lastShown()
+                assert.are.equal(
+                    "Library Genesis found no books with the ISBN " .. isbn .. ". " .. advice,
+                    explanation.text
+                )
+                assert.are.same({ { "Change the search" }, { "Choose sites…" } }, rowsOf(explanation.other_buttons))
+            end
+        end)
+
+        -- as when the search before was for an ISBN, and the next for a title
+        it("asks before searching the ISBNs for anything else", function()
+            local plugin = openUI()
+            plugin:setupUI("Don Quixote", "isbn", { "libgen" }, true)
+            local question = helper.lastShown()
+            assert.are.equal("“Don Quixote” isn't an ISBN.", question.text)
+            assert.are.equal("Search everything", question.ok_text)
+            assert.are.equal(0, #searches)
+            andSearch(question.ok_callback)
+            assert.are.same({ { "Don Quixote", 1 } }, searches)
+
+            -- though not where no site ticked can be narrowed down
+            andSearch(plugin.setupUI, plugin, "1984", "isbn", { "zlib" }, true)
+            assert.are.same({ { "1984", 1 } }, zlib_searches)
         end)
 
         it("searches the authors' names for more by an author", function()

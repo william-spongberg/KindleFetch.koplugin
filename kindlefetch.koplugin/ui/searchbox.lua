@@ -237,9 +237,22 @@ function SearchBox:canNarrow()
     return false
 end
 
--- what the Search in button says: what's chosen, which is kept for when a site that can be narrowed down is ticked
+-- what the search is narrowed to, if it is, which is kept for when a site that can be narrowed down is ticked
+function SearchBox:narrowedTo()
+    return self:canNarrow() and self.scope or nil
+end
+
 function SearchBox:scopeButtonText()
-    return T(_("Search in: %1"), scopeName(self:canNarrow() and self.scope or nil))
+    return T(_("Search in: %1"), scopeName(self:narrowedTo()))
+end
+
+-- narrow searches to scope (see SCOPES in Site) from now on, or nil for all the sites search
+function SearchBox:setScope(scope)
+    self.scope = scope
+    LogUtil.info("searching", scope and "by " .. scope or "all", "from now on")
+    local scope_button = self.dialog.button_table:getButtonById("scope")
+    scope_button:setText(self:scopeButtonText(), scope_button.width)
+    self:refresh()
 end
 
 -- have the Sites button say which are searched now, and the one below it what they're searched for
@@ -387,11 +400,7 @@ function SearchBox:chooseScope()
             text = (scope == box.scope and "✓ " or "") .. scopeName(scope),
             callback = function()
                 UIManager:close(dialog)
-                box.scope = scope
-                LogUtil.info("searching", scope and "by " .. scope or "all", "from now on")
-                local scope_button = box.dialog.button_table:getButtonById("scope")
-                scope_button:setText(box:scopeButtonText(), scope_button.width)
-                box:refresh()
+                box:setScope(scope)
             end,
         })
     end

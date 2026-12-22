@@ -11,6 +11,7 @@ local SettingsPage = require("settings.settingspage")
 local Diagnostics = require("ui.diagnostics")
 local NetworkMgr = require("ui/network/manager")
 local StringUtil = require("util.stringutil")
+local Isbn = require("util.isbn")
 local Sites = require("api.sites")
 local Book = require("api.book")
 local MultiSearch = require("api.multisearch")
@@ -500,15 +501,12 @@ end
 
 function KindleFetch:performSearch()
     local query = StringUtil.trim(self.search_box:getInputText())
-
-    -- close keyboard after search
-    self.search_box:onCloseKeyboard()
-
-    -- check query is not empty
     if query == "" then
+        -- (keeping the keyboard, to type one)
         NotifyUtil.info(_("Enter a search term first"))
         return
     end
+    self.search_box:onCloseKeyboard()
 
     local sources = self:sitesToSearch()
     -- as when the only library ticked has been removed since
@@ -547,8 +545,26 @@ function KindleFetch:performSearch()
         end
     end
 
+    -- as nothing would be found, once the search before was for one
+    if self.box:narrowedTo() == "isbn" and not Isbn.digits(query) then
+        SecondTap.show(ConfirmBox:new {
+            text = T(_("“%1” isn't an ISBN."), query),
+            ok_text = _("Search everything"),
+            ok_callback = function()
+                self:searchEverything(query)
+            end,
+        })
+        return
+    end
+
     LogUtil.debug("starting search for", query)
     self:searchOnline(query, MultiSearch.firstPages(sources))
+end
+
+-- search for query without narrowing it, from now on, on the sites ticked
+function KindleFetch:searchEverything(query)
+    self.box:setScope(nil)
+    self:searchOnline(query, MultiSearch.firstPages(self:sitesToSearch()))
 end
 
 -- search from pages (see MultiSearch.start), showing books as sites find them, or why none were found once all finish;
@@ -707,6 +723,25 @@ function KindleFetch:explainFailure(query, pages, failures)
     )
 end
 
+-- that name, of sites, found no books for query, by what it was narrowed to, and what to try
+local function foundNothing(name, query, scope, can_change_choices)
+    local is_isbn = scope == "isbn" or not scope and Isbn.isValid(query)
+    local text = ({
+        title = _("%1 found no books with “%2” in the title."),
+        author = _("%1 found no books by “%2”."),
+    })[scope] or is_isbn and _("%1 found no books with the ISBN %2.") or _("%1 found no books for “%2”.")
+    local advice
+    if is_isbn then
+        advice = Isbn.isValid(query) and _("Not every book there has its ISBN, so try its title.")
+            or _("It isn't a valid ISBN, so check its digits.")
+    elseif can_change_choices then
+        advice = _("Check the spelling, or choose other languages or file types.")
+    else
+        advice = _("Check the spelling, or try fewer words.")
+    end
+    return T(text, name, query) .. " " .. advice
+end
+
 -- say sources found none, and why (results_read: all in other languages or file types; nil: none of those file types)
 function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
     local name = MultiSearch.sitesName(sources)
@@ -718,9 +753,7 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
     end
     local text
     if found_nothing then
-        text = can_change_choices
-                and T(_("%1 found no books for “%2” in the languages and file types you've chosen."), name, query)
-            or T(_("%1 found no books for “%2”."), name, query)
+        text = foundNothing(name, query, self.box:narrowedTo(), can_change_choices)
     elseif results_read then
         text = T(
             StringUtil.plural(
@@ -773,6 +806,26 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
     end
     if can_change_choices then
         table.insert(other_buttons, 1, choices)
+    end
+    if found_nothing then
+        local changes = {
+            {
+                text = _("Change the search"),
+                callback = function()
+                    self.search_box:onShowKeyboard()
+                end,
+            },
+        }
+        local scope = self.box:narrowedTo()
+        if scope == "title" or scope == "author" then
+            table.insert(changes, 1, {
+                text = _("Search everything"),
+                callback = function()
+                    self:searchEverything(query)
+                end,
+            })
+        end
+        table.insert(other_buttons, 1, changes)
     end
     local explanation = ConfirmBox:new {
         text = text,
