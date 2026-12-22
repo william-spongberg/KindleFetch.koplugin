@@ -12,7 +12,7 @@ describe("KindleFetch", function()
     -- how many times the libraries in the settings were opened (see SettingsPage:changeLibraries)
     local libraries_shown
     -- the downloads the downloader says are in progress, and those it was asked to show the progress of
-    local active_downloads, downloads_shown
+    local active_downloads, finished_downloads, downloads_shown
     -- whether searches can be called off, and the widget that calls each one off when tapped (false without one)
     local can_cancel, trap_widgets
     -- pages of results saved from earlier searches, as "query page"
@@ -384,6 +384,7 @@ describe("KindleFetch", function()
         libraries_shown = 0
         curl_check_user_requested = nil
         active_downloads, downloads_shown = {}, {}
+        finished_downloads = {}
 
         refreshes, folders_shown, collections_chosen, info_shown = 0, {}, {}, {}
         FileManager = { instance = fileManager() }
@@ -423,6 +424,12 @@ describe("KindleFetch", function()
             end,
             getActiveDownloads = function()
                 return active_downloads
+            end,
+            addFinished = function(_, finished_book, filepath)
+                table.insert(finished_downloads, { title = finished_book.title, filepath = filepath })
+            end,
+            getFinishedDownloads = function()
+                return finished_downloads
             end,
             showDownload = function(_, id)
                 table.insert(downloads_shown, id)
@@ -795,21 +802,29 @@ describe("KindleFetch", function()
                 })
             end
 
-            it("can't be chosen while nothing is downloading", function()
-                local item = menuItem(openUI(), "Downloads")
-                assert.is_false(item.enabled_func())
+            it("says so when nothing has been downloaded", function()
+                menuItem(openUI(), "Downloads").callback()
+                assert.are.equal("Nothing downloaded since KOReader opened", helper.lastNotification())
+            end)
 
-                -- but says so if it is all the same, e.g. as the last download finishes
-                item.callback()
-                assert.are.equal("No downloads in progress", helper.lastNotification())
+            it("lists the books that have downloaded after those that are, to read them", function()
+                downloading("Emma", 0.456)
+                finished_downloads = { { title = "Dune", filepath = "/mnt/us/books/Dune.epub" } }
+                menuItem(openUI(), "Downloads (1)").callback()
+                local dialog = helper.lastShown()
+                assert.are.same({ { "Emma · 45%" }, { "Dune · Downloaded" } }, rowsOf(dialog.buttons))
+
+                dialog.buttons[2][1].callback()
+                assert.is_true(helper.wasClosed(dialog))
+                button(helper.lastShown(), "Read now").callback()
+                assert.are.same({ "openFile", "/mnt/us/books/Dune.epub" }, opened)
             end)
 
             it("says how many books are downloading", function()
                 downloading("Dune", 0.5)
                 downloading("Emma", 0.25)
 
-                local item = menuItem(openUI(), "Downloads (2)")
-                assert.is_true(item.enabled_func())
+                assert.is_table(menuItem(openUI(), "Downloads (2)"))
             end)
 
             it("shows the progress of the book that is downloading", function()
@@ -2991,6 +3006,18 @@ describe("KindleFetch", function()
             -- closing the search box too, which would otherwise show again once the book is closed
             assert.is_true(helper.wasClosed(menus[1]))
             assert.is_true(helper.wasClosed(plugin.search_box))
+        end)
+
+        -- as something else is being done, e.g. reading another book, or typing, whose keyboard would cover it
+        it("only says the book has downloaded where its progress was hidden, listing it in Downloads", function()
+            selectBook("Dune")
+            local shown = #helper.state.shown
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub", true)
+            helper.tick()
+
+            assert.are.equal("Downloaded “Dune”", helper.lastNotification())
+            assert.are.equal(shown, #helper.state.shown)
+            assert.are.same({ { title = "Dune", filepath = "/mnt/us/books/Dune.epub" } }, finished_downloads)
         end)
 
         -- chosen from the prompt

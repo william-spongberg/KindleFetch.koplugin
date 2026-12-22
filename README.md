@@ -65,7 +65,7 @@ Books that arrive later, from a slower site or from **Load more**, follow the sa
 
    <img width="350" alt="Download prompt" src="docs/screenshots/07-download-prompt.png" /> <img width="350" alt="Fullscreen cover" src="docs/screenshots/08-download-cover.png" /> <img width="350" alt="Being asked before overwriting a book" src="docs/screenshots/09-download-overwrite.png" />
 
-2. Tap **Hide** to keep downloading in the background, or **Cancel** to stop. Check on hidden downloads from **Kindle Fetch → Downloads**, or by tapping the book again.
+2. Tap **Hide** to keep downloading in the background, or **Cancel** to stop. Check on hidden downloads from **Kindle Fetch → Downloads**, or by tapping the book again. Finished ones are listed there too, to read.
 
    <img width="350" alt="Download progress" src="docs/screenshots/10-download-progress.png" /> <img width="350" alt="Downloading a book, hiding it and reopening it" src="docs/gifs/downloading.gif" />
 

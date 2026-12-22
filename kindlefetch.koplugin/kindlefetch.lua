@@ -262,13 +262,10 @@ function KindleFetch:addToMainMenu(menu_items)
                 end,
             },
             {
-                -- where a download that was hidden can be shown again, without finding its book again
+                -- where a download that was hidden can be shown again, or read, without finding its book again
                 text_func = function()
                     local count = #Downloader:getActiveDownloads()
                     return count > 0 and T(_("Downloads (%1)"), count) or _("Downloads")
-                end,
-                enabled_func = function()
-                    return #Downloader:getActiveDownloads() > 0
                 end,
                 callback = function()
                     self:showDownloads()
@@ -313,14 +310,14 @@ function KindleFetch:addToMainMenu(menu_items)
     end
 end
 
--- show the progress of the download in progress, or list them to choose from when there are several
+-- show the progress of the only download, or list those in progress and finished to choose from
 function KindleFetch:showDownloads()
-    local downloads = Downloader:getActiveDownloads()
-    if #downloads == 0 then
-        NotifyUtil.info(_("No downloads in progress"))
+    local downloads, finished = Downloader:getActiveDownloads(), Downloader:getFinishedDownloads()
+    if #downloads + #finished == 0 then
+        NotifyUtil.info(_("Nothing downloaded since KOReader opened"))
         return
     end
-    if #downloads == 1 then
+    if #downloads == 1 and #finished == 0 then
         Downloader:showDownload(downloads[1].id)
         return
     end
@@ -338,6 +335,17 @@ function KindleFetch:showDownloads()
                 callback = function()
                     UIManager:close(dialog)
                     Downloader:showDownload(download.id)
+                end,
+            },
+        })
+    end
+    for __, download in ipairs(finished) do
+        table.insert(buttons, {
+            {
+                text = download.title .. " · " .. _("Downloaded"),
+                callback = function()
+                    UIManager:close(dialog)
+                    self:offerToRead(download.title, download.filepath)
                 end,
             },
         })
@@ -1008,6 +1016,48 @@ function KindleFetch:closeSearch()
     end
 end
 
+-- ask whether to read a book that has downloaded
+function KindleFetch:offerToRead(title, filepath)
+    local dialog
+    local function close()
+        UIManager:close(dialog)
+    end
+    local buttons = {
+        {
+            -- as the book has downloaded, and nothing is called off
+            { text = _("Not now"), id = "close", callback = close },
+            {
+                text = _("Read now"),
+                id = "read",
+                callback = function()
+                    close()
+                    self:openBook(filepath)
+                end,
+            },
+        },
+    }
+    -- and beneath them, what KOReader's file browser has for it (none, where it's too old to have them)
+    local book_buttons = self:bookButtons(filepath, close)
+    if #book_buttons > 0 then
+        table.insert(buttons, book_buttons)
+    end
+    -- centred, with the title in bold on a line of its own, so it stands out from the question
+    dialog = ButtonDialog:new {
+        title = string.format(
+            "%s%s\n%s%s%s\n\n%s",
+            TextBoxWidget.PTF_HEADER,
+            _("Downloaded"),
+            TextBoxWidget.PTF_BOLD_START,
+            title,
+            TextBoxWidget.PTF_BOLD_END,
+            _("Would you like to read it now?")
+        ),
+        title_align = "center",
+        buttons = buttons,
+    }
+    UIManager:show(dialog)
+end
+
 -- close all that's open over ui (KOReader's file browser or a book), hiding the progress of what's still downloading
 local function closeAllOver(ui)
     for __, download in ipairs(Downloader:getActiveDownloads()) do
@@ -1096,9 +1146,10 @@ function KindleFetch:downloadBook(book)
     end
 
     local filepath = buildDownloadPath(book)
-    Downloader:downloadBook(book, filepath, function(ok, err, saved_filepath)
+    Downloader:downloadBook(book, filepath, function(ok, err, saved_filepath, hidden)
         if ok then
             LogUtil.debug("downloaded book to", saved_filepath)
+            Downloader:addFinished(book, saved_filepath)
             -- so it's marked as downloaded in the results behind
             if self.session then
                 self.session:forgetDownloaded()
@@ -1111,46 +1162,15 @@ function KindleFetch:downloadBook(book)
             if FileManager.instance then
                 FileManager.instance:onRefresh()
             end
+            -- just saying so where its progress was hidden, as something else is being done, e.g. reading another book
+            local title = book.display_title or book.title
+            if hidden then
+                NotifyUtil.info(T(_("Downloaded “%1”"), title))
+                return
+            end
             -- ask on the next tick, once the download progress has closed
             Guard.nextTick("offering to read the downloaded book", function()
-                -- centred, with the title in bold on a line of its own, so it stands out from the question
-                local dialog
-                local function close()
-                    UIManager:close(dialog)
-                end
-                local buttons = {
-                    {
-                        -- as the book has downloaded, and nothing is called off
-                        { text = _("Not now"), id = "close", callback = close },
-                        {
-                            text = _("Read now"),
-                            id = "read",
-                            callback = function()
-                                close()
-                                self:openBook(saved_filepath)
-                            end,
-                        },
-                    },
-                }
-                -- and beneath them, what KOReader's file browser has for it (none, where it's too old to have them)
-                local book_buttons = self:bookButtons(saved_filepath, close)
-                if #book_buttons > 0 then
-                    table.insert(buttons, book_buttons)
-                end
-                dialog = ButtonDialog:new {
-                    title = string.format(
-                        "%s%s\n%s%s%s\n\n%s",
-                        TextBoxWidget.PTF_HEADER,
-                        _("Downloaded"),
-                        TextBoxWidget.PTF_BOLD_START,
-                        book.display_title or book.title,
-                        TextBoxWidget.PTF_BOLD_END,
-                        _("Would you like to read it now?")
-                    ),
-                    title_align = "center",
-                    buttons = buttons,
-                }
-                UIManager:show(dialog)
+                self:offerToRead(title, saved_filepath)
             end)
         elseif err == Errors.CANCELLED then
             LogUtil.debug("download cancelled", book.title)

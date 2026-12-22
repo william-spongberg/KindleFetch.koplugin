@@ -20,6 +20,9 @@ local _ = require("gettext")
 -- downloads books from the site they were found on (see Sites), in the background
 local Downloader = {}
 Downloader.active_downloads = {}
+-- the last to finish since KOReader was opened, the latest first, and how many are remembered (see addFinished)
+Downloader.finished_downloads = {}
+local MAX_FINISHED = 10
 -- how many downloads have been started this session, to list them in the order they were (see getActiveDownloads)
 local downloads_started = 0
 
@@ -321,6 +324,29 @@ function Downloader:getActiveDownloads()
         end
         return a.title < b.title
     end)
+    return downloads
+end
+
+-- remember a book that has downloaded, until KOReader is closed, for reading it from Downloads
+function Downloader:addFinished(book, filepath)
+    local finished = self.finished_downloads
+    for i = #finished, 1, -1 do
+        if finished[i].filepath == filepath then
+            table.remove(finished, i)
+        end
+    end
+    table.insert(finished, 1, { title = book.display_title or book.title, filepath = filepath })
+    finished[MAX_FINISHED + 1] = nil
+end
+
+-- the books that have downloaded, the last first, but for those deleted or moved since
+function Downloader:getFinishedDownloads()
+    local downloads = {}
+    for __, download in ipairs(self.finished_downloads) do
+        if FileUtil.isValidFile(download.filepath) then
+            table.insert(downloads, download)
+        end
+    end
     return downloads
 end
 

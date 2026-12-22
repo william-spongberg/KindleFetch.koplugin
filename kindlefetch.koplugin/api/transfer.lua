@@ -47,7 +47,8 @@ local function expectedFile(listed)
 end
 
 -- the download of fields.book from fields.site to fields.filepath, shown by fields.progress_widget, then on_over (see
--- close) and callback(ok, err, filepath); on_relink(failed_url, hidden), where given, asks for another link
+-- close) and callback(ok, err, filepath, hidden), hidden being whether its progress was; on_relink(failed_url,
+-- hidden), where given, asks for another link
 function Transfer.new(fields)
     local transfer = setmetatable(fields, Transfer)
     transfer.state = Transfer.FINDING_LINK
@@ -464,7 +465,7 @@ function Transfer:finish(ok, err)
         self.state = Transfer.FAILED
     end
     UIManager:forceRePaint()
-    self.callback(ok, err, self.filepath)
+    self.callback(ok, err, self.filepath, not self.progress_widget.is_visible)
 end
 
 -- after a mistake in Kindle Fetch while it's going (see Guard), stop it, cleaning up all that can be

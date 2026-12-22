@@ -111,6 +111,15 @@ describe("Downloading", function()
 
             -- from Kindle Fetch's menu, which says how many books are downloading
             H.openMainMenu({ "Kindle Fetch", "Downloads (1)" })
+            -- listed with those that earlier tests downloaded
+            local listed = H.find(function(widget)
+                return widget.onTapSelectButton
+                    and widget.text
+                    and widget.text:find(book.display_title or book.title .. " · ", 1, true)
+            end)
+            if listed then
+                H.tap(listed)
+            end
             H.waitFor("the download progress to show again", 10, isDownloadShowing)
             H.tapButton("Hide")
             assert(not isDownloadShowing(), "the download progress is still showing")

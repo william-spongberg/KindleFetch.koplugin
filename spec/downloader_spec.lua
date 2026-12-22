@@ -24,14 +24,14 @@ describe("Downloader", function()
         web.pages[adsUrl(mirror)] = fixtures.libgenAds(book.id)
     end
 
-    local saved_filepath, opened_existing
+    local saved_filepath, opened_existing, was_hidden
 
-    local function onResult(ok, err, path)
+    local function onResult(ok, err, path, hidden)
         table.insert(results, {
             ok = ok,
             err = err,
         })
-        saved_filepath = path
+        saved_filepath, was_hidden = path, hidden
     end
 
     local function onOpenExisting(path)
@@ -1723,6 +1723,21 @@ describe("Downloader", function()
             assert.are.equal(shown, #helper.state.shown)
         end)
 
+        it("say whether their progress was hidden once they're over", function()
+            download()
+            curlWrote(MB, 0)
+            helper.runScheduled()
+            assert.is_false(was_hidden)
+
+            os.remove(filepath)
+            download()
+            progress().hide_button.callback()
+            curlWrote(MB, 0)
+            helper.runScheduled()
+            assert.are.same({ { ok = true }, { ok = true } }, results)
+            assert.is_true(was_hidden)
+        end)
+
         it("can't have their progress shown once they're over", function()
             assert.is_false(Downloader:showDownload(book.id))
         end)
@@ -1742,6 +1757,52 @@ describe("Downloader", function()
 
             helper.runScheduled()
             assert.are.same({ { ok = false, err = "request cancelled" } }, results)
+        end)
+    end)
+
+    describe("finished downloads", function()
+        local dir
+
+        local function finish(title)
+            local path = dir .. "/" .. title .. ".epub"
+            helper.writeFile(path, title)
+            Downloader:addFinished({ title = title }, path)
+            return path
+        end
+
+        local function titles()
+            local found = {}
+            for _, finished in ipairs(Downloader:getFinishedDownloads()) do
+                table.insert(found, finished.title)
+            end
+            return found
+        end
+
+        before_each(function()
+            dir = helper.tmpdir("finished")
+            Downloader.finished_downloads = {}
+        end)
+
+        it("are listed with the last first, each once, while they're still there", function()
+            local dune = finish("Dune")
+            finish("Emma")
+            assert.are.same({ "Emma", "Dune" }, titles())
+            assert.are.equal(dune, Downloader:getFinishedDownloads()[2].filepath)
+
+            finish("Dune")
+            assert.are.same({ "Dune", "Emma" }, titles())
+            os.remove(dune)
+            assert.are.same({ "Emma" }, titles())
+        end)
+
+        it("are only the last 10", function()
+            for i = 1, 12 do
+                finish("Book " .. i)
+            end
+            local found = titles()
+            assert.are.equal(10, #found)
+            assert.are.equal("Book 12", found[1])
+            assert.are.equal("Book 3", found[10])
         end)
     end)
 end)
