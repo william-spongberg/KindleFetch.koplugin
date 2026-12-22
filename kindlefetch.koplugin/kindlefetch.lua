@@ -368,7 +368,8 @@ function KindleFetch:showRecentSearches()
                 text = query,
                 callback = function()
                     UIManager:close(dialog)
-                    self.search_box:setInputText(query)
+                    -- with the cursor at its end, to change it from there
+                    self.search_box:setInputText(query, nil, false)
                     self:performSearch()
                 end,
             },

@@ -981,6 +981,7 @@ describe("KindleFetch", function()
                 assert.is_true(helper.wasClosed(list))
                 -- in the search box too, to change it from there once the books are closed
                 assert.are.equal("emma", plugin.search_box.input_text)
+                assert.is_true(plugin.search_box.cursor_at_end)
                 assert.are.same({ { "emma", 1 } }, searches)
                 assert.are.same({ "Emma" }, itemTexts(menus[1]))
             end)

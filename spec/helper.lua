@@ -493,8 +493,10 @@ local function createStubs(state)
                     end
                 end,
             }
-            o.setInputText = function(self, text)
+            -- (its cursor staying where it was unless told to go to the start, for true, or the end, for false)
+            o.setInputText = function(self, text, _, cursor_at_start_or_end)
                 self.input_text = text
+                self.cursor_at_end = cursor_at_start_or_end == false
             end
             o.onCloseKeyboard = function(self)
                 self.keyboard_closed = true
