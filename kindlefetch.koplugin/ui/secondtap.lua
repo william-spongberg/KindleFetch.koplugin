@@ -1,5 +1,6 @@
 local Device = require("device")
 local UIManager = require("ui/uimanager")
+local ScreenSize = require("ui.screensize")
 
 -- what a second tap, right after the one meant, does, as an unsteady finger's may
 local SecondTap = {}
@@ -25,6 +26,7 @@ end
 -- show a dialog, ignoring it on whatever closes that
 function SecondTap.show(dialog)
     SecondTap.ignoreOnClosing(dialog)
+    ScreenSize.follow(dialog)
     UIManager:show(dialog)
 end
 

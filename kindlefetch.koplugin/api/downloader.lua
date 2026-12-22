@@ -25,7 +25,7 @@ local _ = require("gettext")
 local Downloader = {}
 Downloader.active_downloads = {}
 -- those over since KOReader was opened, the latest first: the last to download (see addFinished), and how many of those
--- are remembered, and any that failed while hidden (see addFailed)
+-- are remembered, and any that failed (see addFailed)
 Downloader.finished_downloads = {}
 local MAX_FINISHED = 10
 -- how many more goes a link that can't be looked up has once Wi-Fi is back (see shouldWait)
@@ -452,6 +452,9 @@ end
 -- remember a book that failed to download to folder with err, until it's tried again, as it can be from Downloads, or
 -- KOReader is closed
 function Downloader:addFailed(book, err, folder)
+    self:_forgetFinished(function(finished)
+        return finished.failed and finished.id == book.id
+    end)
     table.insert(self.finished_downloads, 1, {
         id = book.id,
         title = book.display_title or book.title,

@@ -1267,6 +1267,12 @@ function KindleFetch:downloadBook(book, folder)
     local filepath = not folder and Downloader:downloadedTo(book.id)
         or Book.path(book, folder or KindleFetchSettings:getDownloadDir())
     local title = book.display_title or book.title
+    -- (Downloads says so itself while it's open, where one for each of many books would cover it)
+    local function say(message)
+        if not DownloadList.isOpen() then
+            NotifyUtil.info(message, title)
+        end
+    end
     Downloader:downloadBook(book, filepath, function(ok, err, saved_filepath, hidden, renamed)
         if ok then
             LogUtil.debug("downloaded book to", saved_filepath)
@@ -1288,7 +1294,7 @@ function KindleFetch:downloadBook(book, folder)
                 title = saved_filepath:match("[^/]*$")
             end
             if hidden then
-                NotifyUtil.info(_("Downloaded “%1”"), title)
+                say(_("Downloaded “%1”"))
                 return
             end
             -- ask on the next tick, once the download progress has closed
@@ -1297,7 +1303,7 @@ function KindleFetch:downloadBook(book, folder)
             end)
         elseif err == Errors.CANCELLED then
             LogUtil.debug("download cancelled", book.title)
-            NotifyUtil.info(_("Download cancelled"))
+            say(_("Cancelled “%1”"))
         else
             -- to try again in the folder that was chosen
             local chosen_folder = saved_filepath and saved_filepath:match("^(.*)/") or folder
@@ -1308,11 +1314,11 @@ function KindleFetch:downloadBook(book, folder)
                 return
             end
             LogUtil.warn("download failed for", book.title, err)
+            Downloader:addFailed(book, err, chosen_folder)
             -- and why it failed is said once it's chosen in Downloads, as a message would take the next tap, and there
             -- can be one for each of many books
             if hidden then
-                Downloader:addFailed(book, err, chosen_folder)
-                NotifyUtil.info(_("Couldn't download “%1”"), title)
+                say(_("Couldn't download “%1”"))
                 return
             end
             self:sayFailedDownload(book, err, chosen_folder)

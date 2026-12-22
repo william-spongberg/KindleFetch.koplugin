@@ -129,7 +129,7 @@ describe("Downloading", function()
 
             local since = #H.notifications
             H.tapButton("Cancel")
-            H.waitForNotification("Download cancelled", 30, since)
+            H.waitForNotification("Cancelled “", 30, since)
             H.eq(0, #require("api.downloader"):getActiveDownloads(), "downloads in progress")
 
             -- nothing of the book is left behind, where it was being downloaded to

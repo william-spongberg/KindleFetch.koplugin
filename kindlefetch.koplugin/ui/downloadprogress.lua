@@ -18,6 +18,7 @@ local UIManager = require("ui/uimanager")
 local BD = require("ui/bidi")
 local Guard = require("util.guard")
 local SecondTap = require("ui.secondtap")
+local ScreenSize = require("ui.screensize")
 local _ = require("gettext")
 
 local DownloadProgress = {}
@@ -171,6 +172,7 @@ function DownloadProgress:build()
         progress.container = container
         UIManager:setDirty("all", "ui")
     end, Guard.quiet)
+    ScreenSize.turnWith(self.container)
 end
 
 -- show the widget, refreshing only where it is, as a download refreshes it twice a second and e-ink is slow to

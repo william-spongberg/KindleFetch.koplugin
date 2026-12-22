@@ -258,6 +258,38 @@ describe("DownloadList", function()
         assert.are.same({ "Emma · Downloaded", "Dune · Downloaded" }, listed())
     end)
 
+    -- which stayed where it was, with its last rows off the screen
+    it("is laid out again when the screen turns", function()
+        downloading("Emma", "45% · 0.5 / 1.1 MB")
+        open()
+        local inits, init = 0, dialog.init
+        dialog.init = function(...)
+            inits = inits + 1
+            return init(...)
+        end
+        dialog:onScreenResize()
+        assert.are.equal(1, inits)
+        assert.are.same({ "Emma · 45%" }, listed())
+    end)
+
+    -- which was pushed off the end of its row, as a long word goes on to the next line whole
+    it("has room for how far along a book is after a very long word", function()
+        downloading("Harry und die Kunst, ein " .. ("Donau"):rep(9) .. " zu sein, erzählt für Kinder und alle", "5%")
+        downloading(("红楼梦"):rep(12), "5%")
+        open()
+        assert.are.equal("Harry und die Kunst, ein " .. ("Donau"):rep(6) .. "Do… · 5%", listed()[1])
+        assert.are.equal(("红楼梦"):rep(12) .. " · 5%", listed()[2])
+    end)
+
+    it("says whether it's open", function()
+        assert.is_false(DownloadList.isOpen())
+        downloading("Emma", "45% · 0.5 / 1.1 MB")
+        open()
+        assert.is_true(DownloadList.isOpen())
+        helper.stubs.uimanager:close(dialog)
+        assert.is_false(DownloadList.isOpen())
+    end)
+
     it("closes once there's nothing left to list", function()
         downloading("Emma", "45% · 0.5 / 1.1 MB")
         open()

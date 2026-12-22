@@ -1,4 +1,5 @@
 local Screen = require("device").screen
+local ScreenSize = require("ui.screensize")
 local Guard = require("util.guard")
 
 -- what Kindle Fetch's menus have in common: the settings, their lists and the results each fill the screen, and are
@@ -56,6 +57,7 @@ function FullScreenMenu.new(MenuClass, options)
         turned_to = self.getPageNumber and self:getPageNumber(top_item) or page
         self:onGotoPage(turned_to)
     end, Guard.quiet)
+    ScreenSize.turnWith(menu)
     return menu
 end
 

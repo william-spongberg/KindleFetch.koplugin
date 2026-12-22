@@ -3,6 +3,7 @@ local UIManager = require("ui/uimanager")
 local BD = require("ui/bidi")
 local Downloader = require("api.downloader")
 local SecondTap = require("ui.secondtap")
+local ScreenSize = require("ui.screensize")
 local Guard = require("util.guard")
 local StringUtil = require("util.stringutil")
 local _ = require("gettext")
@@ -11,10 +12,14 @@ local _ = require("gettext")
 local DownloadList = {}
 DownloadList.__index = DownloadList
 
+-- the last one shown (see isOpen)
+local open_dialog
+
 -- how often it's brought up to date, in seconds: half as often as a download's own progress, as there's more to redraw
 local UPDATE_INTERVAL = 1
--- how many letters there's always room for, all of them capitals, so that how far along a book is fits after its title
-local MAX_WIDTH = 90
+-- how many letters there's always room for, all of them capitals, so that how far along a book is fits after its title,
+-- unless a word is longer than this many, as in German, which can leave as many more of a line empty
+local MAX_WIDTH, LONG_WORD = 90, 15
 
 -- show it, calling on_read(title, filepath) when a book that has downloaded is chosen, and on_failed(book, err, folder)
 -- for one that failed
@@ -26,8 +31,18 @@ function DownloadList.show(on_read, on_failed)
         title_align = "center",
         buttons = self:buildButtons(),
     }
+    self.dialog.onScreenResize = Guard.wrap("laying the downloads out for the screen's new size", function()
+        self:layOutAgain(self.books)
+    end, Guard.quiet)
+    ScreenSize.turnWith(self.dialog)
     SecondTap.show(self.dialog)
+    open_dialog = self.dialog
     self:keepUp()
+end
+
+-- whether it's open, and so says itself how each download goes
+function DownloadList.isOpen()
+    return open_dialog ~= nil and UIManager:isWidgetShown(open_dialog)
 end
 
 -- the books there are now, those downloading first, and what each is by its id: downloading, else how it last went
@@ -76,8 +91,14 @@ function DownloadList:textOf(book)
         local status = book.widget.status_text:match("[^\n]*$")
         progress = status:match("^%d+%%") or status
     end
+    local longest = 0
+    -- (other than Chinese and such, which can go on to the next line anywhere)
+    for word in book.title:gmatch("[^%s\227-\244]+") do
+        longest = math.max(longest, #word:gsub("[\128-\191]", ""))
+    end
+    local room = MAX_WIDTH - #progress - math.max(0, math.min(longest, MAX_WIDTH / 2) - LONG_WORD)
     -- (on the same line as the dot before it, where it's over two)
-    return BD.auto(StringUtil.shorten(book.title, MAX_WIDTH - #progress)) .. " ·\u{00A0}" .. progress
+    return BD.auto(StringUtil.shorten(book.title, room)) .. " ·\u{00A0}" .. progress
 end
 
 function DownloadList:buildButtons()
@@ -176,10 +197,7 @@ function DownloadList:layOutAgain(books_before)
     local focused = selected and isFocused(dialog:getButtonById("book" .. selected.y))
     local before, scrolled = dialog.movable.dimen, dialog:getScrolledOffset()
     dialog.buttons = self:buildButtons()
-    dialog:free()
-    -- (what keys move between, which it would otherwise keep)
-    dialog.layout = nil
-    dialog:init()
+    ScreenSize.layOutAgain(dialog)
     if selected then
         local row, book = math.min(selected.y, #self.books), books_before[selected.y]
         for i, now in ipairs(self.books) do

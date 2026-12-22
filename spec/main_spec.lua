@@ -3668,6 +3668,34 @@ describe("KindleFetch", function()
             assert.are.equal(downloads[1].book, downloads[2].book)
         end)
 
+        -- which covered the list, and said no more than it does
+        it("says nothing of hidden downloads while Downloads is open", function()
+            for _, title in ipairs({ "Dune", "Emma", "Kim" }) do
+                plugin:downloadBook(book(title))
+            end
+            downloads[1].callback(false, "request timed out", nil, true)
+            local said = #helper.state.notifications
+            plugin:showDownloads()
+            local list = helper.lastShown()
+            downloads[2].callback(true, nil, "/mnt/us/books/Emma.epub", true)
+            downloads[3].callback(false, "request timed out", nil, true)
+            assert.are.equal(said, #helper.state.notifications)
+
+            helper.stubs.uimanager:close(list)
+            downloads[2].callback(true, nil, "/mnt/us/books/Emma.epub", true)
+            assert.are.equal(said + 1, #helper.state.notifications)
+        end)
+
+        -- as it was gone from there once it failed again
+        it("keeps a book that fails while it's watched in Downloads, once", function()
+            selectBook("Dune")
+            for _ = 1, 2 do
+                downloads[1].callback(false, "request timed out")
+            end
+            plugin:showDownloads()
+            assert.are.same({ { "Dune · Failed" } }, rowsOf(helper.lastShown().buttons))
+        end)
+
         -- rather than going to the usual one without a word
         it("tries again in the folder chosen for the book", function()
             selectBook("Dune")
@@ -3771,7 +3799,7 @@ describe("KindleFetch", function()
         it("says a download was cancelled, rather than that it failed", function()
             selectBook("Dune")
             downloads[1].callback(false, "request cancelled")
-            assert.are.equal("Download cancelled", helper.lastNotification())
+            assert.are.equal("Cancelled “Dune”", helper.lastNotification())
             assert.is_nil(helper.lastError())
         end)
     end)
