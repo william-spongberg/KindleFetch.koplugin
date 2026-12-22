@@ -245,6 +245,8 @@ describe("SettingsPage", function()
         for _, menu in ipairs({ settings, languages }) do
             assert.is_true(menu.covers_fullscreen)
             assert.is_false(menu.is_popout)
+            -- and SimpleUI's home screen is left open behind it
+            assert.is_true(menu._sui_keep_homescreen)
         end
     end)
 

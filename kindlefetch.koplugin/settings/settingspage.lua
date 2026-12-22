@@ -141,6 +141,8 @@ function SettingsPage:newMenu(title, item_table, onClose)
         is_borderless = true,
         -- with square corners: rounded ones aren't painted, and show what was on screen before
         is_popout = false,
+        -- so SimpleUI leaves its home screen open behind, which didn't come back with the search box still open
+        _sui_keep_homescreen = true,
         width = size.w,
         height = size.h,
         onClose = onClose,

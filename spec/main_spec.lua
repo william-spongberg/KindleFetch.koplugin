@@ -1395,6 +1395,8 @@ describe("KindleFetch", function()
 
             assert.is_true(menus[1].covers_fullscreen)
             assert.is_false(menus[1].is_popout)
+            -- and SimpleUI's home screen is left open behind it
+            assert.is_true(menus[1]._sui_keep_homescreen)
         end)
 
         it("fills the screen once it's been turned", function()

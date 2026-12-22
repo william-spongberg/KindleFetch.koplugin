@@ -131,6 +131,8 @@ function ResultsView:show()
         is_borderless = true,
         -- with square corners: rounded ones aren't painted, and show what was on screen before
         is_popout = false,
+        -- so SimpleUI leaves its home screen open behind, which didn't come back with the search box still open
+        _sui_keep_homescreen = true,
         width = screen_size.w,
         height = screen_size.h,
         items_max_lines = true,
