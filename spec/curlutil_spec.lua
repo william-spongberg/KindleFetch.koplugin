@@ -534,6 +534,33 @@ describe("CurlUtil", function()
             assert.is_truthy(helper.logged("info", "^removed 4 files left by earlier downloads$"))
         end)
 
+        -- hidden among the user's books, taking up space
+        it("removes the parts of books noted down, which a crash left, and nothing else", function()
+            local books = data_dir .. "/Books"
+            helper.run("mkdir -p " .. helper.quote(books))
+            for _, name in ipairs({ "Dune.epub.part", "Mine.part", "Emma.epub" }) do
+                helper.writeFile(books .. "/" .. name, "half")
+            end
+            CurlUtil.notePartFile(books .. "/Dune.epub.part")
+            CurlUtil.notePartFile(books .. "/Emma.epub")
+            CurlUtil.notePartFile(books .. "/Gone.epub.part")
+
+            CurlUtil.removeLeftovers()
+            assert.are.same({ "Emma.epub", "Mine.part" }, helper.readDir(books))
+            assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp/"))
+        end)
+
+        it("keeps the note of one that can't be found for now, as when its SD card is out", function()
+            CurlUtil.notePartFile(data_dir .. "/SD/Dune.epub.part")
+            CurlUtil.removeLeftovers()
+            helper.run("mkdir " .. helper.quote(data_dir .. "/SD"))
+            helper.writeFile(data_dir .. "/SD/Dune.epub.part", "half")
+
+            CurlUtil.removeLeftovers()
+            assert.are.same({}, helper.readDir(data_dir .. "/SD"))
+            assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp/"))
+        end)
+
         it("does nothing when there's nothing left", function()
             CurlUtil.removeLeftovers()
             assert.is_false(helper.exists(data_dir .. "/settings/tmp"))

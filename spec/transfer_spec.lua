@@ -112,6 +112,29 @@ describe("Transfer", function()
         assert.is_false(helper.exists(dune.part_path))
     end)
 
+    it("notes down what it's downloading to until it's over, to remove if KOReader crashes", function()
+        local tmp_dir = data_dir .. "/settings/tmp"
+        for _, finish in ipairs({
+            function()
+                curlWrote(1000, 0)
+                helper.runScheduled()
+            end,
+            function()
+                widget.cancelled = true
+                helper.runScheduled()
+            end,
+        }) do
+            local dune = transfer()
+            dune:download("https://books.example/dune.epub")
+            assert.are.equal(dune.part_path, helper.readFile(dune.part_note))
+            finish()
+            assert.is_false(helper.exists(dune.part_note))
+        end
+        for _, name in ipairs(helper.readDir(tmp_dir)) do
+            assert.is_nil(name:find("%.part$"))
+        end
+    end)
+
     it("pauses while Wi-Fi is off, then carries on from what arrived", function()
         local dune = transfer()
         dune:download("https://books.example/dune.epub")

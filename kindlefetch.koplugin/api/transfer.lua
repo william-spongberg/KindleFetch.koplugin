@@ -93,6 +93,12 @@ function Transfer:close(state)
     self.on_over()
 end
 
+-- remove what's noted down about it while it downloads, once its .part file is gone
+function Transfer:tidyUp()
+    FileUtil.removeFile(self.headers_file)
+    FileUtil.removeFile(self.part_note)
+end
+
 -- start the download in the background with curl, or KOReader's HTTP where a device has none, as a Kobo can (#63)
 function Transfer:spawn()
     local request = Request.new(self.download_url)
@@ -116,6 +122,8 @@ function Transfer:download(url, listed)
     self.expected = expectedFile(listed)
     -- note down the headers curl is sent, which say how big the book is
     self.headers_file = CurlUtil.createHeadersFile()
+    -- and what it's downloading to, to remove at the next start if KOReader crashes
+    self.part_note = CurlUtil.notePartFile(self.part_path)
     self.state = Transfer.DOWNLOADING
 
     -- what's left of an earlier download of the same name may be another book, so curl mustn't carry on from it
@@ -125,7 +133,7 @@ function Transfer:download(url, listed)
     local started, spawn_err = self:spawn()
     if not started then
         LogUtil.warn("could not start curl to download:", spawn_err)
-        FileUtil.removeFile(self.headers_file)
+        self:tidyUp()
         self:close(Transfer.FAILED)
         self.callback(false, spawn_err or Errors.START_FAILED)
         return
@@ -224,8 +232,8 @@ end
 -- ask for another link (see on_relink in new), looking it up without holding KOReader up, as when it was started
 function Transfer:relink()
     self:close(Transfer.FAILED)
-    FileUtil.removeFile(self.headers_file)
     FileUtil.removeFile(self.part_path)
+    self:tidyUp()
     UIManager:forceRePaint()
     self.on_relink(self.download_url, not self.progress_widget.is_visible)
 end
@@ -577,7 +585,6 @@ end
 -- it's over, so move what arrived into place where it worked, and say how it went
 function Transfer:finish(ok, err)
     self:close(ok and Transfer.DONE or Transfer.FAILED)
-    FileUtil.removeFile(self.headers_file)
     -- where it was KOReader's own process that downloaded it, rather than curl
     if self.process then
         self.process:collect()
@@ -594,6 +601,7 @@ function Transfer:finish(ok, err)
         FileUtil.removeFile(self.part_path)
         self.state = Transfer.FAILED
     end
+    self:tidyUp()
     UIManager:forceRePaint()
     self.callback(ok, err, self.filepath, not self.progress_widget.is_visible, renamed)
 end
@@ -612,7 +620,7 @@ function Transfer:abandon(err)
             self.process:stop()
         end
         FileUtil.removeFile(self.part_path)
-        FileUtil.removeFile(self.headers_file)
+        self:tidyUp()
     end
     self:close(Transfer.FAILED)
     self.callback(false, err)

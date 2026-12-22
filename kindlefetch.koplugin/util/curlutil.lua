@@ -86,6 +86,29 @@ local function writeForCurl(path, content)
     return written, err
 end
 
+-- note down that a book is downloading to path, a .part file among the user's own, returning the note, to be removed
+-- once it's over, or else removeLeftovers removes the .part file too
+function CurlUtil.notePartFile(path)
+    local note = tmpFile("curl_download", ".part")
+    FileUtil.writeFile(note, path)
+    return note
+end
+
+-- remove the part of a book a note was left about: whether the note is done with, not while e.g. its SD card is out
+local function removePartFile(note)
+    local path = FileUtil.readFile(note)
+    -- (which is all it can be, but nothing else of the user's is to be removed)
+    if not path or not path:find("^.*/[^/]+%.part$") then
+        return true
+    end
+    if FileUtil.isValidFile(path) then
+        LogUtil.info("removing", path, "as the rest of the book didn't download before KOReader closed")
+        FileUtil.removeFile(path)
+        return true
+    end
+    return FileUtil.isValidDirectory(path:match("^.*/"))
+end
+
 -- remove the files left by downloads still running when KOReader last closed, only at the start, while none are in use
 function CurlUtil.removeLeftovers()
     if lfs.attributes(TMP_DIR, "mode") ~= "directory" then
@@ -94,7 +117,7 @@ function CurlUtil.removeLeftovers()
 
     local leftovers = {}
     for __, file in ipairs(FileUtil.listDir(TMP_DIR) or {}) do
-        if file:find("^curl_download") then
+        if file:find("^curl_download") and (not file:find("%.part$") or removePartFile(TMP_DIR .. file)) then
             table.insert(leftovers, file)
         end
     end
