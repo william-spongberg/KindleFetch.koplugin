@@ -275,7 +275,8 @@ function CurlUtil.getDownloadStatus(headers_file)
 
     local last_status
     for status in (headers or ""):gmatch("HTTP[/%d%.]+ (%d%d%d)") do
-        last_status = tonumber(status)
+        -- (000 being what curl gives when there was no answer, see addStatus)
+        last_status = status ~= "000" and tonumber(status) or last_status
     end
     return last_status
 end
@@ -349,6 +350,12 @@ end
 
 function CurlUtil.dumpHeaders(curl_cmd, headers_file)
     return string.format("%s -D %s", curl_cmd, ShellUtil.quote(headers_file))
+end
+
+-- have curl add the status it ended up with to the headers it noted, as before 7.75 it leaves out those of an error
+function CurlUtil.addStatus(curl_cmd, headers_file)
+    local status_line = ShellUtil.quote("HTTP/1.1 %{http_code}\\n")
+    return string.format("%s -w %s >> %s", curl_cmd, status_line, ShellUtil.quote(headers_file))
 end
 
 function CurlUtil.enableParallel(curl_cmd, max_parallel)
@@ -552,6 +559,10 @@ local function downloadCommand(download_url, filepath, max_time, opts)
         end
         cmd = string.format("%s -K %s", cmd, ShellUtil.quote(login_config))
         table.insert(config_files, login_config)
+    end
+
+    if opts.headers_file then
+        cmd = CurlUtil.addStatus(cmd, opts.headers_file)
     end
 
     local exit_file = CurlUtil.createExitFile()
