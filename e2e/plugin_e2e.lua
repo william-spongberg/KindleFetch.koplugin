@@ -162,7 +162,7 @@ describe("KindleFetch", function()
             return widget.title == "Update curl?"
         end), "offered to update curl, which is recent enough in KOReader")
         if result == "update offered" then
-            H.tapButton("Cancel")
+            H.tapButton("Skip this version")
         end
     end)
 end)

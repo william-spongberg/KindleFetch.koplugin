@@ -253,7 +253,7 @@ A library's login is only sent to its own host, and never logged or placed in a 
 - At most once a day while connected (or from **Check for updates**), the latest release is fetched from GitHub in the background. Without a usable curl, this only happens on a manual check, as KOReader's HTTP would block it.
 - Plugin updates show release notes, unzip next to the plugin, and keep the previous version for **Go back to v…**. If a new version can't start, safe mode offers to roll back.
 - On Kindles with curl older than 8.21.0, KindleFetch offers a static build. It downloads it with KOReader's HTTP, verifies it is the released build and that it runs, then replaces the old one.
-- A declined update is only offered again on a manual check.
+- **Skip this version** only offers it again on a manual check. Closing the offer to update leaves it for the next day.
 
 ### Errors
 

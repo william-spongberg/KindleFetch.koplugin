@@ -114,7 +114,31 @@ for _, layout in ipairs(LAYOUTS) do
                 assert.are.equal("Update Kindle Fetch?", dialog.title)
                 assert.matches("Kindle Fetch v0.3 is installed.", dialog.input, 1, true)
                 assert.matches("New version available: v0.4", dialog.input, 1, true)
-                assert.matches("Bug fixes\n- fixed updates on android", dialog.input, 1, true)
+                assert.matches("Bug fixes\n• fixed updates on android", dialog.input, 1, true)
+                assert.are.equal("Skip this version", dialog.buttons[1][1].text)
+                assert.are.equal("Update", dialog.buttons[1][2].text)
+            end)
+
+            -- which was shown as it's written for GitHub
+            it("shows release notes without their Markdown", function()
+                release_response = require("dkjson").encode({
+                    tag_name = "v0.4",
+                    body = "## What's changed\r\n\r\n"
+                        .. "- Read `PROXY_URL` and __index once (#88) (7bf88ad)\r\n"
+                        .. "* **Search** [several sites](https://example.com/a_b) at once - or one\r\n\r\n"
+                        .. "**Full Changelog**: https://example.com/compare/v0.3...v0.4\r\n",
+                })
+                checkForUpdates()
+
+                assert.matches(
+                    "v0.4\n\nWhat's changed\n\n"
+                        .. "• Read PROXY_URL and __index once (#88)\n"
+                        .. "• Search several sites at once - or one\n\n"
+                        .. "Full Changelog: https://example.com/compare/v0.3...v0.4\n\nUpdate Kindle Fetch now?",
+                    helper.state.shown[1].input,
+                    1,
+                    true
+                )
             end)
 
             -- KOReader is in use while it checks, e.g. just after starting
@@ -162,7 +186,7 @@ for _, layout in ipairs(LAYOUTS) do
                 release_response = [[{"tag_name": "v0.4", "body": "Fixed \"Load more\"\r\n- and \"Read now\""}]]
                 checkForUpdates()
 
-                assert.matches('Fixed "Load more"\n- and "Read now"', helper.state.shown[1].input, 1, true)
+                assert.matches('Fixed "Load more"\n• and "Read now"', helper.state.shown[1].input, 1, true)
             end)
 
             it("offers updates without release notes", function()

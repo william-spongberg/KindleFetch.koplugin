@@ -279,12 +279,23 @@ local function updatePlugin(plugin_path, version_str)
     return installPluginRelease(plugin_path, zip_path, version_str)
 end
 
+-- release notes as they're read, without the Markdown GitHub shows them from, or the commit after each change
+local function plainNotes(notes)
+    local lines = {}
+    for line in (StringUtil.trim(StringUtil.replaceCarriageReturns(notes)) .. "\n"):gmatch("(.-)\n") do
+        line = line:gsub("^%s*#+%s+", ""):gsub("^(%s*)[*-]%s+", "%1• "):gsub("%s+%(%x%x%x%x%x%x%x+%)%s*$", "")
+        line = line:gsub("%*%*(.-)%*%*", "%1"):gsub("`([^`]+)`", "%1"):gsub("!?%[([^%]]+)%]%([^)]*%)", "%1")
+        table.insert(lines, line)
+    end
+    return table.concat(lines, "\n")
+end
+
 local function promptPluginUpdate(plugin_path, installed_version, available_update)
     local message = T(
         _("Kindle Fetch v%1 is installed.\nNew version available: v%2\n\n%3\n\nUpdate Kindle Fetch now?"),
         installed_version,
         available_update.version.str,
-        StringUtil.replaceCarriageReturns(available_update.notes)
+        plainNotes(available_update.notes)
     )
 
     LogUtil.debug("showing update message:", message)
@@ -303,7 +314,7 @@ local function promptPluginUpdate(plugin_path, installed_version, available_upda
         buttons = {
             {
                 {
-                    text = _("Cancel"),
+                    text = _("Skip this version"),
                     callback = function()
                         UIManager:close(confirm_dialog)
                         LogUtil.info("KindleFetch update declined")
