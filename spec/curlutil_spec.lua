@@ -176,7 +176,8 @@ describe("CurlUtil", function()
                 "(curl -sL -o 'the page' 'https://libgen.example/index.php?req=dune' --compressed -g -A 'Mozilla/5.0' "
                     .. "-e 'https://libgen.example/' --connect-timeout 10 --max-time 60 "
                     .. "--speed-limit 1 --speed-time 20 -w '%{url_effective} %{redirect_url} %{http_code}'; "
-                    .. 'echo " $?") 2>/dev/null',
+                    .. "exit_code=$?; if [ -e 'the page.abandoned' ]; then rm -f 'the page' 'the page.abandoned'; fi; "
+                    .. 'echo " $exit_code") 2>/dev/null',
                 CurlUtil.fetchCommand("https://libgen.example/index.php?req=dune", "the page", 10, 60)
             )
         end)
@@ -358,6 +359,31 @@ describe("CurlUtil", function()
                 assert.are.equal("200 28\n", output)
                 assert.is_false(helper.exists(config_file))
             end)
+        end)
+
+        -- which curl carries on with, e.g. Z-Library's answer to a login, with what logs in from then on
+        it("removes a page that was called off, and its cookies, once curl has them", function()
+            local page_file, cookie_file = CurlUtil.createPageFile(), CurlUtil.createCookieFile()
+            local cmd = CurlUtil.fetchCommand("https://z-lib.example/login", page_file, 10, 60, nil, cookie_file)
+            -- in place of curl, something that writes both, and answers
+            local curl = string.format('(sh -c \'echo page > "%s"; echo key > "%s"\' ', page_file, cookie_file)
+            local function run()
+                local pipe = io.popen((cmd:gsub("^%(curl ", function()
+                    return curl
+                end)))
+                assert.are.equal(" 0\n", pipe:read("*a"))
+                pipe:close()
+            end
+            run()
+            assert.are.equal("page\n", helper.readFile(page_file))
+            assert.is_true(helper.exists(cookie_file))
+
+            -- whether or not it has them yet
+            CurlUtil.abandonPage(page_file, cookie_file)
+            assert.is_false(helper.exists(page_file))
+            assert.is_false(helper.exists(cookie_file))
+            run()
+            assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp"))
         end)
     end)
 

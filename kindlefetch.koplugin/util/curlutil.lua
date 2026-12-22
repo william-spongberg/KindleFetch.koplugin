@@ -228,6 +228,19 @@ function CurlUtil.createPageFile()
     return page_file
 end
 
+-- file that says a page is no longer wanted, for fetchCommand to remove what curl leaves once it has finished
+local function abandonedFile(page_file)
+    return page_file .. ".abandoned"
+end
+
+-- have a page that was called off removed, with its cookies, once curl has it, as it carries on and it can have a login
+function CurlUtil.abandonPage(page_file, cookie_file)
+    FileUtil.writeFile(abandonedFile(page_file), "")
+    -- where it finished just before
+    FileUtil.removeFile(page_file)
+    FileUtil.removeFile(cookie_file)
+end
+
 -- file curl keeps the cookies it's sent in, from one request to the next
 function CurlUtil.createCookieFile()
     local cookie_file = tmpFile("curl_download", ".cookies")
@@ -358,8 +371,8 @@ function CurlUtil.loginOptions(request)
 end
 
 -- a command fetching a page to page_file (even an error's), printing its address, redirect if not followed and results,
--- or nil and why
-function CurlUtil.fetchCommand(url, page_file, answer_timeout, page_timeout, config_file)
+-- or nil and why (cookie_file: curl's, if any, to remove with the page if it's called off, see abandonPage)
+function CurlUtil.fetchCommand(url, page_file, answer_timeout, page_timeout, config_file, cookie_file)
     local request = Request.new(url)
 
     local cmd = string.format("curl -sL -o %s %s", ShellUtil.quote(page_file), ShellUtil.quote(url))
@@ -391,19 +404,16 @@ function CurlUtil.fetchCommand(url, page_file, answer_timeout, page_timeout, con
         cmd = string.format("%s -K %s", cmd, ShellUtil.quote(config_file))
         table.insert(config_files, ShellUtil.quote(config_file))
     end
-    if #config_files > 0 then
-        return string.format(
-            '(%s -w %s; exit_code=$?; rm -f %s; echo " $exit_code") 2>/dev/null',
-            cmd,
-            ShellUtil.quote("%{url_effective} %{redirect_url} %{http_code}"),
-            table.concat(config_files, " ")
-        )
-    end
+    local abandoned = ShellUtil.quote(abandonedFile(page_file))
+    local leftovers = { ShellUtil.quote(page_file), abandoned, cookie_file and ShellUtil.quote(cookie_file) }
 
     return string.format(
-        '(%s -w %s; echo " $?") 2>/dev/null',
+        '(%s -w %s; exit_code=$?; %sif [ -e %s ]; then rm -f %s; fi; echo " $exit_code") 2>/dev/null',
         cmd,
-        ShellUtil.quote("%{url_effective} %{redirect_url} %{http_code}")
+        ShellUtil.quote("%{url_effective} %{redirect_url} %{http_code}"),
+        #config_files > 0 and "rm -f " .. table.concat(config_files, " ") .. "; " or "",
+        abandoned,
+        table.concat(leftovers, " ")
     )
 end
 

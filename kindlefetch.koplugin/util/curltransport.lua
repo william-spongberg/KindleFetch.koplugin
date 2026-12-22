@@ -13,8 +13,9 @@ local CurlTransport = {}
 -- how many redirects a request with a form or cookies follows (see fetchPage)
 local MAX_REDIRECTS = 5
 
--- the request's page with curl, given options and its login in a file, as any program can read command lines
-local function fetch(request, options, trap_widget)
+-- the request's page with curl, given options (with cookie_file, if any) and its login in a file, as any program can
+-- read command lines
+local function fetch(request, options, trap_widget, cookie_file)
     local request_url = request.url
     local config_file, err
     for __, option in ipairs(CurlUtil.loginOptions(request) or {}) do
@@ -28,8 +29,14 @@ local function fetch(request, options, trap_widget)
     end
 
     local page_file = CurlUtil.createPageFile()
-    local cmd, cmd_err =
-        CurlUtil.fetchCommand(request_url, page_file, Request.ANSWER_TIMEOUT, Request.PAGE_TIMEOUT, config_file)
+    local cmd, cmd_err = CurlUtil.fetchCommand(
+        request_url,
+        page_file,
+        Request.ANSWER_TIMEOUT,
+        Request.PAGE_TIMEOUT,
+        config_file,
+        cookie_file
+    )
     if not cmd then
         FileUtil.removeFile(config_file)
         return nil, cmd_err
@@ -46,8 +53,9 @@ local function fetch(request, options, trap_widget)
         end
     end
     if not completed then
-        -- called off by Cancel, or a tap anywhere without one; curl carries on, its leftovers removed at the next start
+        -- called off by Cancel, or a tap anywhere without one
         if Trapper:isWrapped() and (not trap_widget or trap_widget.cancelled) then
+            CurlUtil.abandonPage(page_file, cookie_file)
             return nil, Errors.CANCELLED
         end
         -- or the shell that runs curl couldn't be started, which isn't the same, and isn't to be passed over
@@ -97,7 +105,7 @@ function CurlTransport.fetchPage(request, trap_widget)
         if request.form then
             table.insert(options, { "data", request:formBody() })
         end
-        body, err, status, final_url, redirect_url = fetch(request, options, trap_widget)
+        body, err, status, final_url, redirect_url = fetch(request, options, trap_widget, cookie_file)
         if not (redirect_url and request:canGoTo(redirect_url)) then
             break
         end
