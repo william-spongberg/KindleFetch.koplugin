@@ -202,7 +202,7 @@ kindlefetch.koplugin/
 
 ### Networking
 
-- Pages and files are fetched with **curl** in the background where it's available and can connect securely, so KOReader stays responsive and searches can be cancelled. Otherwise KindleFetch falls back to **KOReader's own HTTP**, which blocks KOReader until each request finishes, so sites are then searched one after another. KOReader's HTTP may not check certificates, so once curl has rejected one, logins are only sent with curl.
+- Pages and files are fetched with **curl** in the background where it's available and can connect securely, so KOReader stays responsive and searches can be cancelled. Otherwise KindleFetch falls back to **KOReader's own HTTP**, which blocks KOReader until each request finishes, so sites are then searched one after another, with no **Cancel**. KOReader's HTTP may not check certificates, so once curl has rejected one, logins are only sent with curl.
 - Everything goes through KOReader's HTTP proxy when it's set. Proxy settings, forms, cookies and logins are passed to curl in a file, never on its command line.
 - Hosts on the local network (e.g. `192.168.1.10` or `nas.local`) skip the proxy and encrypted DNS, and time out after 5 seconds.
 
@@ -216,7 +216,7 @@ kindlefetch.koplugin/
 
 ### Searching
 
-- Ticked sites are searched in parallel with `MultiSearch`, one coroutine each. Results are shown as each site answers, and results are cached per query, page and preferences.
+- Ticked sites are searched in parallel with `MultiSearch`, one coroutine each. Results are shown as each site answers, and results are cached per query, page and preferences. Offline, the sites with saved results show them, and the rest are listed as not searched.
 - **Library Genesis** has no language or file type filter and returns 25 results a page, so KindleFetch reads up to 5 pages at a time until it has at least 10 matching books.
 - **Z-Library** uses its app's API, 50 books per page, filtered by language and file type on the server.
 - **Internet Archive** uses its search API for downloadable books in the preferred languages and formats, most downloaded first, 50 per page. Its searches can be 2047 characters long, so with many languages chosen, they are left out and the results filtered instead.
@@ -241,7 +241,7 @@ Covers for the visible page download in parallel with curl's `--parallel`, with 
 5. The finished file is checked against its expected type (catching HTML error pages), its size, and its MD5 where the site gives one (Library Genesis and Internet Archive). Z-Library downloads that fail the check are retried with a new link.
 6. The `.part` file is renamed into place.
 
-Downloads are cancelled when KOReader closes, including when USB storage is shared, so curl doesn't keep writing to storage the computer is using.
+Downloads are cancelled when KOReader closes, including when USB storage is shared from a book or the file browser, so curl doesn't keep writing to storage the computer is using.
 
 ### Library logins
 

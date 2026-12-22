@@ -12,9 +12,9 @@ Want to contribute or see how it works? Read [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Installation
 
-1. Install the latest **stable** KOReader (nightly builds have been known to cause problems).
+1. Install the latest **stable** KOReader (nightly builds have been known to cause problems). KindleFetch works on v2023.10 and later, and shows covers in the results from v2024.11.
 2. Download `kindlefetch.koplugin.zip` with the button above, or an older version from [Releases](https://github.com/william-spongberg/KindleFetch.koplugin/releases).
-3. Unzip it into KOReader's `plugins` folder (e.g. `/mnt/us/koreader/plugins` on a Kindle) and restart KOReader.
+3. Unzip it into KOReader's `plugins` folder (e.g. `/mnt/us/koreader/plugins` on a Kindle), so that there is a `plugins/kindlefetch.koplugin/main.lua`, and restart KOReader.
 
 **Kindle Fetch** is then at the top of KOReader's Search menu. You can also bind it to a gesture in KOReader's gesture manager, to search the sites you used last, or only Internet Archive or Z-Library.
 
@@ -45,7 +45,7 @@ KindleFetch works alongside plugins that change how KOReader looks. It has been 
 
 ### Searching
 
-Type a title, author or keyword, or tap **Recent** for one of your last 10 searches. **Sites** chooses which sites to search (all of them by default), and on Library Genesis, Internet Archive and Calibre, **Search in** limits the search to titles, authors or ISBNs. Tap **Cancel** to stop a search.
+Type a title, author or keyword, or tap **Recent** for one of your last 10 searches. **Sites** chooses which sites to search (by default all of them, once you've logged in to Z-Library), and on Library Genesis, Internet Archive and Calibre, **Search in** limits the search to titles, authors or ISBNs. Tap **Cancel** to stop a search.
 
 <img width="350" alt="Search box" src="docs/screenshots/03-search-dialog.png" /> <img width="350" alt="Message saying it's searching, with a button to cancel" src="docs/screenshots/04-searching.png" />
 
@@ -59,7 +59,7 @@ The menu at the top left of the results hides books without searching again:
 
 - **Sites**, **Languages**, **File types**, **Book types**, **Years** and **Sizes**: untick what to hide. Each list shows how many books have each value, and only appears when the results differ.
 - **Downloaded**: hide books you already have, or show only those.
-- **Look through the books found**: show only books whose title, author or file type contains some text. Tapping the page number does the same.
+- **Look through the books found**: show only books whose title, author or file type contains some text. Tapping the page number also lets you type some.
 - **Show all**: undo every filter.
 
 Books that arrive later, from a slower site or from **Load more**, follow the same filters. A filter that would hide every book is ignored.
@@ -74,7 +74,7 @@ To search again instead, the same menu has **Change sites, languages or file typ
 
    <img width="350" alt="Download prompt" src="docs/screenshots/07-download-prompt.png" /> <img width="350" alt="Fullscreen cover" src="docs/screenshots/08-download-cover.png" /> <img width="350" alt="Being offered to read a book that's downloaded already" src="docs/screenshots/09-download-again.png" />
 
-2. Tap **Hide** to keep downloading in the background, or **Cancel** to stop. Check on hidden downloads from **Kindle Fetch → Downloads**, or by tapping the book again. Finished ones are listed there too, to read, until KOReader closes.
+2. Tap **Hide** to keep downloading in the background, or **Cancel** to stop. Check on hidden downloads from **Kindle Fetch → Downloads**, or by tapping the book again. The last 10 finished are listed there too, to read, until KOReader closes.
 
    <img width="350" alt="Download progress" src="docs/screenshots/10-download-progress.png" /> <img width="350" alt="Downloading a book, hiding it and reopening it" src="docs/gifs/downloading.gif" />
 
@@ -97,12 +97,13 @@ To search again instead, the same menu has **Change sites, languages or file typ
 
 ### Your own libraries
 
-**Settings → Your Libraries → Add a library…** adds any server with an OPDS catalogue, such as Calibre's content server or Calibre-Web. Enter its address (e.g. `192.168.1.10:8080`), plus a username and password if it needs one. KindleFetch finds the catalogue, adds the library to the top of **Sites**, and asks which one to add if Calibre has several. Tap a library in the settings to rename, edit or remove it.
+**Settings → Your Libraries → Add a library…** adds a server with an OPDS catalogue that can be searched for books, such as Calibre's content server or Calibre-Web. Enter its address (e.g. `192.168.1.10:8080`), plus a username and password if it needs one. KindleFetch finds the catalogue, adds the library to the top of **Sites**, and asks which one to add if Calibre has several. Tap a library in the settings to rename, edit or remove it.
 
 <img width="350" alt="Your Libraries in the settings" src="docs/screenshots/24-libraries.png" /> <img width="350" alt="Adding a library" src="docs/screenshots/25-library-add.png" /> <img width="350" alt="Books found in a Calibre library" src="docs/screenshots/26-library-search-results.png" />
 
 - **Calibre**: start the server with **Connect/share → Start Content server** (port 8080 by default). Calibre doesn't record books' languages, so they show as *Unknown* when filtering, although your language settings still apply to the search. AZW3 books download as AZW, which KOReader opens.
 - **Calibre-Web** uses port 8083 by default.
+- **Kavita**, **Komga** and **COPS** can't be used yet, as searching them lists series rather than books.
 - A library on your home network can't be reached away from home. KindleFetch says so once, then only lists it at the end of the results.
 
 ## Settings
@@ -125,7 +126,7 @@ To search again instead, the same menu has **Change sites, languages or file typ
 | Check for Updates Automatically | Check for plugin and curl updates at most once a day | On |
 | Choose Version | Install any version from v0.4 on, and stay on it: this turns off **Check for Updates Automatically** | The one installed |
 | Advanced → Encrypted DNS | Look sites up with Cloudflare's DNS over HTTPS instead of the network's DNS, which may be blocking them. Needs curl 7.62+ | Off |
-| Advanced → HTTP Proxy | KOReader's HTTP proxy, e.g. `http://proxy.example:8080`, used for everything | Off |
+| Advanced → HTTP Proxy | KOReader's HTTP proxy, e.g. `http://proxy.example:8080`, used for everything but libraries on your home network | Off |
 | Advanced → Keep Mirrors For | How long site addresses are cached | 7 days |
 
 Hold a setting to see what it does. In the lists of languages and types, **Untick all** clears every tick, and tapping a heading ticks or unticks its whole group.
