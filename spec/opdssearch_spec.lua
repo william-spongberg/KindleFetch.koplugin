@@ -446,7 +446,8 @@ describe("OpdsSearch", function()
         end)
     end)
 
-    it("downloads a book from its entry's link, checking it's as big as the catalogue says", function()
+    -- which Calibre's isn't, as it puts the book's details in the file as it sends it
+    it("downloads a book from its entry's link, without expecting it to be as big as the catalogue says", function()
         local url, err, mirror_failed, listed = calibreLibrary():findDownloadLink({
             title = "Emma",
             file_type = "epub",
@@ -456,7 +457,7 @@ describe("OpdsSearch", function()
         assert.are.equal("http://127.0.0.1:8089/get/epub/2/Books", url)
         assert.is_nil(err)
         assert.is_nil(mirror_failed)
-        assert.are.same({ bytes = 494782 }, listed)
+        assert.is_nil(listed)
     end)
 
     it("doesn't save its searches, as its books change", function()

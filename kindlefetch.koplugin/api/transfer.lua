@@ -362,9 +362,9 @@ function Transfer:poll()
         -- check if completed successfully
         local seconds = os.time() - self.started
         if exit_code == 0 and final_size and final_size > 0 then
-            -- the size listed or last sent (a retry's can differ), as curl can miss the site stopping partway
+            -- the size last sent (a retry's can differ), or else listed, as curl can miss the site stopping partway
             total_size = CurlUtil.getDownloadSize(self.headers_file) or total_size
-            local expected_size = self.expected.bytes or total_size
+            local expected_size = total_size or self.expected.bytes
             if expected_size and final_size < expected_size then
                 LogUtil.warn(
                     string.format("only %d of the %d bytes of %q arrived", final_size, expected_size, book.title)

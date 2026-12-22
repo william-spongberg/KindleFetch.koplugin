@@ -33,9 +33,12 @@ describe("Transfer", function()
         }
     end
 
-    -- curl writing the book, all bytes of it, and exiting with exit_code
-    local function curlWrote(bytes, exit_code)
-        helper.writeFile(spawned[#spawned].headers_file, "HTTP/2 200\r\ncontent-length: " .. bytes .. "\r\n\r\n")
+    -- curl writing the book, all bytes of it (or of size, where the site says it's another), and exiting with exit_code
+    local function curlWrote(bytes, exit_code, size)
+        helper.writeFile(
+            spawned[#spawned].headers_file,
+            "HTTP/2 200\r\ncontent-length: " .. (size or bytes) .. "\r\n\r\n"
+        )
         helper.writeFile(spawned[#spawned].path, fixtures.bookFile("epub", bytes))
         helper.writeFile(spawned[#spawned].exit_file, tostring(exit_code))
     end
@@ -107,8 +110,8 @@ describe("Transfer", function()
 
     it("fails where the book doesn't arrive whole, or asks for another link where it can", function()
         local dune = transfer()
-        dune:download("https://books.example/dune.epub", { bytes = 2000 })
-        curlWrote(1000, 0)
+        dune:download("https://books.example/dune.epub")
+        curlWrote(1000, 0, 2000)
         helper.runScheduled()
         assert.are.equal(Transfer.FAILED, dune.state)
         assert.is_false(results[1].ok)
@@ -124,6 +127,23 @@ describe("Transfer", function()
         assert.are.same({ "https://books.example/dune.epub" }, relinked)
         -- (with no say of how it went, as the download carries on with the new link)
         assert.are.equal(1, #results)
+    end)
+
+    it("goes by the size the site sends with the book, or the one listed where it doesn't say", function()
+        local dune = transfer()
+        dune:download("https://books.example/dune.epub", { bytes = 2000 })
+        curlWrote(1000, 0)
+        helper.runScheduled()
+        assert.are.equal(Transfer.DONE, dune.state)
+
+        dune = transfer()
+        dune:download("https://books.example/dune.epub", { bytes = 2000 })
+        helper.writeFile(spawned[#spawned].headers_file, "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n")
+        helper.writeFile(spawned[#spawned].path, fixtures.bookFile("epub", 1000))
+        helper.writeFile(spawned[#spawned].exit_file, "0")
+        helper.runScheduled()
+        assert.are.equal(Transfer.FAILED, dune.state)
+        assert.are.equal("partial file transfer (download interrupted)", results[2].err)
     end)
 
     it("is abandoned after a mistake, cleaning up, but not once it's over", function()

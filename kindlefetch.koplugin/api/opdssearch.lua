@@ -353,7 +353,7 @@ function OpdsSearch:parsePage(body, url, search)
     return books, results, next_page
 end
 
--- the book's download link from its catalogue entry, then nil, nil and its listed size, as Site says
+-- the book's download link from its catalogue entry, not its size, as Calibre puts its details in the file as it's sent
 function OpdsSearch:findDownloadLink(book)
     if not StringUtil.isSafeUrl(book.download_url) then
         return nil, T(_("%1 doesn't have this book as %2"), self.NAME, tostring(book.file_type):upper())
@@ -367,7 +367,7 @@ function OpdsSearch:findDownloadLink(book)
             tostring(book.bytes or "unknown")
         )
     )
-    return book.download_url, nil, nil, { bytes = book.bytes }
+    return book.download_url
 end
 
 -- the feed at url, or nil and why not where known (a login needed, or no answer), or nil alone for e.g. a web page

@@ -1319,9 +1319,8 @@ describe("Downloader", function()
                 }, results)
             end)
 
-            -- however big the site said it was when sending it
-            it("fails when it's smaller than listed", function()
-                remote_size = MB
+            it("fails when it's smaller than listed, where the site sending it doesn't say its size", function()
+                remote_size = nil
                 download()
                 curlWrote(MB, 0)
                 helper.runScheduled()
