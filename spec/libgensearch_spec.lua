@@ -380,9 +380,9 @@ describe("LibgenSearch", function()
                 fixtures.DUNE,
                 {
                     md5 = "abc",
-                    title = "Dune azw3",
+                    title = "Dune kfx",
                     language = "English",
-                    file_type = "azw3",
+                    file_type = "kfx",
                 },
                 {
                     md5 = "def",
@@ -400,6 +400,15 @@ describe("LibgenSearch", function()
 
             assert.are.same({ "Dune", "Dune unknown language" }, { books[1].title, books[2].title })
             assert.are.equal(2, #books)
+        end)
+
+        -- as KOReader opens those named so, but not .azw3
+        it("lists an AZW3 as the AZW it's saved as", function()
+            results(mirrors[1], { { md5 = "abc", title = "Dune", language = "English", file_type = "azw3" } })
+            local books = LibgenSearch:search("dune", 1)
+
+            assert.are.equal("azw", books[1].file_type)
+            assert.are.equal("/books/Dune.azw", require("api.book").path(books[1], "/books"))
         end)
 
         it("keeps books in languages Library Genesis calls something else", function()

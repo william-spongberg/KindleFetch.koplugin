@@ -37,6 +37,8 @@ local TOPICS = {
     articles = { "a" },
     standards = { "s" },
 }
+-- the settings' file types for what Library Genesis names otherwise: AZW3 (KF8), which KOReader opens saved as AZW
+local FILE_TYPE_NAMES = { azw3 = "azw" }
 -- what Library Genesis calls languages the settings know by another name, telling neither kind of Chinese apart
 local LANGUAGE_NAMES = {
     bn = "Bengali",
@@ -106,6 +108,7 @@ local function parseBook(row, base_url)
     local year = stripTags(cells[5])
     local language = stripTags(cells[6])
     local file_type = stripTags(cells[9]):lower()
+    file_type = FILE_TYPE_NAMES[file_type] or file_type
     local file_size = stripTags(cells[8])
     local book = Book.new(SOURCE, {
         id = md5 and md5:lower(),
