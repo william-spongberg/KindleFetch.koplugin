@@ -5,7 +5,7 @@ local StringUtil = require("util.stringutil")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
--- what the books found can be shown by (see ResultsView.chooseShown), hiding values unticked, so new ones still show
+-- what the books found can be shown by (see ResultsView.chooseShown), as the values hidden (see hiding)
 local BookFilter = {}
 
 -- the value of a book that doesn't say, e.g. one without a language
@@ -209,7 +209,9 @@ function BookFilter.isOffered(filter, values)
     return filter.fixed ~= nil or #values > 1
 end
 
--- what's hidden of the filter's values once only those whose codes are in shown are ticked, or nil where nothing is
+-- what's hidden of the filter's values, by code, once only those whose codes are in shown are ticked, or nil where
+-- nothing is. values only books found later have are shown too, unless half or more are hidden, as those ticked were
+-- picked out then, e.g. one decade
 function BookFilter.hiding(values, shown)
     local ticked = {}
     for __, code in ipairs(shown) do
@@ -221,6 +223,13 @@ function BookFilter.hiding(values, shown)
             hidden = hidden or {}
             hidden[value.code] = true
         end
+    end
+    if hidden and #shown <= #values - #shown then
+        setmetatable(hidden, {
+            __index = function(__, code)
+                return not ticked[code]
+            end,
+        })
     end
     return hidden
 end

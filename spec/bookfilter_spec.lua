@@ -223,6 +223,21 @@ describe("BookFilter", function()
             assert.are.same({ libgen = true }, BookFilter.hiding(values, { "zlib" }))
             assert.is_nil(BookFilter.hiding(values, { "libgen", "zlib" }))
         end)
+
+        -- which Load more brought in books from other decades to
+        it("hides values not seen yet too, where half or more are, as those left were picked out", function()
+            local books = { { file_type = "epub" }, { file_type = "pdf" }, { file_type = "mobi" } }
+            local values = BookFilter.values(books, filter("file_type"))
+            local function isShown(ticked, file_type)
+                local hidden = { file_type = BookFilter.hiding(values, ticked) }
+                return BookFilter.isShown({ file_type = file_type }, hidden, notDownloaded)
+            end
+            assert.is_true(isShown({ "epub" }, "epub"))
+            assert.is_false(isShown({ "epub" }, "pdf"))
+            assert.is_false(isShown({ "epub" }, "djvu"))
+            assert.is_true(isShown({ "epub", "pdf" }, "djvu"))
+            assert.is_false(isShown({ "epub", "pdf" }, "mobi"))
+        end)
     end)
 
     describe("describe", function()

@@ -232,7 +232,7 @@ kindlefetch.koplugin/
 - **Internet Archive** uses its search API for downloadable books in the preferred languages and formats, most downloaded first, 50 per page. Its searches can be 2047 characters long, so with many languages chosen, they are left out and the results filtered instead. Quotation marks are left out too, as it answers them with an error.
 - **Project Gutenberg** uses its OPDS search, 25 per page. When more than one language is chosen, it filters by the language tag the catalogue adds to non-English titles, including languages the settings don't offer. Audiobooks are recognised by their icon and left out.
 - **Your libraries** use their OPDS search link or OpenSearch description, found when the library is added. Calibre is searched with its own query syntax, filtered on the server, and a 404 means no results. These searches aren't cached. Libraries whose searches only list series (Kavita, Komga, COPS) say so.
-- Filtering in the results (`BookFilter`) is a hide-list rather than a show-list, so books arriving later with new values still appear.
+- Filtering in the results (`BookFilter`) is a hide-list, so books arriving later with new values still appear, unless half or more of the values are unticked (all but one decade, say): then only those ticked are shown.
 
 ### Covers
 

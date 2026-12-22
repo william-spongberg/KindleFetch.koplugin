@@ -3074,16 +3074,16 @@ describe("KindleFetch", function()
         end)
 
         -- as nothing was said about what they have, which wasn't there to untick
-        it("shows the books of the sites that finish later, but for what's hidden", function()
+        it("shows the books of the sites that finish later where they're in the languages picked", function()
             site_results.archive = {
                 function()
                     -- once Z-Library's and Library Genesis' books are showing
                     show("Languages:", { "english" })
-                    return { siteBook("Emma", "archive", "German"), siteBook("Madame Bovary", "archive", "French") }
+                    return { siteBook("Emma", "archive", "German"), siteBook("Persuasion", "archive", "English") }
                 end,
             }
             searchDune()
-            assert.are.same({ "Dune", "Children of Dune", "Emma", "Load more" }, itemTexts(menus[2]))
+            assert.are.same({ "Dune", "Children of Dune", "Persuasion", "Load more" }, itemTexts(menus[2]))
             assert.are.equal("dune · 3 of 5 books", menus[2].title)
         end)
 
