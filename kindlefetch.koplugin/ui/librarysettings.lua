@@ -2,7 +2,7 @@ local MultiInputDialog = require("ui/widget/multiinputdialog")
 local ButtonDialog = require("ui/widget/buttondialog")
 local ConfirmBox = require("ui/widget/confirmbox")
 local UIManager = require("ui/uimanager")
-local NetworkMgr = require("ui/network/manager")
+local Connection = require("ui.connection")
 local KindleFetchSettings = require("settings.settings")
 local Libraries = require("api.libraries")
 local OpdsSearch = require("api.opdssearch")
@@ -75,9 +75,12 @@ local function calibreLibrary(found, library)
     return { url = library.url, name = library.name, kind = found.kind, search_url = search_url }
 end
 
--- look for a catalogue at address with login (see LibrarySites), saying so with a Cancel, then on_found or on_failed
-local function find(address, login, on_found, on_failed)
-    NetworkMgr:runWhenConnected(function()
+-- look for a catalogue at address with login (see LibrarySites) in place of the form they were typed in, saying so with
+-- a Cancel, then on_found(found); else the form is shown again, by ask_again, saying why in failure, unless called off
+local function find(form, address, login, on_found, failure, ask_again)
+    -- (staying open where Wi-Fi is off, and isn't turned on when asked)
+    Connection.run(function()
+        UIManager:close(form)
         -- logging in to its site while it's looked for, then putting the sites back as the settings have them
         BackgroundTask.withMessage(
             "finding a library's catalogue",
@@ -92,10 +95,11 @@ local function find(address, login, on_found, on_failed)
                 end
                 if err == HttpUtil.CANCELLED then
                     LogUtil.info("looking for a library was called off")
+                    ask_again()
                     return
                 end
                 if not found then
-                    on_failed(err)
+                    NotifyUtil.error(T(failure, err), ask_again)
                     return
                 end
                 on_found(found)
@@ -105,10 +109,16 @@ local function find(address, login, on_found, on_failed)
     end)
 end
 
--- the library added before at the address, or nil
-local function addedAt(url)
+-- the library added before that's the one found, or nil: at its address, or where that has the id of one of Calibre's
+-- several, at its server's, from when it only had the one, as its searches were given its id
+local function addedAs(found)
+    local function idOf(library)
+        return library.url:match("[?&]library_id=([^&#]*)")
+            or library.search_url and library.search_url:match("[?&]library_id=([^&#]*)")
+    end
     for __, library in ipairs(KindleFetchSettings:getLibraries()) do
-        if library.url == url then
+        local same_server = library.url:gsub("?.*", "") == found.url:gsub("?.*", "")
+        if library.url == found.url or same_server and idOf(found) and idOf(library) == idOf(found) then
             return library
         end
     end
@@ -123,7 +133,7 @@ end
 local function addAll(libraries, login, on_added)
     local names = {}
     for __, found in ipairs(libraries) do
-        if not addedAt(found.url) then
+        if not addedAs(found) then
             local library, err = Libraries.add(found, login)
             if not library then
                 NotifyUtil.error(err)
@@ -133,7 +143,7 @@ local function addAll(libraries, login, on_added)
         end
     end
     if #names == 0 then
-        NotifyUtil.message(alreadyAdded(addedAt(libraries[1].url)))
+        NotifyUtil.message(alreadyAdded(addedAs(libraries[1])))
         return
     end
     NotifyUtil.info(T(_("Added %1 to the sites ticked in the search box"), table.concat(names, ", ")))
@@ -221,19 +231,23 @@ function LibrarySettings.add(on_added, fields)
                             NotifyUtil.info(_("Enter the library's address, e.g. 192.168.1.10:8080"))
                             return
                         end
-                        UIManager:close(dialog)
                         local login = loginOf(username or typed[2], password or typed[3])
-                        find(address, login, function(found)
-                            addFound(found, login, on_added)
-                        end, function(err)
-                            -- to put right what was typed
-                            NotifyUtil.error(T(_("The library couldn't be added: %1"), err), function()
+                        find(
+                            dialog,
+                            address,
+                            login,
+                            function(found)
+                                addFound(found, login, on_added)
+                            end,
+                            _("The library couldn't be added: %1"),
+                            function()
+                                -- to put right what was typed
                                 LibrarySettings.add(
                                     on_added,
                                     { address, login and login.username, login and login.password }
                                 )
-                            end)
-                        end)
+                            end
+                        )
                     end,
                 },
             },
@@ -275,7 +289,6 @@ function LibrarySettings.edit(library, on_changed, fields)
                             NotifyUtil.info(_("Enter the library's address, e.g. 192.168.1.10:8080"))
                             return
                         end
-                        UIManager:close(dialog)
                         local name = StringUtil.trim(typed[1])
                         local login = loginOf(username or typed[3], password or typed[4])
                         local changed = {}
@@ -298,27 +311,24 @@ function LibrarySettings.edit(library, on_changed, fields)
                             and (login and login.username or "") == library.username
                             and (login and login.password or "") == library.password
                         then
+                            UIManager:close(dialog)
                             save()
                             return
                         end
-                        find(address, login, function(found)
-                            local other = found.url ~= library.url and addedAt(found.url)
-                            if other then
-                                NotifyUtil.error(alreadyAdded(other), function()
-                                    LibrarySettings.edit(library, on_changed, typed)
-                                end)
+                        local function askAgain()
+                            LibrarySettings.edit(library, on_changed, typed)
+                        end
+                        find(dialog, address, login, function(found)
+                            local other = found.url ~= library.url and addedAs(found)
+                            if other and other.id ~= library.id then
+                                NotifyUtil.error(alreadyAdded(other), askAgain)
                                 return
                             end
                             changed.url, changed.kind, changed.search_url = found.url, found.kind, found.search_url
                             changed.username = login and login.username or ""
                             changed.password = login and login.password or ""
                             save()
-                        end, function(err)
-                            -- to put right what was typed
-                            NotifyUtil.error(T(_("The library couldn't be changed: %1"), err), function()
-                                LibrarySettings.edit(library, on_changed, typed)
-                            end)
-                        end)
+                        end, _("The library couldn't be changed: %1"), askAgain)
                     end,
                 },
             },

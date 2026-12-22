@@ -177,6 +177,25 @@ describe("LibrarySettings", function()
             assert.are.same({ "http://nas:8083", "will", "secret" }, inputDialog():getFields())
         end)
 
+        -- which lost all that was typed
+        it("asks again, with what was typed, when looking for it is called off", function()
+            web.pages["http://nas:8083"] = function()
+                return nil, require("util.httputil").CANCELLED
+            end
+            LibrarySettings.add(onAdded)
+            typeAndTap({ "nas:8083", "will", "secret" }, "Add")
+            assert.are.same({ "http://nas:8083", "will", "secret" }, inputDialog():getFields())
+            assert.is_false(helper.wasClosed(inputDialog()))
+            assert.is_nil(helper.lastError())
+        end)
+
+        it("stays open where Wi-Fi is off, and isn't turned on when asked", function()
+            helper.stubs.network.connected = false
+            LibrarySettings.add(onAdded)
+            typeAndTap({ "nas:8083" }, "Add")
+            assert.is_false(helper.wasClosed(inputDialog()))
+        end)
+
         it("asks for the address first", function()
             LibrarySettings.add(onAdded)
             local dialog = inputDialog()
@@ -230,6 +249,22 @@ describe("LibrarySettings", function()
             )
 
             -- but the others there are, on adding all of them
+            LibrarySettings.add(onAdded)
+            typeAndTap({ "nas:8080/opds" }, "Add")
+            helper.lastShown().buttons[3][1].callback()
+            local libraries = Settings:getLibraries()
+            assert.are.equal(2, #libraries)
+            assert.are.same({ "Books", "Comics" }, { libraries[1].name, libraries[2].name })
+        end)
+
+        -- whose address then has its id, which it didn't when it was the only one
+        it("doesn't add Calibre's first library again once it has others", function()
+            web.pages["http://nas:8080/opds"] = calibreFeed("Books")
+            LibrarySettings.add(onAdded)
+            typeAndTap({ "nas:8080/opds" }, "Add")
+            assert.are.equal("http://nas:8080/opds", Settings:getLibraries()[1].url)
+
+            web.pages["http://nas:8080/opds"] = calibreFeed("Books", "Comics")
             LibrarySettings.add(onAdded)
             typeAndTap({ "nas:8080/opds" }, "Add")
             helper.lastShown().buttons[3][1].callback()
