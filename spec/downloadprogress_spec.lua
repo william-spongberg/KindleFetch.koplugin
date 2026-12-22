@@ -38,6 +38,11 @@ describe("DownloadProgress", function()
         assert.are.equal(0, cancels)
     end)
 
+    it("ignores taps for a moment once it's showing, as Download may be tapped twice", function()
+        widget:show()
+        assert.is_true(helper.state.input_inhibited)
+    end)
+
     -- a fixed height cut the text off on screens with more dots to the inch, where its font is bigger
     it("makes room for its status, whatever the screen", function()
         assert.are.equal(widget.status_widget:getSize().h, widget.status_container.dimen.h)

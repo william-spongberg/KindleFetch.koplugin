@@ -931,6 +931,26 @@ function helper.reset()
     function Button:disable()
         self.enabled = false
     end
+    -- a row of buttons for each in buttons, to move between with keys
+    local ButtonTable = package.loaded["ui/widget/buttontable"]
+    function ButtonTable:init()
+        self.layout = {}
+        for i, row in ipairs(self.buttons or {}) do
+            self.layout[i] = {}
+            for j, options in ipairs(row) do
+                self.layout[i][j] = Button:new(options)
+            end
+        end
+    end
+    function ButtonTable:getButtonById(id)
+        for _, row in ipairs(self.buttons) do
+            for _, button in ipairs(row) do
+                if button.id == id then
+                    return button
+                end
+            end
+        end
+    end
     -- its buttons, by their ids, whose text can be changed, as KOReader's
     local ButtonDialog = package.loaded["ui/widget/buttondialog"]
     function ButtonDialog:init()

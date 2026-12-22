@@ -5,12 +5,11 @@ local CenterContainer = require("ui/widget/container/centercontainer")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
-local HorizontalSpan = require("ui/widget/horizontalspan")
-local HorizontalGroup = require("ui/widget/horizontalgroup")
+
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local TextWidget = require("ui/widget/textwidget")
 local ProgressWidget = require("ui/widget/progresswidget")
-local Button = require("ui/widget/button")
+local ButtonTable = require("ui/widget/buttontable")
 local Font = require("ui/font")
 local Size = require("ui/size")
 local Geom = require("ui/geometry")
@@ -72,57 +71,59 @@ function DownloadProgress:build()
         percentage = self.percentage,
     }
 
-    -- cancel button
-    self.cancel_button = Button:new {
-        text = _("Cancel"),
-        enabled = self.cancellable ~= false,
-        callback = function()
-            self:cancel()
-        end,
-        padding = Size.padding.default,
-    }
-
-    -- hide button
-    self.hide_button = Button:new {
-        text = _("Hide"),
-        enabled = self.cancellable ~= false,
-        callback = function()
-            self:toggleVisibility()
-        end,
-        padding = Size.padding.default,
-    }
-
-    -- button group
-    self.button_group = HorizontalGroup:new {
-        align = "center",
-        self.cancel_button,
-        HorizontalSpan:new {
-            width = Size.padding.default,
+    -- half its width each, as in KOReader's own dialogs, so that neither is tapped by mistake for the other
+    self.button_table = ButtonTable:new {
+        width = CONTENT_WIDTH + Size.padding.large * 2,
+        zero_sep = true,
+        buttons = {
+            {
+                {
+                    text = _("Cancel"),
+                    id = "cancel",
+                    enabled = self.cancellable ~= false,
+                    callback = function()
+                        self:cancel()
+                    end,
+                },
+                {
+                    text = _("Hide"),
+                    id = "hide",
+                    enabled = self.cancellable ~= false,
+                    callback = function()
+                        self:toggleVisibility()
+                    end,
+                },
+            },
         },
-        self.hide_button,
     }
+    self.cancel_button = self.button_table:getButtonById("cancel")
+    self.hide_button = self.button_table:getButtonById("hide")
 
     self.frame = FrameContainer:new {
         background = Blitbuffer.COLOR_WHITE,
         bordersize = Size.border.window,
-        padding = Size.padding.large,
-        width = CONTENT_WIDTH + Size.padding.large * 2,
+        radius = Size.radius.window,
+        padding = 0,
 
         VerticalGroup:new {
             align = "center",
-            self.text_widget,
-            VerticalSpan:new {
-                width = Size.padding.default,
+            FrameContainer:new {
+                bordersize = 0,
+                padding = Size.padding.large,
+                VerticalGroup:new {
+                    align = "center",
+                    self.text_widget,
+                    VerticalSpan:new {
+                        width = Size.padding.default,
+                    },
+                    self.bar_widget,
+                    VerticalSpan:new {
+                        width = Size.padding.small,
+                    },
+                    self.status_container,
+                },
             },
-            self.bar_widget,
-            VerticalSpan:new {
-                width = Size.padding.small,
-            },
-            self.status_container,
-            VerticalSpan:new {
-                width = Size.padding.large,
-            },
-            self.button_group,
+            self.button_table,
         },
     }
 
@@ -133,7 +134,7 @@ function DownloadProgress:build()
             w = Screen:getWidth(),
             h = Screen:getHeight(),
         },
-        layout = { { self.cancel_button, self.hide_button } },
+        layout = self.button_table.layout,
         CenterContainer:new {
             dimen = Geom:new {
                 w = Screen:getWidth(),
@@ -142,6 +143,8 @@ function DownloadProgress:build()
             self.frame,
         },
     }
+    -- (which moves between them, rather than the buttons doing it too)
+    self.button_table.layout = nil
     if Device:hasKeys() then
         self.container.key_events = self.container.key_events or {}
         self.container.key_events.Close = { { Device.input.group.Back } }
@@ -160,6 +163,8 @@ function DownloadProgress:_show()
     UIManager:setDirty(self.container, function()
         return "ui", self.frame.dimen
     end)
+    -- so that a second tap on what started or showed it doesn't land on its buttons
+    Device.input:inhibitInputUntil(true)
 end
 
 -- take the widget off the screen, refreshing only where it was

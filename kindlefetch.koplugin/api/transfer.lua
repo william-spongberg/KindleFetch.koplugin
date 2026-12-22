@@ -276,6 +276,14 @@ function Transfer:check()
     end)
 end
 
+-- how many bytes in the units that suit a file of total, in kB where it's too small for MB, or without where bare
+local function sizeText(bytes, total, bare)
+    if total < 1024 * 1024 then
+        return string.format(bare and "%d" or "%d kB", math.floor(bytes / 1024 + 0.5))
+    end
+    return string.format(bare and "%.1f" or "%.1f MB", bytes / (1024 * 1024))
+end
+
 -- check on the download until it's over, showing its progress, then finish with whether it worked
 function Transfer:poll()
     local book, part_path, progress_widget = self.book, self.part_path, self.progress_widget
@@ -324,19 +332,18 @@ function Transfer:poll()
             percentage,
             stalled and T(_("Stalled at %1%, retrying..."), math.floor(percentage * 100))
                 or string.format(
-                    "%d%% · %.1f / %.1f MB",
+                    "%d%% · %s / %s",
                     math.floor(percentage * 100),
-                    bytes_downloaded / (1024 * 1024),
-                    total_size / (1024 * 1024)
+                    sizeText(bytes_downloaded, total_size, true),
+                    sizeText(total_size, total_size)
                 )
         )
     elseif bytes_downloaded > 0 then
         -- the size wasn't known, or was wrong
-        local megabytes = bytes_downloaded / (1024 * 1024)
+        local size = sizeText(bytes_downloaded, bytes_downloaded)
         progress_widget:update(
             progress_widget.percentage or 0,
-            stalled and T(_("Stalled at %1 MB, retrying..."), string.format("%.1f", megabytes))
-                or string.format("%.1f MB", megabytes)
+            stalled and T(_("Stalled at %1, retrying..."), size) or size
         )
     end
 

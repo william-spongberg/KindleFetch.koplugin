@@ -694,7 +694,7 @@ describe("Downloader", function()
             for _ = 1, 21 do
                 helper.tick()
             end
-            assert.are.equal("Stalled at 0.5 MB, retrying...", progress().status_widget.text)
+            assert.are.equal("Stalled at 512 kB, retrying...", progress().status_widget.text)
         end)
 
         -- rather than asking for it before downloading, and waiting for the answer
@@ -747,6 +747,17 @@ describe("Downloader", function()
             assert.are.equal("2.0 MB", widget.status_widget.text)
         end)
 
+        -- which showed as 0.0 / 0.1 MB
+        it("shows how much of a small book has downloaded in kB", function()
+            remote_size = 60 * 1024
+            download()
+            local widget = progress()
+
+            curlWrote(15 * 1024)
+            helper.tick()
+            assert.are.equal("25% · 15 / 60 kB", widget.status_widget.text)
+        end)
+
         it("shows how much has downloaded when the size is unknown", function()
             remote_size = nil
             download()
@@ -754,7 +765,7 @@ describe("Downloader", function()
 
             curlWrote(MB / 2)
             helper.tick()
-            assert.are.equal("0.5 MB", widget.status_widget.text)
+            assert.are.equal("512 kB", widget.status_widget.text)
         end)
 
         describe("checking what arrived is the book", function()
