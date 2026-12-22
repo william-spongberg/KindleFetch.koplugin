@@ -88,6 +88,12 @@ define(
     _("the library can't be reached. Check it's running, and that this device is on its network"),
     "try_again"
 )
+-- a library, e.g. Kavita, Komga or COPS, answers a search with what's to be opened to get to its books, not with them
+define(
+    "LIBRARY_SERIES",
+    _("this library only lists series or categories, which Kindle Fetch can't open to find their books"),
+    "nothing"
+)
 -- none of Library Genesis' mirrors' names could be looked up, though the page listing them could be (#55)
 define(
     "UNFOUND",

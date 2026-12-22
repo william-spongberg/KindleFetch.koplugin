@@ -278,11 +278,30 @@ function OpdsSearch:parseBook(entry, base_url, wanted, file_types)
     }, id)
 end
 
--- the feed's books in the file types and languages chosen, its number of entries and next page's address, or nil
+-- whether a feed only has entries that open another, e.g. each series a search found, and none with a file (even one
+-- that can't be downloaded here, see ACQUISITIONS)
+local function hasOnlyFolders(feed)
+    local has_folder = false
+    for __, entry in ipairs(feed.entries) do
+        for __, link in ipairs(entry.links) do
+            if (link.rel or ""):find("http://opds-spec.org/acquisition", 1, true) then
+                return false
+            end
+            has_folder = has_folder or (link.type or ""):find("application/atom+xml", 1, true) ~= nil
+        end
+    end
+    return has_folder
+end
+
+-- the feed's books in the file types and languages chosen, its number of entries and next page's address, or nil (and
+-- why not, where it's a feed)
 function OpdsSearch:parseResults(body, url, languages, file_types)
     local feed = OpdsFeed.parse(body)
     if not feed then
         return nil
+    end
+    if hasOnlyFolders(feed) then
+        return nil, Errors.LIBRARY_SERIES
     end
     local wanted = LanguageCodes.wanted(languages)
     local books = {}
@@ -338,11 +357,11 @@ function OpdsSearch:foundNothing(status)
     return status == 404 and self.library.kind == OpdsSearch.CALIBRE
 end
 
--- the books on a page of the library's results, how many entries it had and the page after, or nil if it isn't a feed
+-- the books on a page of the library's results, how many entries it had and the page after, or nil (see parseResults)
 function OpdsSearch:parsePage(body, url, search)
     local books, results, next_url = self:parseResults(body, url, search.languages, search.file_types)
     if not books then
-        return nil
+        return nil, results
     end
     local next_page
     if next_url then

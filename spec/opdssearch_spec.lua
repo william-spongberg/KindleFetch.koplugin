@@ -412,16 +412,36 @@ describe("OpdsSearch", function()
             )
         end)
 
-        it("leaves out what's in the results that isn't a book, e.g. a series", function()
-            local site = calibreWebLibrary()
-            web.pages["http://nas:8083/opds/search/dune"] = calibreWebFeed({
-                '<entry><title>Dune</title><id>/opds/series/3</id><link rel="subsection" '
-                    .. 'type="application/atom+xml;profile=opds-catalog" href="/opds/series/3"/></entry>',
-            })
-            local books, err, _, results = site:search("dune", 1)
-            assert.is_nil(err)
-            assert.are.same({}, books)
-            assert.are.equal(1, results)
+        describe("where the results have a series in them", function()
+            local SERIES = '<entry><title>Dune</title><id>/opds/series/3</id><link rel="subsection" '
+                .. 'type="application/atom+xml;profile=opds-catalog" href="/opds/series/3"/></entry>'
+
+            it("leaves it out", function()
+                local site = calibreWebLibrary()
+                web.pages["http://nas:8083/opds/search/dune"] = calibreWebFeed({
+                    SERIES,
+                    calibreWebEntry(1, "Dune", {}, {}, { { "EPUB", 1000, "application/epub+zip" } }),
+                })
+                local books, err, _, results = site:search("dune", 1)
+                assert.is_nil(err)
+                assert.are.equal(1, #books)
+                assert.are.equal(2, results)
+            end)
+
+            -- as Kavita's, Komga's and COPS' searches do, whatever languages and file types are chosen
+            it("says that's all it lists, where it is", function()
+                local site = calibreWebLibrary()
+                web.pages["http://nas:8083/opds/search/dune"] = calibreWebFeed({ SERIES })
+                assert.are.same({ nil, Errors.LIBRARY_SERIES }, { site:search("dune", 1) })
+                -- but not where it has files that can't be downloaded here, or finds nothing
+                web.pages["http://nas:8083/opds/search/dune"] = calibreWebFeed({
+                    '<entry><title>Dune</title><id>1</id><link rel="http://opds-spec.org/acquisition/buy" '
+                        .. 'type="application/epub+zip" href="/buy/1"/></entry>',
+                })
+                assert.are.same({}, (site:search("dune", 1)))
+                web.pages["http://nas:8083/opds/search/dune"] = calibreWebFeed({})
+                assert.are.same({}, (site:search("dune", 1)))
+            end)
         end)
     end)
 

@@ -111,6 +111,7 @@ function Site:searchUrl()
 end
 
 -- the books on a page of results at url, how many results it had, the page after (or nil) and how many in all, or nil
+-- and why not, where it can say more than that it isn't one (see explainFailure)
 function Site:parsePage()
     error(self.NAME .. " can't read its results")
 end
@@ -168,7 +169,7 @@ function Site:fetchResults(search)
                 LogUtil.excerpt(body)
             )
         end
-        return nil, self:explainFailure(body, err, status, url, final_url)
+        return nil, type(results) == "string" and results or self:explainFailure(body, err, status, url, final_url)
     end
 
     self:logPage(search.page, #books, results, next_page, total)
