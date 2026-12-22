@@ -39,7 +39,7 @@ flatpak install flathub rocks.koreader.KOReader
 rsync -av --delete kindlefetch.koplugin ~/.var/app/rocks.koreader.KOReader/config/koreader/plugins && flatpak run rocks.koreader.KOReader 2>&1 | tee crash.log
 ```
 
-Run the `rsync` line again after each change. KindleFetch is under **Search → Kindle Fetch**. For more detail in the log, turn on **Tools → More tools → Developer options → Enable debug logging** and look for `KindleFetch:` lines. On a computer, KOReader skips the plugin and curl update checks.
+Run the `rsync` line again after each change. KindleFetch is under **Search → Kindle Fetch**. For more detail in the log, turn on **Tools → More tools → Developer options → Enable debug logging** and look for `KindleFetch:` lines. On a computer, KindleFetch skips its plugin and curl update checks.
 
 > Don't also copy it into the Flatpak's own `plugins` folder under `/var/lib/flatpak/…`. KOReader loads a plugin it finds in both places twice. That folder is also replaced whenever KOReader updates.
 
@@ -66,9 +66,9 @@ Copy `kindlefetch.koplugin` into KOReader's `plugins` folder (e.g. `/mnt/us/kore
 The tests in `spec/` run with [busted](https://lunarmodules.github.io/busted/) on LuaJIT. KOReader's modules are stubbed in `spec/helper.lua`, so you don't need KOReader installed. A few tests use `zip`, `unzip`, `sha256sum` and `md5sum`.
 
 ```bash
-busted --exclude-tags=live                    # every test but the live ones
-busted --coverage && luacov                   # with a coverage report in luacov.report.out
-busted --tags=live                            # only the live ones
+busted --exclude-tags=live                          # every test but the live ones
+busted --exclude-tags=live --coverage && luacov     # the same, with a coverage report in luacov.report.out
+busted --tags=live                                  # only the live ones
 ```
 
 Tests tagged `#live` use the real sites: mirror lookup on Open Slum and Wikipedia, searching each site, logging in to Z-Library, and the curl build on GitHub. CI leaves them out of every push, so a site being down doesn't fail the build. Instead, the **Live sites** workflow runs them daily to catch site changes. A live test is skipped rather than failed when its site can't be reached.
@@ -79,7 +79,7 @@ Z-Library's live tests are skipped unless `KINDLEFETCH_ZLIB_EMAIL` and `KINDLEFE
 
 The tests in `e2e/` run KindleFetch in the KOReader Flatpak with no window, tapping through menus and dialogs as a user would. They search each site, download and open *Pride and Prejudice*, manage downloads, change settings and check for updates. They run once per emulated device in `e2e/profiles.lua` (a basic Kindle, Kindle Paperwhite, Kobo Aura One and Android phone), and always use the repository's copy of the plugin.
 
-They need internet access, take a few minutes, and aren't run in CI.
+They need internet access, take a few minutes, and aren't run in CI. The Flatpak can't see `/tmp`, so run them from a copy in your home folder.
 
 ```bash
 e2e/run.sh                          # every device
@@ -156,7 +156,7 @@ kindlefetch.koplugin/
 │   ├── bookmenu.lua          # Menu with covers and pagination
 │   ├── bookfilter.lua        # Filters over the results, with counts
 │   ├── coverplaceholder.lua  # Placeholder while a cover downloads
-│   ├── downloadprompt.lua    # Book details, cover, save location and Download button
+│   ├── downloadprompt.lua    # Book details, cover and save location, to download or read it
 │   ├── downloadprogress.lua  # Progress with Hide and Cancel
 │   ├── waitingmessage.lua    # "Waiting for…" message with Cancel
 │   ├── backgroundtask.lua    # Runs network work without blocking KOReader
@@ -237,7 +237,7 @@ Covers for the visible page download in parallel with curl's `--parallel`, with 
    - **Z-Library**: the API, after checking the daily limit. Links point to random servers, so a failing one is retried with a fresh link, which doesn't count again.
    - **Internet Archive**: the best file for the format, e.g. a text PDF over an image-only one.
    - **Your libraries**: the catalogue's link, logging in where needed.
-3. The file downloads to a `.part` file next to its destination, so half a book never appears in your library. Progress comes from the response headers and updates every 0.5 seconds, reporting a stall after 10 seconds without data. After 30 seconds without data, or when the connection drops, the download resumes from where it stopped, up to two more times.
+3. The file downloads to a `.part` file next to its destination, so half a book never appears in your library. Progress comes from the response headers and updates every 0.5 seconds, reporting a stall after 10 seconds without data. After 30 seconds without data, or when the connection drops, the download resumes from where it stopped, up to two more times. A site that only answers that it's busy is given up on after 30 seconds.
 4. While downloading, standby, AutoSuspend and the Kindle screensaver are held off. If Wi-Fi drops anyway, the download pauses and resumes with the same link, and the device can sleep while every download is paused.
 5. The finished file is checked against its expected type (catching HTML error pages), its size, and its MD5 where the site gives one (Library Genesis and Internet Archive). Z-Library downloads that fail the check are retried with a new link.
 6. The `.part` file is renamed into place.

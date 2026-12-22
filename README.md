@@ -16,7 +16,7 @@ Want to contribute or see how it works? Read [DEVELOPMENT.md](DEVELOPMENT.md).
 2. Download `kindlefetch.koplugin.zip` with the button above, or an older version from [Releases](https://github.com/william-spongberg/KindleFetch.koplugin/releases).
 3. Unzip it into KOReader's `plugins` folder (e.g. `/mnt/us/koreader/plugins` on a Kindle) and restart KOReader.
 
-KindleFetch then appears under **Search → Kindle Fetch**. You can also bind it to a gesture in KOReader's gesture manager, either for the sites you used last or for one site.
+KindleFetch then appears under **Search → Kindle Fetch**. You can also bind it to a gesture in KOReader's gesture manager, to search the sites you used last, or only Internet Archive or Z-Library.
 
 <img width="350" alt="Kindle Fetch in KOReader's search menu" src="docs/screenshots/01-search-menu.png" /> <img width="350" alt="Kindle Fetch's menu" src="docs/screenshots/02-kindlefetch-menu.png" />
 
@@ -24,11 +24,11 @@ KindleFetch then appears under **Search → Kindle Fetch**. You can also bind it
 
 - **Search several sites at once**, with each site's results shown as soon as they arrive
 - **Your own libraries**: Calibre's content server, Calibre-Web and other OPDS catalogues
-- **Filter** by language, file type and book type, then narrow the results down further by site, decade, size and more without searching again
+- **Filter** by language, file type, site, decade, size and more
 - **Search from a book**: find more by its author, or search for highlighted text
-- **Background downloads** that survive the device sleeping or Wi-Fi dropping out, and are checked so a broken file or web page is never saved as the book
+- **Background downloads** that survive sleep and lost Wi-Fi, and are checked before they're saved
 - **Read now**: open a book as soon as it has downloaded
-- **Helpful errors** that offer the fix: log in, turn on Wi-Fi, use encrypted DNS, update curl or choose other sites
+- **Helpful errors** that offer the fix, such as logging in, turning on Wi-Fi or choosing other sites
 - **Works around blocked sites** with mirror lookup, encrypted DNS and proxy support
 - **Offline results**: recent searches are cached
 - **Self-updating**, with a one-tap rollback, and offers a newer curl on Kindles
@@ -42,7 +42,7 @@ Type a title, author or keyword, or tap **Recent** for one of your last 10 searc
 
 <img width="350" alt="Search box" src="docs/screenshots/03-search-dialog.png" /> <img width="350" alt="Message saying it's searching, with a button to cancel" src="docs/screenshots/04-searching.png" />
 
-Results appear as each site answers, labelled with the site they came from. Sites still searching are listed at the end, as are any that failed, to tap to see why and try again. **Load more** fetches further results.
+Results appear as each site answers, labelled with the site they came from. Sites still searching are listed at the end, and so are any that failed: tap one to see why and try again. **Load more** fetches further results.
 
 <img width="350" alt="Search results while covers download" src="docs/screenshots/05-search-results-loading-covers.png" /> <img width="350" alt="Search results with covers" src="docs/screenshots/06-search-results.png" /> <img width="350" alt="Searching Internet Archive and Z-Library at once" src="docs/gifs/searching.gif" />
 
@@ -54,10 +54,10 @@ The menu at the top left of the results hides books without searching again:
 - **Downloaded**: hide books you already have, or show only those.
 - **Look through the books found**: show only books whose title, author or file type contains some text. Tapping the page number does the same.
 - **Show all**: undo every filter.
-- **Change sites, languages or file types**: change them and search again.
-- **Search for something else**: go back to the search box to change your words.
 
 Books that arrive later, from a slower site or from **Load more**, follow the same filters. A filter that would hide every book is ignored.
+
+To search again instead, the same menu has **Change sites, languages or file types…** and **Search for something else…**, which goes back to the search box.
 
 <img width="350" alt="The results menu" src="docs/screenshots/13-search-results-menu.png" /> <img width="350" alt="The decades the books found are from" src="docs/screenshots/14-search-results-years.png" /> <img width="350" alt="Only the books from the decades ticked" src="docs/screenshots/15-search-results-shown.png" />
 
@@ -67,7 +67,7 @@ Books that arrive later, from a slower site or from **Load more**, follow the sa
 
    <img width="350" alt="Download prompt" src="docs/screenshots/07-download-prompt.png" /> <img width="350" alt="Fullscreen cover" src="docs/screenshots/08-download-cover.png" /> <img width="350" alt="Being offered to read a book that's downloaded already" src="docs/screenshots/09-download-again.png" />
 
-2. Tap **Hide** to keep downloading in the background, or **Cancel** to stop. Check on hidden downloads from **Kindle Fetch → Downloads**, or by tapping the book again. Finished ones are listed there too, to read.
+2. Tap **Hide** to keep downloading in the background, or **Cancel** to stop. Check on hidden downloads from **Kindle Fetch → Downloads**, or by tapping the book again. Finished ones are listed there too, to read, until KOReader closes.
 
    <img width="350" alt="Download progress" src="docs/screenshots/10-download-progress.png" /> <img width="350" alt="Downloading a book, hiding it and reopening it" src="docs/gifs/downloading.gif" />
 
@@ -96,7 +96,7 @@ Books that arrive later, from a slower site or from **Load more**, follow the sa
 
 - **Calibre**: start the server with **Connect/share → Start Content server** (port 8080 by default). Calibre doesn't record books' languages, so they show as *Unknown* when filtering, although your language settings still apply to the search. AZW3 books download as AZW, which KOReader opens.
 - **Calibre-Web** uses port 8083 by default.
-- A library on your home network can't be reached away from home. KindleFetch only mentions this the first time per session.
+- A library on your home network can't be reached away from home. KindleFetch says so once, then only lists it at the end of the results.
 
 ## Settings
 
@@ -150,7 +150,7 @@ Many networks and internet providers block Library Genesis. To check, try openin
 
 ### Updating curl fails
 
-KindleFetch updates curl automatically on Kindles. If that fails, you can install it by hand:
+On Kindles with an older curl, KindleFetch offers to update it. If that fails, you can install it by hand:
 
 1. On a computer, download [`curl-armhf`](https://github.com/moparisthebest/static-curl/releases/download/v8.21.0/curl-armhf) and copy it to the root of the Kindle's USB storage (next to `documents`).
 2. Open a terminal on the Kindle: KOReader's (**Tools → More tools → Terminal emulator**), kterm, or SSH (**Settings → Network → SSH server**).
