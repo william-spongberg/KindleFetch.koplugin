@@ -12,6 +12,7 @@ local HttpUtil = require("util.httputil")
 local FileUtil = require("util.fileutil")
 local StringUtil = require("util.stringutil")
 local Sites = require("api.sites")
+local KindleFetchSettings = require("settings.settings")
 local CoverCache = require("cache.covercache")
 local Errors = require("util.errors")
 local Guard = require("util.guard")
@@ -245,8 +246,8 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
         return
     end
 
-    -- get the book cover in the background, the prompt shows a placeholder until it arrives
-    if book.image_url and not CoverCache:cacheExists(book.id) then
+    -- get the book cover in the background, unless they're turned off; the prompt shows a placeholder until it arrives
+    if book.image_url and KindleFetchSettings:getShowBookCovers() and not CoverCache:cacheExists(book.id) then
         LogUtil.debug("downloading book cover", {
             title = book.title,
             id = book.id,

@@ -25,6 +25,7 @@ local LogUtil = require("util.logutil")
 local FileUtil = require("util.fileutil")
 local NotifyUtil = require("util.notifyutil")
 local StringUtil = require("util.stringutil")
+local KindleFetchSettings = require("settings.settings")
 local CoverCache = require("cache.covercache")
 local CoverPlaceholder = require("ui.coverplaceholder")
 local Guard = require("util.guard")
@@ -219,11 +220,15 @@ function DownloadPrompt:coverState()
     )
 end
 
--- the book's cover (which can be tapped to show it fullscreen), a placeholder while it downloads, or nothing
+-- the book's cover (which can be tapped to show it fullscreen), a placeholder while it downloads, or nothing, as with
+-- covers turned off
 function DownloadPrompt:buildCover()
     self.cover = nil
     self.cover_container = nil
     self.cover_state = self:coverState()
+    if not KindleFetchSettings:getShowBookCovers() then
+        return
+    end
 
     local cover_file = self:coverFile()
     if cover_file then

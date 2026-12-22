@@ -217,6 +217,13 @@ describe("Downloader", function()
             assert.are.equal(1, #prompts)
         end)
 
+        it("does not download covers while they're turned off", function()
+            require("settings.settings"):setShowBookCovers(false)
+            Downloader:downloadBook(book, filepath, onResult)
+            assert.are.same({}, cover_downloads)
+            assert.are.equal(1, #prompts)
+        end)
+
         it("still offers the download when the book has no cover", function()
             book.image_url = nil
             Downloader:downloadBook(book, filepath, onResult)

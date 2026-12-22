@@ -350,6 +350,17 @@ describe("DownloadPrompt", function()
             assert.is_false(prompt.fullscreen_cover_shown)
         end)
 
+        it("is left out with covers turned off, even one that's here", function()
+            require("settings.settings"):setShowBookCovers(false)
+            book.image_url = "https://covers.example/dune.jpg"
+            assert.is_nil(newPrompt().cover)
+
+            cacheCover()
+            local prompt = newPrompt()
+            assert.is_nil(prompt.cover)
+            assert.are.equal(380, prompt.title.width)
+        end)
+
         it("is a placeholder while it downloads", function()
             book.image_url = "https://covers.example/dune.jpg"
             local prompt = newPrompt()
