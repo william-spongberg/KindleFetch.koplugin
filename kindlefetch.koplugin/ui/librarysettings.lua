@@ -113,6 +113,11 @@ local function addedAt(url)
     end
 end
 
+-- what's said when library is at an address that's being added again
+local function alreadyAdded(library)
+    return T(_("%1 has been added already. To change it, choose it in Your Libraries."), library.name)
+end
+
 -- add each of the libraries found (each as OpdsSearch.discover finds one) that isn't yet, saying so, then on_added()
 local function addAll(libraries, login, on_added)
     local names = {}
@@ -127,12 +132,7 @@ local function addAll(libraries, login, on_added)
         end
     end
     if #names == 0 then
-        NotifyUtil.message(
-            T(
-                _("%1 has been added already. To change it, choose it in Your Libraries."),
-                addedAt(libraries[1].url).name
-            )
-        )
+        NotifyUtil.message(alreadyAdded(addedAt(libraries[1].url)))
         return
     end
     NotifyUtil.info(T(_("Added %1 to the sites ticked in the search box"), table.concat(names, ", ")))
@@ -301,6 +301,13 @@ function LibrarySettings.edit(library, on_changed, fields)
                             return
                         end
                         find(address, login, function(found)
+                            local other = found.url ~= library.url and addedAt(found.url)
+                            if other then
+                                NotifyUtil.error(alreadyAdded(other), function()
+                                    LibrarySettings.edit(library, on_changed, typed)
+                                end)
+                                return
+                            end
                             changed.url, changed.kind, changed.search_url = found.url, found.kind, found.search_url
                             changed.username = login and login.username or ""
                             changed.password = login and login.password or ""

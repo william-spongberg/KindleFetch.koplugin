@@ -304,6 +304,31 @@ describe("LibrarySettings", function()
             assert.are.equal(library.id, saved.id)
         end)
 
+        it("isn't changed to be another that's been added", function()
+            require("api.libraries").add({
+                url = "http://nas:9000/opds",
+                name = "Comics",
+                kind = "calibre-web",
+                search_url = "http://nas:9000/opds/search/{searchTerms}",
+            })
+            web.pages["http://nas:9000/opds"] = CALIBRE_WEB_FEED
+            LibrarySettings.edit(library, function() end)
+            typeAndTap({ [2] = "nas:9000/opds" }, "Save")
+            assert.are.equal(
+                "Comics has been added already. To change it, choose it in Your Libraries.",
+                helper.lastError()
+            )
+            assert.are.equal("http://nas:8083/opds", Settings:getLibraries()[1].url)
+            helper.lastShown().dismiss_callback()
+            assert.are.equal("nas:9000/opds", inputDialog():getFields()[2])
+
+            -- (though its login can be, there)
+            web.pages["http://nas:8083/opds"] = CALIBRE_WEB_FEED
+            LibrarySettings.edit(library, function() end)
+            typeAndTap({ [4] = "newpassword" }, "Save")
+            assert.are.equal("newpassword", Settings:getLibraries()[1].password)
+        end)
+
         it("is asked about again, with what was typed, when it can't be found at a new address", function()
             web.pages["http://nas:9000/opds"] = "<html>Not here</html>"
             LibrarySettings.edit(library, function() end)
