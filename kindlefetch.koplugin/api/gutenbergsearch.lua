@@ -24,7 +24,8 @@ local RESULTS_PER_PAGE = 25
 local FILES = {
     epub = { "%.epub3%.images$", "%.epub%.images$", "%.epub%.noimages$" },
     mobi = { "%.kindle%.images$", "%.kindle%.noimages$" },
-    txt = { "%.txt%.utf%-8$", "%.txt$" },
+    -- (none of which the catalogue lists, see findFile)
+    txt = {},
 }
 -- part of the picture (a loudspeaker) its search gives its recordings, e.g. audiobooks, which nothing else there tells
 -- apart from books
@@ -138,8 +139,8 @@ function GutenbergSearch:parsePage(body, __, search)
     return books, results, more and search.page + 1 or nil
 end
 
--- the address and size of the best of the book's files in its file type (see FILES), from its catalogue entry, or nil
-function GutenbergSearch.findFile(body, file_type)
+-- the address and size of the best of a book's files in file_type (see FILES), from its catalogue entry, or nil
+function GutenbergSearch.findFile(body, file_type, id)
     local files = {}
     for link in body:gmatch("<link [^>]*>") do
         if link:find('rel="http://opds%-spec%.org/acquisition"') then
@@ -148,6 +149,10 @@ function GutenbergSearch.findFile(body, file_type)
                 table.insert(files, { url = href, bytes = tonumber(link:match('length="(%d+)"')) })
             end
         end
+    end
+    if file_type == "txt" and #files > 0 then
+        -- which books in the others have too, unlike e.g. sheet music, though only their pages on the site say so
+        return string.format("%s/ebooks/%d.txt.utf-8", SITE, id)
     end
     for __, pattern in ipairs(FILES[file_type] or {}) do
         for __, file in ipairs(files) do
@@ -172,12 +177,26 @@ function GutenbergSearch:findDownloadLink(book)
         LogUtil.warn(self.NAME, "says", book.gutenberg_id, "is a recording")
         return nil, Errors.AUDIOBOOK
     end
-    local url, bytes = GutenbergSearch.findFile(body, book.file_type)
-    if not url then
-        LogUtil.warn(self.NAME, "lists no", book.file_type, "file for", book.gutenberg_id)
-        return nil, T(_("%1 doesn't have this book as %2"), self.NAME, book.file_type:upper())
+    local file_type = book.file_type
+    local url, bytes = GutenbergSearch.findFile(body, file_type, book.gutenberg_id)
+    if url then
+        return url, nil, nil, { bytes = bytes }
     end
-    return url, nil, nil, { bytes = bytes }
+    LogUtil.warn(self.NAME, "lists no", file_type, "file for", book.gutenberg_id)
+    for __, other in ipairs(KindleFetchSettings:getPreferredFileTypes()) do
+        if GutenbergSearch.findFile(body, other, book.gutenberg_id) then
+            -- which it's in from now on, so that trying again shows what it would be saved as
+            book.file_type = other
+            return nil,
+                T(
+                    _("%1 doesn't have this book as %2, but trying again will download it as %3"),
+                    self.NAME,
+                    file_type:upper(),
+                    other:upper()
+                )
+        end
+    end
+    return nil, T(_("%1 doesn't have this book as %2"), self.NAME, file_type:upper())
 end
 
 return GutenbergSearch

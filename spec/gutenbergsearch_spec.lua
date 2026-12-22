@@ -62,7 +62,6 @@ describe("GutenbergSearch", function()
         { "https://www.gutenberg.org/ebooks/1342.epub.images", 25000000 },
         { "https://www.gutenberg.org/ebooks/1342.kf8.images", 26000000 },
         { "https://www.gutenberg.org/ebooks/1342.kindle.images", 27000000 },
-        { "https://www.gutenberg.org/ebooks/1342.txt.utf-8", 772000 },
     }
 
     before_each(function()
@@ -251,10 +250,33 @@ describe("GutenbergSearch", function()
                 "https://www.gutenberg.org/ebooks/1342.kindle.images",
                 GutenbergSearch:findDownloadLink(book("mobi"))
             )
+        end)
+
+        -- though its page on the site links to it
+        it("downloads a book as TXT, which the catalogue doesn't list", function()
+            web.pages["https://www.gutenberg.org/ebooks/1342.opds"] = catalogueEntry(PRIDE_FILES)
+            local url, err = GutenbergSearch:findDownloadLink(book("txt"))
+            assert.are.equal("https://www.gutenberg.org/ebooks/1342.txt.utf-8", url)
+            assert.is_nil(err)
+
+            -- (nor does e.g. sheet music have it, or anything else)
+            web.pages["https://www.gutenberg.org/ebooks/1342.opds"] = catalogueEntry({})
+            url, err = GutenbergSearch:findDownloadLink(book("txt"))
+            assert.is_nil(url)
+            assert.are.equal("Project Gutenberg doesn't have this book as TXT", err)
+        end)
+
+        it("offers the next of the file types chosen that the book is in, where it isn't in the first", function()
+            Settings:setPreferredFileTypes({ "epub", "pdf", "mobi", "txt" })
+            web.pages["https://www.gutenberg.org/ebooks/1342.opds"] = catalogueEntry({ PRIDE_FILES[2] })
+            local emma = book("epub")
+            local url, err = GutenbergSearch:findDownloadLink(emma)
+            assert.is_nil(url)
             assert.are.equal(
-                "https://www.gutenberg.org/ebooks/1342.txt.utf-8",
-                GutenbergSearch:findDownloadLink(book("txt"))
+                "Project Gutenberg doesn't have this book as EPUB, but trying again will download it as MOBI",
+                err
             )
+            assert.are.equal(PRIDE_FILES[2][1], GutenbergSearch:findDownloadLink(emma))
         end)
 
         it("says when it's an audiobook, which isn't in any file type", function()
