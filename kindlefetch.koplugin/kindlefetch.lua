@@ -682,19 +682,32 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
     -- (none at all for a site that has none of the file types chosen)
     local text = results_read
             and T(
-                _("%1 listed %2 results, but none in the languages and file types chosen in Kindle Fetch's settings."),
+                _("%1 listed %2 results, but none in the languages and file types you've chosen."),
                 name,
                 results_read
             )
         or T(
             N_(
-                "%1 doesn't have books in any of the file types chosen in Kindle Fetch's settings.",
-                "%1 don't have books in any of the file types chosen in Kindle Fetch's settings.",
+                "%1 doesn't have books in any of the file types you've chosen.",
+                "%1 don't have books in any of the file types you've chosen.",
                 #sources
             ),
             name
         )
     local other_buttons = { { self:chooseSitesButton() } }
+    -- changing those, then searching again
+    local function changeButton(button_text, change)
+        return {
+            text = button_text,
+            callback = function()
+                self:changeChoices(change)
+            end,
+        }
+    end
+    local choices = { changeButton(_("File types…"), SettingsPage.changeFileTypes) }
+    if results_read then
+        table.insert(choices, 1, changeButton(_("Languages…"), SettingsPage.changeLanguages))
+    end
     -- there are more results to look through
     if next(next_pages) then
         local pages = {}
@@ -710,14 +723,13 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
             },
         })
     end
+    table.insert(other_buttons, 1, choices)
     UIManager:show(ConfirmBox:new {
         text = text,
-        ok_text = _("Settings"),
-        ok_callback = function()
-            SettingsPage:showSettings()
-        end,
+        no_ok_button = true,
         cancel_text = _("Close"),
         other_buttons = other_buttons,
+        other_buttons_first = true,
     })
 end
 

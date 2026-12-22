@@ -1555,48 +1555,57 @@ describe("KindleFetch", function()
                 search(openUI(), "emma", "archive")
 
                 assert.are.same({
+                    { "Languages…", "File types…" },
                     { "Keep searching" },
                     { "Choose sites…" },
                 }, rowsOf(helper.lastShown().other_buttons))
             end)
         end)
 
-        -- which was said to have failed, rather than offering the settings
-        it("offers the settings when the site has none of the file types chosen", function()
+        -- which was said to have failed, rather than offering to change them
+        it("offers to change the file types when the site has none of the file types chosen", function()
             search_results[1] = { nil, "none of the file types chosen in the settings" }
             search(openUI(), "emma", "archive")
 
             local explanation = helper.lastShown()
             assert.are.equal(
-                "Internet Archive doesn't have books in any of the file types chosen in Kindle Fetch's settings.",
+                "Internet Archive doesn't have books in any of the file types you've chosen.",
                 explanation.text
             )
-            assert.are.equal("Settings", explanation.ok_text)
             assert.is_nil(helper.lastError())
-            explanation.ok_callback()
-            assert.are.equal(1, settings_shown)
+            assert.are.same({ "File types…" }, rowsOf(explanation.other_buttons)[1])
+
+            -- searching again once they've been changed
+            explanation.other_buttons[1][1].callback()
+            assert.are.equal("file types", choosers[1].name)
+            andSearch(choosers[1].on_closed, true)
+            assert.are.same({ { "emma", 1 }, { "emma", 1 } }, archive_searches)
         end)
 
         -- which is why most searches that find nothing do
         describe("when Library Genesis lists results, but none in the languages and file types chosen", function()
-            it("says so, and offers the settings", function()
+            it("says so, and offers to change them, then searches again", function()
                 search_results[1] = { {}, nil, nil, 37 }
                 search(openUI(), "dune")
 
                 local explanation = helper.lastShown()
                 assert.are.equal(
-                    "Library Genesis listed 37 results, but none in the languages and file types chosen in Kindle "
-                        .. "Fetch's settings.",
+                    "Library Genesis listed 37 results, but none in the languages and file types you've chosen.",
                     explanation.text
                 )
-                assert.are.equal("Settings", explanation.ok_text)
                 assert.are.equal("Close", explanation.cancel_text)
+                assert.are.same({ "Languages…", "File types…" }, rowsOf(explanation.other_buttons)[1])
                 -- there are no more results to look through, just other sites to choose
-                assert.are.equal("Choose sites…", explanation.other_buttons[1][1].text)
+                assert.are.equal("Choose sites…", explanation.other_buttons[2][1].text)
                 assert.are.equal(0, #menus)
 
-                explanation.ok_callback()
-                assert.are.equal(1, settings_shown)
+                explanation.other_buttons[1][1].callback()
+                assert.are.equal("languages", choosers[1].name)
+                andSearch(choosers[1].on_closed, false)
+                assert.are.equal(1, #searches)
+                search_results[1] = { { book("Dune") } }
+                andSearch(choosers[1].on_closed, true)
+                assert.are.same({ "Dune" }, itemTexts(menus[1]))
             end)
 
             it("says which site listed them", function()
@@ -1604,8 +1613,7 @@ describe("KindleFetch", function()
                 search(openUI(), "emma", "archive")
 
                 assert.are.equal(
-                    "Internet Archive listed 37 results, but none in the languages and file types chosen in Kindle "
-                        .. "Fetch's settings.",
+                    "Internet Archive listed 37 results, but none in the languages and file types you've chosen.",
                     helper.lastShown().text
                 )
             end)
@@ -1615,7 +1623,7 @@ describe("KindleFetch", function()
                 search_results[6] = { { book("Dune") }, nil, 7, 100 }
                 search(openUI(), "dune")
 
-                local keep_searching = helper.lastShown().other_buttons[1][1]
+                local keep_searching = helper.lastShown().other_buttons[2][1]
                 assert.are.equal("Keep searching", keep_searching.text)
 
                 andSearch(keep_searching.callback)
@@ -1630,7 +1638,7 @@ describe("KindleFetch", function()
                 search(openUI(), "dune")
                 helper.stubs.network.connected = false
 
-                helper.lastShown().other_buttons[1][1].callback()
+                helper.lastShown().other_buttons[2][1].callback()
                 assert.are.equal("turn wifi on", helper.stubs.network.prompted)
                 assert.are.same({ { "dune", 1 } }, searches)
 
@@ -1768,11 +1776,11 @@ describe("KindleFetch", function()
                 local explanation = helper.lastShown()
                 assert.are.equal(
                     "Library Genesis and Internet Archive listed 75 results, but none in the languages and file types "
-                        .. "chosen in Kindle Fetch's settings.",
+                        .. "you've chosen.",
                     explanation.text
                 )
                 search_results[2] = { { book("Dune") } }
-                andSearch(explanation.other_buttons[1][1].callback)
+                andSearch(explanation.other_buttons[2][1].callback)
                 assert.are.same({ { "x", 1 }, { "x", 2 } }, searches)
                 assert.are.equal(1, #archive_searches)
                 assert.are.same({ "Dune" }, itemTexts(menus[1]))
