@@ -349,6 +349,9 @@ end
 
 -- what went wrong when the library answered with body (and status), or didn't answer at all (err)
 function OpdsSearch:explainFailure(body, err, status)
+    if status == 401 and not StringUtil.assertValidString(self.library.username) then
+        return Errors.LIBRARY_NEEDS_LOGIN
+    end
     return explainFailure(self.NAME, body, err, status)
 end
 
@@ -411,7 +414,14 @@ local function fetchFeed(url)
     if err == HttpUtil.CANCELLED then
         return nil, err
     end
-    if status == 401 or status == 403 then
+    if status == 401 then
+        -- (without where to put them right, unlike a search's, as it's asked for where they're typed in)
+        return nil,
+            LibrarySites.loginFor(url) and _("it didn't accept the username and password") or _(
+                "it needs a username and password"
+            )
+    end
+    if status == 403 then
         return nil, explainFailure(_("The library"), body, err, status)
     end
     if not body then

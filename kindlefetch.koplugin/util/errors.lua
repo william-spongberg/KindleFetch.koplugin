@@ -74,6 +74,11 @@ define(
     _("the library didn't accept the username and password, so check them in Kindle Fetch's settings"),
     "libraries"
 )
+define(
+    "LIBRARY_NEEDS_LOGIN",
+    _("the library needs a username and password, so enter them in Kindle Fetch's settings"),
+    "libraries"
+)
 -- Calibre's content server has stopped letting the device log in for a while after too many failures, if set up to
 define(
     "LIBRARY_LOCKED_OUT",

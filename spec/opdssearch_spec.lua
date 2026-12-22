@@ -466,10 +466,12 @@ describe("OpdsSearch", function()
             url = "http://nas:8083/opds/search/dune"
         end)
 
-        it("says the login was turned down", function()
+        it("says it needs a login, or turned it down", function()
             web.pages[url] = function()
                 return "<html>Unauthorized</html>", nil, 401
             end
+            assert.are.same({ nil, Errors.LIBRARY_NEEDS_LOGIN }, { site:search("dune", 1) })
+            site.library.username = "will"
             assert.are.same({ nil, Errors.LIBRARY_LOGIN }, { site:search("dune", 1) })
         end)
 
@@ -612,7 +614,7 @@ describe("OpdsSearch", function()
                     web.pages[url] = function()
                         return "<html>Unauthorized</html>", nil, 401, final_url
                     end
-                    assert.are.same({ nil, Errors.LIBRARY_LOGIN }, { OpdsSearch.discover(url) })
+                    assert.are.same({ nil, "it didn't accept the username and password" }, { OpdsSearch.discover(url) })
                     assert.is_nil(LibrarySites.loginFor(final_url))
                 end
             end)
@@ -622,7 +624,9 @@ describe("OpdsSearch", function()
             web.pages["http://nas:8083/opds"] = function()
                 return "<html>Unauthorized</html>", nil, 401
             end
-            assert.are.same({ nil, Errors.LIBRARY_LOGIN }, { OpdsSearch.discover("http://nas:8083/opds") })
+            local found, err = OpdsSearch.discover("http://nas:8083/opds")
+            assert.is_nil(found)
+            assert.are.equal("it needs a username and password", err)
         end)
 
         it("says when there's no catalogue there, or it can't be searched", function()

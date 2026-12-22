@@ -123,7 +123,7 @@ describe("Your libraries", function()
         H.waitFor("being told it needs logging in to", 60, function()
             return H.errorShown()
         end)
-        assert(H.errorShown():find("didn't accept the username and password", 1, true), H.errorShown())
+        assert(H.errorShown():find("needs a username and password", 1, true), H.errorShown())
         H.dismissError()
 
         -- asked again, with what was typed
