@@ -286,6 +286,8 @@ function OpdsSearch:parseResults(body, url, languages, file_types)
     local wanted = {}
     for __, code in ipairs(languages) do
         wanted[code] = true
+        -- and what it's written in, as books in Traditional Chinese (zh-Hant) are mostly marked as just Chinese (zho)
+        wanted[code:match("^%a+")] = true
     end
     local books = {}
     for __, entry in ipairs(feed.entries) do

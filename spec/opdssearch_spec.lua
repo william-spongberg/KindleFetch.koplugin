@@ -355,6 +355,24 @@ describe("OpdsSearch", function()
             assert.are.equal("pdf", books[2].file_type)
         end)
 
+        -- as Calibre marks all of them
+        it("finds books only marked as Chinese where just Traditional Chinese is chosen", function()
+            local site = calibreWebLibrary()
+            local function book(id, title, language)
+                return calibreWebEntry(id, title, {}, { language }, { { "EPUB", 1000, "application/epub+zip" } })
+            end
+            web.pages["http://nas:8083/opds/search/dream"] = calibreWebFeed({
+                book(1, "Dream of the Red Chamber", "zho"),
+                book(2, "A Dream of Splendor", "zh"),
+                book(3, "The Interpretation of Dreams", "eng"),
+                book(4, "Dream Pool Essays", "zh-Hant"),
+            })
+            Settings:setPreferredLanguages({ "zh-Hant" })
+            assert.are.equal(3, #site:search("dream", 1))
+            Settings:setPreferredLanguages({ "zh" })
+            assert.are.equal(2, #site:search("dream", 1))
+        end)
+
         -- as Calibre and Calibre-Web give an AZW3 (KF8), which KOReader opens saved as an AZW
         it("takes a book in AZW3 to be in AZW", function()
             Settings:setPreferredFileTypes({ "azw" })
