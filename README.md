@@ -115,7 +115,7 @@ To search again instead, the same menu has **Change sites, languages or file typ
 | Setting | What it does | Default |
 | --- | --- | --- |
 | Preferred Languages | Languages to search in | English, and KOReader's own language |
-| Preferred File Types | Formats to search for: ebooks (EPUB, MOBI, AZW, FB2, PRC), comics (CBR, CBZ), documents (PDF, TXT, RTF, DOC, DOCX, ODT, DJVU), images (JPG, TIF, PDB) and web (CHM, HTM, HTML, HTMLZ) | All |
+| Preferred File Types | Formats to search for: ebooks (EPUB, MOBI, AZW, FB2, PRC), comics (CBR, CBZ), documents (PDF, TXT, RTF, DOC, DOCX, ODT, DJVU), images (JPG, TIF, PDB) and web (CHM, HTM, HTML, HTMLZ). Of a book your library has in several, it offers the first of these that's ticked | All |
 | Preferred Book Types | Library Genesis only: fiction, non-fiction, comics, magazines, scientific articles, standards | All |
 | Show Book Covers | Show covers in search results and when downloading | On |
 | Your Libraries | Add, edit or remove your own libraries | — |
