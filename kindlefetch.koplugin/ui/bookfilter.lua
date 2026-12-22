@@ -176,8 +176,9 @@ BookFilter.FILTERS = {
     },
 }
 
--- the values the books have for the filter, in order, each with its code, text, and how many of the books have it
-function BookFilter.values(books, filter, is_downloaded)
+-- the values the books have for the filter, in order, each with its code, text, and how many of the books have it, of
+-- those is_counted accepts, where given
+function BookFilter.values(books, filter, is_downloaded, is_counted)
     local values, by_code = {}, {}
     local function add(value)
         by_code[value.code] = { code = value.code, text = value.text, count = 0 }
@@ -187,14 +188,14 @@ function BookFilter.values(books, filter, is_downloaded)
         add(value)
     end
     for __, book in ipairs(books) do
-        local counted = {}
+        local counted, adds = {}, (not is_counted or is_counted(book)) and 1 or 0
         for __, value in ipairs(filter.valuesOf(book, is_downloaded)) do
             if not counted[value.code] then
                 counted[value.code] = true
                 if not by_code[value.code] then
                     add(value)
                 end
-                by_code[value.code].count = by_code[value.code].count + 1
+                by_code[value.code].count = by_code[value.code].count + adds
             end
         end
     end
@@ -234,11 +235,12 @@ function BookFilter.hiding(values, shown)
     return hidden
 end
 
--- whether the book is shown, with what's hidden (see BookFilter): where, for each filter, it has a value that isn't
-function BookFilter.isShown(book, hidden, is_downloaded)
+-- whether the book is shown, with what's hidden (see hiding): where it has a value that isn't for each filter, but for
+-- the one given as except
+function BookFilter.isShown(book, hidden, is_downloaded, except)
     for __, filter in ipairs(BookFilter.FILTERS) do
         local hidden_values = hidden[filter.id]
-        if hidden_values then
+        if hidden_values and filter ~= except then
             local shown = false
             for __, value in ipairs(filter.valuesOf(book, is_downloaded)) do
                 if not hidden_values[value.code] then

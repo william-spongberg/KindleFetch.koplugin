@@ -68,6 +68,23 @@ describe("BookFilter", function()
             assert.are.same({ "PDF (2)", "EPUB (1)", "MOBI (1)", "Unknown (1)" }, counted(books, "file_type"))
         end)
 
+        it("only counts the books accepted, though it lists every value", function()
+            local books = {
+                { file_type = "epub", language = "English" },
+                { file_type = "epub", language = "French" },
+                { file_type = "pdf", language = "English" },
+            }
+            local listed = {}
+            for _, value in
+                ipairs(BookFilter.values(books, filter("file_type"), notDownloaded, function(book)
+                    return book.language == "French"
+                end))
+            do
+                table.insert(listed, value.text .. " " .. value.count)
+            end
+            assert.are.same({ "EPUB 1", "PDF 0" }, listed)
+        end)
+
         -- as Z-Library writes them in small letters, and Internet Archive lists several
         it("counts each site's spelling of a language as the same, and each of a book's languages", function()
             local books = {

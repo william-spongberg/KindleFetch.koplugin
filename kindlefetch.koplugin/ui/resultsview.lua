@@ -213,6 +213,9 @@ function ResultsView:chooseShown(filter)
     local session = self.session
     local values = BookFilter.values(session.books, filter, function(book)
         return session:isDownloaded(book)
+    end, function(book)
+        -- those there would be with the value ticked, with what else is hidden
+        return session:isShown(book, filter)
     end)
     local hidden = session.hidden[filter.id] or {}
     local choices, ticked = {}, {}
