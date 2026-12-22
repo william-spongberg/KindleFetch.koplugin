@@ -962,18 +962,45 @@ function KindleFetch:closeSearch()
     end
 end
 
+-- close all that's open over ui (KOReader's file browser or a book), hiding the progress of what's still downloading
+local function closeAllOver(ui)
+    for __, download in ipairs(Downloader:getActiveDownloads()) do
+        if download.widget.is_visible then
+            download.widget:toggleVisibility()
+        end
+    end
+    local over = {}
+    for i = #UIManager._window_stack, 1, -1 do
+        local widget = UIManager._window_stack[i].widget
+        if widget == ui then
+            -- from the bottom up, as a dialog closes its keyboard itself
+            for j = #over, 1, -1 do
+                if UIManager:isWidgetShown(over[j]) then
+                    UIManager:close(over[j])
+                end
+            end
+            return
+        end
+        if not widget.toast then
+            table.insert(over, widget)
+        end
+    end
+end
+
 function KindleFetch:openBook(filepath)
-    -- (which would otherwise show again once the book is closed)
+    -- (which would otherwise show again once the book is closed, as would e.g. the settings, keeping KOReader open)
     self:closeSearch()
 
     -- from the book or file manager open now, not self.ui, as the one the download began from may have closed since
     local ReaderUI = require("apps/reader/readerui")
     if ReaderUI.instance then
+        closeAllOver(ReaderUI.instance)
         ReaderUI.instance:switchDocument(filepath)
         return
     end
     local FileManager = require("apps/filemanager/filemanager")
     if FileManager.instance then
+        closeAllOver(FileManager.instance)
         FileManager.instance:openFile(filepath)
     else
         ReaderUI:showReader(filepath)

@@ -3002,6 +3002,31 @@ describe("KindleFetch", function()
             assert.are.same({ "switchDocument", "/mnt/us/books/Dune.epub" }, opened)
         end)
 
+        -- which would show again once the book is closed, and keep KOReader open once exited
+        it("closes what's open over the file browser to read the book, hiding other downloads' progress", function()
+            local UIManager = require("ui/uimanager")
+            UIManager:show(FileManager.instance)
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
+            helper.tick()
+            local question = helper.lastShown()
+
+            local settings_menu, notice, progress = {}, { toast = true }, { is_visible = true }
+            function progress:toggleVisibility()
+                self.is_visible = not self.is_visible
+            end
+            UIManager:show(settings_menu)
+            UIManager:show(notice)
+            active_downloads = { { id = "emma", title = "Emma", widget = progress } }
+            question.buttons[1][2].callback()
+
+            assert.is_true(helper.wasClosed(settings_menu))
+            assert.is_false(helper.wasClosed(notice))
+            assert.is_false(helper.wasClosed(FileManager.instance))
+            assert.is_false(progress.is_visible)
+            assert.are.same({ "openFile", "/mnt/us/books/Dune.epub" }, opened)
+        end)
+
         -- hidden downloads can outlast what started them; opening the book from a closed reader crashed KOReader
         it("opens the book from what's open by then, rather than what the download was started from", function()
             selectBook("Dune")
