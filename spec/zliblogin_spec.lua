@@ -77,6 +77,7 @@ describe("ZlibLogin", function()
         assert.are.equal("Email", dialog().fields[1].hint)
         assert.are.equal("Password", dialog().fields[2].hint)
         assert.are.equal("password", dialog().fields[2].text_type)
+        assert.are.equal(1, dialog().focused_field_idx)
         assert.is_true(dialog().keyboard_shown)
         assert.is_true(button("Log in").is_enter_default)
     end)
@@ -118,9 +119,18 @@ describe("ZlibLogin", function()
             helper.lastError()
         )
 
-        ZlibLogin.show(onLoggedIn)
+        -- once that's read, ready to type the password again
+        local before = dialog()
+        helper.lastShown().dismiss_callback()
+        assert.are_not.equal(before, dialog())
         assert.are.equal("reader@example.com", dialog().fields[1].text)
         assert.are.equal("", dialog().fields[2].text)
+        assert.are.equal(2, dialog().focused_field_idx)
+        assert.is_true(dialog().keyboard_shown)
+
+        login_result = { true }
+        logIn("reader@example.com", "p4ssword")
+        assert.are.equal(1, logged_in)
     end)
 
     it("offers the email of the account logged into", function()
