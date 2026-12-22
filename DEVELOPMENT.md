@@ -237,7 +237,7 @@ Covers for the visible page download in parallel with curl's `--parallel`, with 
    - **Z-Library**: the API, after checking the daily limit. Links point to random servers, so a failing one is retried with a fresh link, which doesn't count again.
    - **Internet Archive**: the best file for the format, e.g. a text PDF over an image-only one.
    - **Your libraries**: the catalogue's link, logging in where needed.
-3. The file downloads to a `.part` file next to its destination, so half a book never appears in your library. Progress comes from the response headers and updates every 0.5 seconds, reporting a stall after 10 seconds without data. After 30 seconds without data, the download resumes from where it stopped, up to two more times.
+3. The file downloads to a `.part` file next to its destination, so half a book never appears in your library. Progress comes from the response headers and updates every 0.5 seconds, reporting a stall after 10 seconds without data. After 30 seconds without data, or when the connection drops, the download resumes from where it stopped, up to two more times.
 4. While downloading, standby, AutoSuspend and the Kindle screensaver are held off. If Wi-Fi drops anyway, the download pauses and resumes with the same link.
 5. The finished file is checked against its expected type (catching HTML error pages), its size, and its MD5 where the site gives one (Library Genesis and Internet Archive). Z-Library downloads that fail the check are retried with a new link.
 6. The `.part` file is renamed into place.

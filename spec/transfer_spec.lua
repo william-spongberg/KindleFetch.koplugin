@@ -8,7 +8,9 @@ describe("Transfer", function()
     -- a progress widget that remembers being closed, as DownloadProgress's would be
     local function progressWidget()
         return {
-            update = function() end,
+            update = function(self, _, text)
+                self.text = text
+            end,
             close = function(self)
                 self.closed = true
             end,
@@ -43,6 +45,18 @@ describe("Transfer", function()
         helper.writeFile(spawned[#spawned].exit_file, tostring(exit_code))
     end
 
+    -- write with curl each time it's started, as the download carries on, until it's over
+    local function failEachTime(dune, write)
+        local started = 0
+        while not dune:isOver() do
+            if #spawned > started then
+                started = #spawned
+                write()
+            end
+            helper.tick()
+        end
+    end
+
     before_each(function()
         helper.reset()
         data_dir = helper.tmpdir("data")
@@ -55,7 +69,13 @@ describe("Transfer", function()
         end
         CurlUtil.startDownload = function(url, path, _, opts)
             local exit_file = CurlUtil.createExitFile()
-            table.insert(spawned, { url = url, path = path, exit_file = exit_file, headers_file = opts.headers_file })
+            table.insert(spawned, {
+                url = url,
+                path = path,
+                exit_file = exit_file,
+                headers_file = opts.headers_file,
+                resume = opts.resume,
+            })
             return 1000 + #spawned, exit_file
         end
         require("util.backgroundprocess").isPidRunning = function()
@@ -111,8 +131,9 @@ describe("Transfer", function()
     it("fails where the book doesn't arrive whole, or asks for another link where it can", function()
         local dune = transfer()
         dune:download("https://books.example/dune.epub")
-        curlWrote(1000, 0, 2000)
-        helper.runScheduled()
+        failEachTime(dune, function()
+            curlWrote(1000, 0, 2000)
+        end)
         assert.are.equal(Transfer.FAILED, dune.state)
         assert.is_false(results[1].ok)
 
@@ -129,6 +150,83 @@ describe("Transfer", function()
         assert.are.equal(1, #results)
     end)
 
+    describe("when the connection drops partway", function()
+        local LINK = "https://books.example/dune.epub"
+
+        it("carries on from what arrived in a moment, with the same link", function()
+            for _, exit_code in ipairs({ 16, 18, 52, 56, 92 }) do
+                spawned, results = {}, {}
+                local dune = transfer()
+                dune:download(LINK)
+                curlWrote(1000, exit_code, 2000)
+                helper.tick()
+                assert.are.equal(Transfer.PAUSED, dune.state)
+                assert.are.equal("The connection dropped, trying again...", widget.text)
+                assert.is_true(helper.exists(dune.part_path))
+                assert.are.equal(1, #spawned)
+
+                helper.tick()
+                assert.are.equal(Transfer.DOWNLOADING, dune.state)
+                assert.are.equal(LINK, spawned[2].url)
+                assert.is_true(spawned[2].resume)
+                curlWrote(2000, 0)
+                helper.runScheduled()
+                assert.are.same({ { ok = true } }, results)
+            end
+        end)
+
+        it("fails once it has a couple of times more, keeping nothing", function()
+            local dune = transfer()
+            dune:download(LINK)
+            failEachTime(dune, function()
+                curlWrote(1000, 56, 2000)
+            end)
+            assert.are.equal(3, #spawned)
+            assert.are.same({ { ok = false, err = "failed receiving network data" } }, results)
+            assert.is_false(helper.exists(dune.part_path))
+            assert.are.equal(0, #helper.state.scheduled)
+        end)
+
+        it("can be cancelled before it carries on", function()
+            local dune = transfer()
+            dune:download(LINK)
+            curlWrote(1000, 56, 2000)
+            helper.tick()
+            widget.cancelled = true
+            helper.runScheduled()
+            assert.are.equal(1, #spawned)
+            assert.are.same({ { ok = false, err = "request cancelled" } }, results)
+            assert.is_false(helper.exists(dune.part_path))
+        end)
+
+        -- as the link may have stopped working since
+        it("asks for another link where it can, if the same one can't be carried on with", function()
+            local relinked = {}
+            local dune = transfer(function(failed_url)
+                table.insert(relinked, failed_url)
+            end)
+            dune:download(LINK)
+            curlWrote(1000, 56, 2000)
+            helper.tick()
+            helper.tick()
+            helper.writeFile(spawned[2].headers_file, "HTTP/2 403\r\n\r\n")
+            helper.writeFile(spawned[2].exit_file, "22")
+            helper.runScheduled()
+            assert.are.same({ LINK }, relinked)
+            assert.are.same({}, results)
+        end)
+
+        it("waits for Wi-Fi where that's why", function()
+            local dune = transfer()
+            dune:download(LINK)
+            require("ui/network/manager").connected = false
+            curlWrote(1000, 18, 2000)
+            helper.tick()
+            assert.are.equal("Waiting for Wi-Fi...", widget.text)
+            assert.are.equal(0, dune.drops)
+        end)
+    end)
+
     it("goes by the size the site sends with the book, or the one listed where it doesn't say", function()
         local dune = transfer()
         dune:download("https://books.example/dune.epub", { bytes = 2000 })
@@ -138,10 +236,10 @@ describe("Transfer", function()
 
         dune = transfer()
         dune:download("https://books.example/dune.epub", { bytes = 2000 })
-        helper.writeFile(spawned[#spawned].headers_file, "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n")
-        helper.writeFile(spawned[#spawned].path, fixtures.bookFile("epub", 1000))
-        helper.writeFile(spawned[#spawned].exit_file, "0")
-        helper.runScheduled()
+        failEachTime(dune, function()
+            curlWrote(1000, 0)
+            helper.writeFile(spawned[#spawned].headers_file, "HTTP/1.1 200 OK\r\n\r\n")
+        end)
         assert.are.equal(Transfer.FAILED, dune.state)
         assert.are.equal("partial file transfer (download interrupted)", results[2].err)
     end)

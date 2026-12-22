@@ -65,6 +65,18 @@ describe("Downloader", function()
         end
     end
 
+    -- simulate curl writing the same each time it's started, as the download carries on from there, until it's over
+    local function curlKeepsWriting(bytes, exit_code)
+        local started = 0
+        while #results == 0 do
+            if #spawned > started then
+                started = #spawned
+                curlWrote(bytes, exit_code)
+            end
+            helper.tick()
+        end
+    end
+
     -- what a site sends in place of a book, e.g. to say it's busy
     local PAGE = "<!DOCTYPE html>\n<html><head><title>Please wait</title></head><body>Busy</body></html>"
 
@@ -822,8 +834,7 @@ describe("Downloader", function()
             -- which curl doesn't always notice
             it("fails when less arrived than the site said it would send", function()
                 download()
-                curlWrote(MB / 2, 0)
-                helper.runScheduled()
+                curlKeepsWriting(MB / 2, 0)
 
                 assert.are.same({ { ok = false, err = "partial file transfer (download interrupted)" } }, results)
                 assert.is_false(helper.exists(filepath))
@@ -1322,8 +1333,7 @@ describe("Downloader", function()
             it("fails when it's smaller than listed, where the site sending it doesn't say its size", function()
                 remote_size = nil
                 download()
-                curlWrote(MB, 0)
-                helper.runScheduled()
+                curlKeepsWriting(MB, 0)
                 assert.are.same({ { ok = false, err = "partial file transfer (download interrupted)" } }, results)
             end)
         end)

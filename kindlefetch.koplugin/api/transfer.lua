@@ -32,6 +32,9 @@ local DOWNLOAD_STALL_TIME = 30
 local STALL_NOTICE_TIME = 10
 -- what curl gives up with when the book's server doesn't answer or stops sending, rather than e.g. storage being full
 local SERVER_FAILURES = { [6] = true, [7] = true, [28] = true, [52] = true, [56] = true }
+-- and when the connection drops partway, which it doesn't try again after itself, how many times to carry on from there
+local DROPPED = { [16] = true, [18] = true, [52] = true, [56] = true, [92] = true }
+local MAX_DROPS = 2
 -- how often a download that's waiting for Wi-Fi checks whether it's back, as KOReader doesn't say so on every device
 local RECONNECT_POLL_INTERVAL = 2
 
@@ -55,6 +58,7 @@ function Transfer.new(fields)
     transfer.part_path = fields.filepath .. ".part"
     -- so that curl carries on from where a download that stalled got to, rather than starting it again
     transfer.carry_on = true
+    transfer.drops = 0
     transfer.expected = {}
     transfer.started = os.time()
     return transfer
@@ -114,8 +118,9 @@ function Transfer:download(url, listed)
     self:pollIn(DOWNLOAD_POLL_INTERVAL)
 end
 
--- stop the download while Wi-Fi is off, rather than fail as if the site had, keeping what arrived (see resume)
-function Transfer:pause(why)
+-- stop the download, keeping what arrived (see resume), saying status, or that it's waiting for Wi-Fi while that's off,
+-- rather than failing as if the site had
+function Transfer:pause(why, status)
     -- (nor once it has all arrived, and is being checked, see check)
     if self.state ~= Transfer.DOWNLOADING or self.progress_widget.cancelled then
         return
@@ -131,15 +136,15 @@ function Transfer:pause(why)
             why
         )
     )
-    self.progress_widget:update(self.progress_widget.percentage or 0, _("Waiting for Wi-Fi..."))
+    self.progress_widget:update(self.progress_widget.percentage or 0, status or _("Waiting for Wi-Fi..."))
 end
 
--- resume from what arrived once Wi-Fi is back, with the same link (a new one can count as another Z-Library download)
+-- resume a paused one from what arrived, with the same link (a new one can count as another Z-Library download)
 function Transfer:resume()
     if self.state ~= Transfer.PAUSED then
         return true
     end
-    LogUtil.info(string.format("carrying on with the download of %q, now Wi-Fi is back", self.book.title))
+    LogUtil.info(string.format("carrying on with the download of %q", self.book.title))
     self.state = Transfer.DOWNLOADING
     self.carry_on = true
     self.quiet_polls = 0
@@ -193,7 +198,9 @@ function Transfer:retry(exit_code, http_status, bad_book)
         return true
     end
 
-    if self.on_relink and (bad_book or http_status and http_status >= 500 or SERVER_FAILURES[exit_code]) then
+    -- (or doesn't carry on after the connection dropped, as links stop working after a while)
+    local server_failed = http_status and http_status >= 500 or SERVER_FAILURES[exit_code] or self.drops > 0
+    if self.on_relink and (bad_book or server_failed) then
         LogUtil.info(
             "asking for another download link, as the server the link went to",
             bad_book and "didn't send the book" or "failed"
@@ -408,8 +415,16 @@ function Transfer:poll()
         )
 
         -- Wi-Fi went off unannounced, not the site failing: carry on once it's back, as trying again now can't work
-        if SERVER_FAILURES[exit_code] and not NetworkMgr:isConnected() then
+        if (SERVER_FAILURES[exit_code] or DROPPED[exit_code]) and not NetworkMgr:isConnected() then
             self:pause("Wi-Fi is off")
+            self:pollIn(RECONNECT_POLL_INTERVAL)
+            return
+        end
+
+        -- the connection dropped partway, so carry on from there in a moment
+        if DROPPED[exit_code] and final_size and final_size > 0 and self.drops < MAX_DROPS then
+            self.drops = self.drops + 1
+            self:pause("the connection dropped", _("The connection dropped, trying again..."))
             self:pollIn(RECONNECT_POLL_INTERVAL)
             return
         end
