@@ -261,6 +261,19 @@ describe("SettingsPage", function()
         assert.are.equal(0, #helper.state.notifications)
     end)
 
+    -- where the results have none, though it was ticked
+    it("says where covers show with a KOReader that can't have them in the results", function()
+        require("ui.bookmenu").isSupported = function()
+            return false
+        end
+        SettingsPage:showSettings()
+        tap("Show Book Covers")
+        assert.are.equal(0, #helper.state.notifications)
+
+        tap("Show Book Covers")
+        assert.matches("^Covers only show once a book is chosen", helper.lastShown().text)
+    end)
+
     -- closing the menu and opening another for every change flashed the whole screen twice
     it("shows a change in the menu that's open, on the page it's on", function()
         SettingsPage:showSettings()

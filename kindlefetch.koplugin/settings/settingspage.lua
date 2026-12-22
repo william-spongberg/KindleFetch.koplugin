@@ -11,6 +11,7 @@ local NotifyUtil = require("util.notifyutil")
 local SearchCache = require("cache.searchcache")
 local UrlCache = require("cache.urlcache")
 local CoverCache = require("cache.covercache")
+local BookMenu = require("ui.bookmenu")
 local ZlibAccount = require("api.zlibaccount")
 local ZlibLogin = require("ui.zliblogin")
 local LibrarySettings = require("ui.librarysettings")
@@ -39,6 +40,10 @@ end
 local function formatDays(days)
     return T(StringUtil.plural("1 day", "%1 days", days), days)
 end
+
+-- what Show Book Covers does where the results can't have them (see BookMenu.isSupported)
+local COVERS_IN_PROMPT =
+    _("Covers only show once a book is chosen, as showing them in the results needs KOReader v2024.11 or newer.")
 
 -- what's shown on the right in a menu, cut short as KOReader's would leave no room for the label beside it
 local function fitValue(text)
@@ -187,7 +192,9 @@ function SettingsPage:settingsItems()
         {
             text = _("Show Book Covers"),
             mandatory = formatTicked(KindleFetchSettings:getShowBookCovers()),
-            help_text = _("Show covers beside the books found. Turn this off to download less."),
+            help_text = BookMenu.isSupported() and _(
+                "Show covers beside the books found. Turn this off to download less."
+            ) or COVERS_IN_PROMPT,
             callback = function()
                 this:changeBookCoverVisibility()
             end,
@@ -336,8 +343,12 @@ function SettingsPage:refresh()
 end
 
 function SettingsPage:changeBookCoverVisibility()
-    saved(KindleFetchSettings:setShowBookCovers(not KindleFetchSettings:getShowBookCovers()))
+    local is_on = not KindleFetchSettings:getShowBookCovers()
+    saved(KindleFetchSettings:setShowBookCovers(is_on))
     self:refresh()
+    if is_on and not BookMenu.isSupported() then
+        NotifyUtil.info(COVERS_IN_PROMPT)
+    end
 end
 
 function SettingsPage:changeCacheExpiry(title, current_days, save)
