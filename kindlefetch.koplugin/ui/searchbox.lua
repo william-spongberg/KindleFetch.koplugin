@@ -1,6 +1,7 @@
 local InputDialog = require("ui/widget/inputdialog")
 local ButtonDialog = require("ui/widget/buttondialog")
 local UIManager = require("ui/uimanager")
+local Device = require("device")
 local KindleFetchSettings = require("settings.settings")
 local Sites = require("api.sites")
 local MultiSearch = require("api.multisearch")
@@ -221,6 +222,16 @@ end
 -- show a list to choose from over the box, without its keyboard, which would cover the list
 function SearchBox:showList(dialog)
     self.dialog:onCloseKeyboard()
+    -- a second tap on what closes it is ignored, for a moment once the box shows, as it could land beside the box and
+    -- close that too, losing what was typed
+    function dialog:handleEvent(event)
+        local handled = ButtonDialog.handleEvent(self, event)
+        if event.handler == "onGesture" and not UIManager:isWidgetShown(self) then
+            UIManager:forceRePaint()
+            Device.input:inhibitInputUntil(0.3)
+        end
+        return handled
+    end
     UIManager:show(dialog)
 end
 

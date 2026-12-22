@@ -52,6 +52,41 @@ describe("SearchBox", function()
 
     after_each(helper.cleanup)
 
+    -- which landed beside the box, closing it with what was typed in it
+    describe("a second tap on what closes a list over the box", function()
+        local ButtonDialog, list
+
+        before_each(function()
+            ButtonDialog = require("ui/widget/buttondialog")
+            local box = SearchBox.new({}, "herbert")
+            box:chooseScope()
+            list = helper.lastShown()
+        end)
+
+        it("is ignored for a moment, but only once the list has closed", function()
+            ButtonDialog.handleEvent = function()
+                return true
+            end
+            assert.is_true(list:handleEvent({ handler = "onGesture" }))
+            assert.is_nil(helper.state.input_inhibited)
+
+            ButtonDialog.handleEvent = function(self)
+                self.buttons[1][3].callback()
+                return true
+            end
+            assert.is_true(list:handleEvent({ handler = "onGesture" }))
+            assert.are.equal(0.3, helper.state.input_inhibited)
+        end)
+
+        it("doesn't matter with keys", function()
+            ButtonDialog.handleEvent = function(self)
+                require("ui/uimanager"):close(self)
+            end
+            list:handleEvent({ handler = "onKeyPress" })
+            assert.is_nil(helper.state.input_inhibited)
+        end)
+    end)
+
     -- which did nothing there, without saying so
     describe("Search in", function()
         local plugin
