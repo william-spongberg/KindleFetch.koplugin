@@ -281,6 +281,36 @@ describe("OpdsSearch", function()
             assert.are.equal("2.1 MB", books[2].file_size)
         end)
 
+        -- as it calls these what no other catalogue does, and PRCs what it calls MOBIs
+        it("tells the files MIME types don't by their addresses", function()
+            local links = {}
+            for format, mime_type in pairs({
+                chm = "chemical/x-chemdraw",
+                pdb = "application/ereader",
+                prc = "application/x-mobipocket-ebook",
+            }) do
+                table.insert(
+                    links,
+                    string.format(
+                        '<link type="%s" href="/get/%s/1/Books" rel="http://opds-spec.org/acquisition"/>',
+                        mime_type,
+                        format
+                    )
+                )
+            end
+            local feed = "<feed><entry><title>Tale</title>" .. table.concat(links) .. "</entry></feed>"
+            for _, file_type in ipairs({ "chm", "pdb", "prc" }) do
+                Settings:setPreferredFileTypes({ file_type })
+                local books = calibreLibrary():parseResults(feed, "http://nas:8080/opds", { "en" }, { file_type })
+                assert.are.equal(file_type, books[1].file_type)
+                assert.are.equal("http://nas:8080/get/" .. file_type .. "/1/Books", books[1].download_url)
+            end
+            -- (and a PRC as the MOBI it can be opened as, where only that's chosen)
+            Settings:setPreferredFileTypes({ "mobi" })
+            local books = calibreLibrary():parseResults(feed, "http://nas:8080/opds", { "en" }, { "mobi" })
+            assert.are.equal("http://nas:8080/get/prc/1/Books", books[1].download_url)
+        end)
+
         it("asks for the next page at the address the one before links to", function()
             local site = calibreLibrary()
             web.pages[site:searchUrl({
@@ -398,6 +428,15 @@ describe("OpdsSearch", function()
             local books = site:search("emma", 1)
             assert.are.same({ "azw", "azw" }, { books[1].file_type, books[2].file_type })
             assert.are.equal("http://nas:8083/opds/download/4/azw3/", books[1].download_url)
+        end)
+
+        it("takes a zipped FB2 to be in FB2", function()
+            Settings:setPreferredFileTypes({ "fb2" })
+            local site = calibreWebLibrary()
+            web.pages["http://nas:8083/opds/search/emma"] = calibreWebFeed({
+                calibreWebEntry(4, "Emma", {}, {}, { { "FB2.ZIP", 700000, "application/fb2+zip" } }),
+            })
+            assert.are.equal("fb2", site:search("emma", 1)[1].file_type)
         end)
 
         it("asks for the search as it's written, escaped", function()

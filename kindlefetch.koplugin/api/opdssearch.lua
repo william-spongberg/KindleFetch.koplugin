@@ -37,6 +37,8 @@ local MIME_TYPES = {
     ["application/x-fictionbook+xml"] = "fb2",
     ["application/fb2"] = "fb2",
     ["text/fb2+xml"] = "fb2",
+    -- (which KOReader opens zipped too)
+    ["application/fb2+zip"] = "fb2",
     ["application/x-cbz"] = "cbz",
     ["application/vnd.comicbook+zip"] = "cbz",
     ["application/x-cbr"] = "cbr",
@@ -189,15 +191,24 @@ function OpdsSearch:searchUrl(search)
     )
 end
 
--- the file type of a file a link's title says it is, as Calibre-Web's say, e.g. "EPUB", where its MIME type doesn't
-local function titleFileType(title)
-    local file_type = type(title) == "string" and title:lower():match("^%s*(%w+)%s*$")
+-- the file type chosen that a catalogue calls name, e.g. "EPUB", or nil
+local function namedFileType(name)
+    local file_type = type(name) == "string" and name:lower():match("^%s*(%w+)%s*$")
     file_type = FILE_TYPE_NAMES[file_type] or file_type
     for __, known in ipairs(KindleFetchSettings:getPreferredFileTypes()) do
         if known == file_type then
             return file_type
         end
     end
+end
+
+-- the file type of the file a link is to, by its MIME type, or its title where that doesn't say, as Calibre-Web's can;
+-- Calibre's by its format in its address, as it gives some MIME types of their own, and PRCs MOBI's
+local function linkFileType(kind, link)
+    local calibre_format = kind == OpdsSearch.CALIBRE and link.href:match("/get/([^/]+)/%d+")
+    return namedFileType(calibre_format)
+        or MIME_TYPES[(link.type or ""):match("^[^;%s]+") or ""]
+        or namedFileType(link.title)
 end
 
 -- the year a book was published: its issued date, or published date (not Calibre's, which is when it was added)
@@ -210,12 +221,13 @@ end
 
 -- the book in a feed entry, in the first file type chosen it's in and a language wanted, where it says, or nil
 function OpdsSearch:parseBook(entry, base_url, wanted, file_types)
+    local kind = self.library.kind
     local files, thumbnail, image = {}, nil, nil
     for __, link in ipairs(entry.links) do
         local url = StringUtil.absoluteUrl(base_url, link.href)
         if url and StringUtil.isSafeUrl(url) then
             if ACQUISITIONS[link.rel] then
-                local file_type = MIME_TYPES[(link.type or ""):match("^[^;%s]+") or ""] or titleFileType(link.title)
+                local file_type = linkFileType(kind, link)
                 if file_type and not files[file_type] then
                     files[file_type] = { url = url, bytes = link.length }
                 end
@@ -251,7 +263,6 @@ function OpdsSearch:parseBook(entry, base_url, wanted, file_types)
         return nil
     end
 
-    local kind = self.library.kind
     -- Calibre gives the authors' names as one, e.g. "Terry Pratchett & Neil Gaiman"
     local authors = table.concat(entry.authors, ", ")
     if kind == OpdsSearch.CALIBRE then
