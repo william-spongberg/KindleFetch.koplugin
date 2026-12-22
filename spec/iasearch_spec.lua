@@ -119,7 +119,6 @@ describe("IaSearch", function()
             assert.is_nil(IaSearch.buildQuery("emma", every, { "epub" }):find("language:", 1, true))
         end)
 
-        -- which its search would otherwise read as more than what they are
         -- which it answered with an error (HTTP 400)
         it("leaves the languages out where the search would be too long with them", function()
             local codes = {}
@@ -135,9 +134,15 @@ describe("IaSearch", function()
             end
         end)
 
-        it("escapes quotes and backslashes in the words searched for", function()
-            local search = IaSearch.buildQuery('"emma\\', { "en" }, { "epub" })
-            assert.matches('^%(title:"\\"emma\\\\" OR creator:"\\"emma\\\\"%)', search)
+        -- which it answered with an error, escaped
+        it("leaves quotes and backslashes out of the words searched for", function()
+            for _, query in ipairs({ '"emma austen"', "emma\\austen", 'emma "austen\\"' }) do
+                assert.are.equal(
+                    IaSearch.buildQuery("emma austen", { "en" }, { "epub" }),
+                    IaSearch.buildQuery(query, { "en" }, { "epub" })
+                )
+            end
+            assert.is_nil(IaSearch.buildQuery('""', { "en" }, { "epub" }))
         end)
 
         it("leaves out words that are only punctuation, and finds nothing to search for without any others", function()

@@ -76,7 +76,7 @@ end
 
 -- a term to search for exactly, rather than Internet Archive reading some of its characters as more than they are
 local function quote(term)
-    return '"' .. term:gsub('[\\"]', "\\%0") .. '"'
+    return '"' .. term .. '"'
 end
 
 -- what a search can be narrowed to (see Site): only the books' titles, the names of their authors, or their ISBNs
@@ -93,7 +93,8 @@ local function wordClauses(query, scope)
         return isbn ~= "" and { "isbn:" .. quote(isbn) } or {}
     end
     local clauses = {}
-    for word in query:gmatch("%S+") do
+    -- (without quotes and backslashes, as Internet Archive answers any search with an escaped one in it with an error)
+    for word in query:gsub('[\\"]', " "):gmatch("%S+") do
         -- leaving out what's only punctuation, as there's nothing in it to find
         if word:find("[%w\128-\255]") then
             local field = SCOPE_FIELDS[scope]
