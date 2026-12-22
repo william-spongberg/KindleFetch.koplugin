@@ -452,6 +452,12 @@ describe("SettingsPage", function()
             assert.are.equal(books, value("Download Folder"))
         end)
 
+        it("is shown as a path is read, whichever way KOReader's language is", function()
+            helper.state.marks_direction = true
+            SettingsPage:showSettings()
+            assert.matches("^<.+>$", value("Download Folder"))
+        end)
+
         it("must exist", function()
             SettingsPage:showSettings()
             tap("Download Folder")

@@ -15,6 +15,7 @@ local Size = require("ui/size")
 local Geom = require("ui/geometry")
 local Screen = Device.screen
 local UIManager = require("ui/uimanager")
+local BD = require("ui/bidi")
 local _ = require("gettext")
 
 local DownloadProgress = {}
@@ -48,7 +49,7 @@ end
 function DownloadProgress:build()
     -- title
     self.text_widget = TextBoxWidget:new {
-        text = self.title,
+        text = BD.auto(self.title),
         face = Font:getFace("cfont", 18),
         width = CONTENT_WIDTH,
         alignment = "center",

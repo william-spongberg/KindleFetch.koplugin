@@ -711,6 +711,17 @@ local function createStubs(state)
         end,
     }
 
+    -- marks which way text is read, invisibly: not at all here, or "<text>" where state.marks_direction is set
+    local function marked(text)
+        return state.marks_direction and "<" .. text .. ">" or text
+    end
+    stubs.bidi = {
+        auto = marked,
+        filename = marked,
+        filepath = marked,
+        dirpath = marked,
+    }
+
     -- KOReader's timeouts for luasocket, kept in state.http_timeouts while they're set
     stubs.socketutil = {
         set_timeout = function(_, answer_timeout, total_timeout)
@@ -857,6 +868,7 @@ local MODULE_STUBS = {
     ["ui/downloadmgr"] = "downloadmgr",
     ["pluginshare"] = "pluginshare",
     ["ffi/util"] = "ffiutil",
+    ["ui/bidi"] = "bidi",
 }
 
 -- widgets the plugin only builds and lays out

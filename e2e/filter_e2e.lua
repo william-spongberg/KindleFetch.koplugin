@@ -76,7 +76,8 @@ describe("Showing only some of the books found", function()
             H.eq("archive", book.source, "source")
         end
         -- (which KOReader's menu changes on its title bar, rather than its own title)
-        H.eq(string.format("%s · %d of %d books", H.BOOK_QUERY, counts.archive, found), menu.title_bar.title, "title")
+        local title = H.plain(menu.title_bar.title)
+        H.eq(string.format("%s · %d of %d books", H.BOOK_QUERY, counts.archive, found), title, "title")
         H.eq(1, menu.page, "page")
 
         -- which the menu says, offering to show them all again

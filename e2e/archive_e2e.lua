@@ -34,7 +34,7 @@ describe("Internet Archive", function()
             assert(book.title ~= "", "book without a title")
             assert(preferred[book.file_type], book.title .. " is a " .. book.file_type)
         end
-        H.eq(H.BOOK_QUERY .. " · " .. #books .. "+ books", menu.title, "title")
+        H.eq(H.BOOK_QUERY .. " · " .. #books .. "+ books", H.plain(menu.title), "title")
 
         -- covers download in the background, then the menu is redrawn with them
         H.waitFor("covers to be shown", 90, function()

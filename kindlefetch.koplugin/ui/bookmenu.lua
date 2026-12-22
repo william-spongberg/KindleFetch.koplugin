@@ -12,6 +12,7 @@ local HorizontalGroup = require("ui/widget/horizontalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local TextBoxWidget = require("ui/widget/textboxwidget")
+local BD = require("ui/bidi")
 local ImageWidget = require("ui/widget/imagewidget")
 local Blitbuffer = require("ffi/blitbuffer")
 local UIManager = require("ui/uimanager")
@@ -123,11 +124,12 @@ function BookMenu:createBookItemWidget(book, row_height)
         text_width = text_width - cover_width
     end
 
-    -- title, on one line, ending in an ellipsis if there isn't room for it all
+    -- title, on one line, ending in an ellipsis if there isn't room for it all (and read in its own direction, rather
+    -- than that of KOReader's language)
     local title_widget = TextWidget:new {
         max_width = text_width,
         face = Font:getFace("cfont", 18),
-        text = book.display_title or "",
+        text = BD.auto(book.display_title or ""),
         bold = true,
     }
 
@@ -135,12 +137,13 @@ function BookMenu:createBookItemWidget(book, row_height)
     local author_widget = TextWidget:new {
         max_width = text_width,
         face = Font:getFace("cfont", 15),
-        text = book.authors or "",
+        text = BD.auto(book.authors or ""),
         fgcolor = Blitbuffer.COLOR_BLACK,
     }
 
     -- book details (year, language, type, format, size), then Downloaded in bold where it is (see is_downloaded)
     local details = formatBookDetails(book, self.source_name and self.source_name(book))
+    details = details ~= "" and BD.auto(details) or ""
     if self.is_downloaded and self.is_downloaded(book) then
         details = string.format(
             "%s%s%s%s%s",

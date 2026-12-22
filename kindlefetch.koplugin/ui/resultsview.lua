@@ -2,6 +2,7 @@ local InputDialog = require("ui/widget/inputdialog")
 local ButtonDialog = require("ui/widget/buttondialog")
 local Menu = require("ui/widget/menu")
 local UIManager = require("ui/uimanager")
+local BD = require("ui/bidi")
 local KindleFetchSettings = require("settings.settings")
 local SettingsPage = require("settings.settingspage")
 local Sites = require("api.sites")
@@ -94,12 +95,12 @@ function ResultsView:title()
     local session = self.session
     local count = #session.books
     if session:isFiltering() then
-        return T(_("%1 · %2 of %3 books"), session.query, session:countShown(), count)
+        return T(_("%1 · %2 of %3 books"), BD.auto(session.query), session:countShown(), count)
     end
     -- there may be more to load, or still to come
     local more = session:hasMore() or self.plugin.search and not self.plugin.search:isDone()
     local found = more and T(_("%1+ books"), count) or T(N_("1 book", "%1 books", count), count)
-    return string.format("%s · %s", session.query, found)
+    return string.format("%s · %s", BD.auto(session.query), found)
 end
 
 -- show the books, returning the menu
@@ -198,8 +199,8 @@ function ResultsView:filterBooks(text)
         local hiding = BookFilter.isHiding(session.hidden)
         session.filter = previous
         NotifyUtil.message(
-            hiding and T(_("None of the books shown have “%1” in them."), text)
-                or T(_("None of the books found have “%1” in them."), text)
+            hiding and T(_("None of the books shown have “%1” in them."), BD.auto(text))
+                or T(_("None of the books found have “%1” in them."), BD.auto(text))
         )
         return
     end

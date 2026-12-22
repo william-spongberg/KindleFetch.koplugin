@@ -1,5 +1,6 @@
 local KindleFetchSettings = require("settings.settings")
 local UIManager = require("ui/uimanager")
+local BD = require("ui/bidi")
 local ConfirmBox = require("ui/widget/confirmbox")
 local DownloadMgr = require("ui/downloadmgr")
 local Menu = require("ui/widget/menu")
@@ -208,7 +209,7 @@ function SettingsPage:settingsItems()
         },
         {
             text = _("Download Folder"),
-            mandatory = fitValue(SettingsPage.shortenFolder(KindleFetchSettings:getDownloadDir())),
+            mandatory = BD.dirpath(fitValue(SettingsPage.shortenFolder(KindleFetchSettings:getDownloadDir()))),
             help_text = _("Where the books you download are saved."),
             callback = function()
                 this:changeDownloadFolder()
@@ -468,7 +469,7 @@ function SettingsPage:changeDownloadFolder()
             if ok then
                 this:refresh()
             else
-                NotifyUtil.error(T(_("Books can't be downloaded to %1: %2"), dir, err))
+                NotifyUtil.error(T(_("Books can't be downloaded to %1: %2"), BD.dirpath(dir), err))
             end
         end,
     }:chooseDir()

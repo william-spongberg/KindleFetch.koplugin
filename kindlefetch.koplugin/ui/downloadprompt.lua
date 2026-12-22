@@ -20,6 +20,7 @@ local Geom = require("ui/geometry")
 local Device = require("device")
 local Screen = Device.screen
 local UIManager = require("ui/uimanager")
+local BD = require("ui/bidi")
 local util = require("util")
 local LogUtil = require("util.logutil")
 local FileUtil = require("util.fileutil")
@@ -389,14 +390,14 @@ function DownloadPrompt:buildContent()
     self.title = wrappedText(TITLE_MAX_LINES, {
         width = text_width,
         face = TITLE_FACE,
-        text = self.book.display_title or "",
+        text = BD.auto(self.book.display_title or ""),
         bold = true,
     })
 
     self.author = wrappedText(AUTHOR_MAX_LINES, {
         width = text_width,
         face = AUTHOR_FACE,
-        text = self.book.authors or "",
+        text = BD.auto(self.book.authors or ""),
         fgcolor = AUTHOR_COLOR,
     })
 
@@ -431,7 +432,7 @@ function DownloadPrompt:buildContent()
     self.filename_widget = wrappedText(FILENAME_MAX_LINES, {
         width = CONTENT_WIDTH,
         face = DETAIL_FACE,
-        text = self:filename(),
+        text = BD.filename(self:filename()),
         fgcolor = Blitbuffer.COLOR_BLACK,
     })
 
@@ -470,7 +471,7 @@ end
 -- the folder the book is downloaded to, which can be tapped to choose another
 function DownloadPrompt:buildPathButton()
     self.path_widget = Button:new {
-        text = self:folder(),
+        text = BD.dirpath(self:folder()),
         callback = function()
             self:choosePath()
         end,
@@ -497,7 +498,7 @@ function DownloadPrompt:choosePath()
             local ok, err = FileUtil.checkWritableDir(dir)
             if not ok then
                 LogUtil.warn("not downloading to", dir, "as", err)
-                NotifyUtil.error(T(_("Books can't be downloaded to %1: %2"), dir, err))
+                NotifyUtil.error(T(_("Books can't be downloaded to %1: %2"), BD.dirpath(dir), err))
                 return
             end
             -- named safely for that folder's file system too, as a FAT card's names can't have all that others' can

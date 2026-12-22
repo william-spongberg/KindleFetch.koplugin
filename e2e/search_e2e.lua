@@ -37,7 +37,7 @@ describe("Searching", function()
         end
         H.eq("Load more", menu.item_table[#menu.item_table].text, "last entry")
         -- what was searched for and how many books there are so far, above them
-        H.eq(H.SEARCH_QUERY .. " · " .. #books .. "+ books", menu.title, "title")
+        H.eq(H.SEARCH_QUERY .. " · " .. #books .. "+ books", H.plain(menu.title), "title")
     end)
 
     -- KOReader carries on while Library Genesis answers, rather than being held up until it has

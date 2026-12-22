@@ -1,4 +1,5 @@
 local UIManager = require("ui/uimanager")
+local BD = require("ui/bidi")
 local NetworkMgr = require("ui/network/manager")
 local LogUtil = require("util.logutil")
 local FileUtil = require("util.fileutil")
@@ -60,7 +61,7 @@ function Transfer.cantSaveTo(filepath)
     local ok, err = FileUtil.checkWritableDir(folder)
     if not ok then
         LogUtil.warn("can't download to", folder, "as", err)
-        return T(_("books can't be saved in %1, as %2, so choose another folder"), folder, err)
+        return T(_("books can't be saved in %1, as %2, so choose another folder"), BD.dirpath(folder), err)
     end
 end
 

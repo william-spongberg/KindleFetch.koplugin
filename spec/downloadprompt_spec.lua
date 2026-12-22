@@ -71,6 +71,16 @@ describe("DownloadPrompt", function()
         }, details(prompt))
     end)
 
+    -- which KOReader mixes up in Hebrew and Arabic
+    it("shows the title, authors and path in their own direction, whichever KOReader's language is read in", function()
+        helper.state.marks_direction = true
+        local prompt = newPrompt()
+        assert.are.equal("<Dune>", prompt.title.text)
+        assert.are.equal("<Frank Herbert>", prompt.author.text)
+        assert.are.equal("</mnt/us/documents>", prompt.path_widget.text)
+        assert.are.equal("<Dune.epub>", prompt.filename_widget.text)
+    end)
+
     -- in greys dark enough to read on e-ink (#3)
     it("shows the title and details in black, and the author and labels in grey", function()
         local prompt = newPrompt()

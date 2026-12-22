@@ -1,4 +1,5 @@
 local UIManager = require("ui/uimanager")
+local BD = require("ui/bidi")
 local NetworkMgr = require("ui/network/manager")
 local Device = require("device")
 local PluginShare = require("pluginshare")
@@ -232,7 +233,7 @@ function Downloader:cantDownloadTo(filepath)
         LogUtil.warn("another book is already downloading to", filepath)
         return T(
             _("another book is already downloading as %1, so wait for it to finish, or choose another folder"),
-            filepath:match("[^/]*$")
+            BD.filename(filepath:match("[^/]*$"))
         )
     end
 end
@@ -294,7 +295,7 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
         -- ask before downloading over a book that's there (maybe another edition of the same title), as KOReader does
         LogUtil.info("asking before downloading over", confirmed_filepath)
         UIManager:show(ConfirmBox:new {
-            text = T(_("%1 already exists."), confirmed_filepath),
+            text = T(_("%1 already exists."), BD.filepath(confirmed_filepath)),
             ok_text = _("Overwrite"),
             ok_callback = function()
                 start(true)

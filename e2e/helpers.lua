@@ -52,6 +52,11 @@ function H.eq(expected, actual, what)
     end
 end
 
+-- text without the marks that keep a title the right way round in a sentence in Hebrew or Arabic, which don't show
+function H.plain(text)
+    return (text:gsub("\u{2068}", ""):gsub("\u{2069}", ""))
+end
+
 -- widgets on screen, from the top one down
 function H.windows()
     local windows = {}

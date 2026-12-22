@@ -6,6 +6,7 @@ local ConfirmBox = require("ui/widget/confirmbox")
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local Device = require("device")
 local UIManager = require("ui/uimanager")
+local BD = require("ui/bidi")
 local KindleFetchSettings = require("settings.settings")
 local SettingsPage = require("settings.settingspage")
 local Diagnostics = require("ui.diagnostics")
@@ -367,7 +368,7 @@ function KindleFetch:showDownloads()
             or download.widget.status_text
         table.insert(buttons, {
             {
-                text = download.title .. " · " .. progress,
+                text = BD.auto(download.title) .. " · " .. progress,
                 callback = function()
                     UIManager:close(dialog)
                     Downloader:showDownload(download.id)
@@ -378,7 +379,7 @@ function KindleFetch:showDownloads()
     for __, download in ipairs(finished) do
         table.insert(buttons, {
             {
-                text = download.title .. " · " .. _("Downloaded"),
+                text = BD.auto(download.title) .. " · " .. _("Downloaded"),
                 callback = function()
                     UIManager:close(dialog)
                     self:offerToRead(download.title, download.filepath)
@@ -1143,7 +1144,7 @@ function KindleFetch:offerToRead(title, filepath)
             TextBoxWidget.PTF_HEADER,
             _("Downloaded"),
             TextBoxWidget.PTF_BOLD_START,
-            title,
+            BD.auto(title),
             TextBoxWidget.PTF_BOLD_END,
             _("Would you like to read it now?")
         ),

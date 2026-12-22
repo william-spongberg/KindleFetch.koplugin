@@ -149,6 +149,21 @@ describe("BookMenu", function()
             assert.are.equal(2, menu.select_number)
         end)
 
+        -- which KOReader moves the end of to its start in Hebrew, as for "Proof: 100%"
+        it(
+            "shows the title, authors and details in their own direction, whichever KOReader's language is read in",
+            function()
+                helper.state.marks_direction = true
+                local menu = newMenu(1)
+                menu:updateItems()
+                local content = menu.item_group[1][1][1][1]
+                content = content[#content]
+                assert.are.equal("<Book 1>", content[1].text)
+                assert.matches("^<.+>$", content[3].text)
+                assert.matches("^<.+>$", content[5].text)
+            end
+        )
+
         it("does nothing for pages that do not exist", function()
             local menu = newMenu(2)
             menu.page = 5

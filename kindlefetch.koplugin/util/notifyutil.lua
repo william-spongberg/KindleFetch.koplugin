@@ -2,6 +2,7 @@ local Notification = require("ui/widget/notification")
 local InfoMessage = require("ui/widget/infomessage")
 local TextWidget = require("ui/widget/textwidget")
 local UIManager = require("ui/uimanager")
+local BD = require("ui/bidi")
 local Screen = require("device").screen
 local T = require("ffi/util").template
 
@@ -23,7 +24,7 @@ end
 
 -- text with title in place of its %1, cut short where a notification hasn't room for all of it
 local function withTitle(text, title)
-    local whole = T(text, title)
+    local whole = T(text, BD.auto(title))
     if fitsNotification(whole) then
         return whole
     end
@@ -33,7 +34,7 @@ local function withTitle(text, title)
         table.insert(chars, char)
     end
     local function cutTo(count)
-        return T(text, table.concat(chars, "", 1, count):gsub("%s+$", "") .. "…")
+        return T(text, BD.auto(table.concat(chars, "", 1, count):gsub("%s+$", "") .. "…"))
     end
     local fits, too_long = 0, #chars
     while too_long - fits > 1 do
