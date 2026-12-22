@@ -76,6 +76,21 @@ describe("KoreaderHttp", function()
         end)
     end)
 
+    -- as KOReader's HTTP has a proxy ask in its place, even over https, so the proxy reads the password
+    it("doesn't send a login, or ask for an update, through a proxy", function()
+        helper.stubs.http.PROXY = "http://proxy.example:3128"
+        names("github.com", "z-lib.example")
+        assert.are.same({ nil, Errors.UNSAFE_PROXY }, { send("https://github.com/") })
+        local url = "https://z-lib.example/eapi/user/login"
+        local login = Request.new(url, { form = { { "password", "secret" } } })
+        assert.are.same({ nil, Errors.UNSAFE_PROXY }, { KoreaderHttp.send(login, { url = url }) })
+        assert.are.equal(0, #sent)
+        assert.is_true(Errors.isRefusal(Errors.UNSAFE_PROXY))
+
+        send("https://libgen.example/")
+        assert.are.equal(1, #sent)
+    end)
+
     it("asks other sites as KOReader does", function()
         for _, path in ipairs(KoreaderHttp.AUTHORITIES) do
             helper.state.fs[path] = false

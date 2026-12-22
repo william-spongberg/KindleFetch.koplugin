@@ -30,6 +30,10 @@ function KoreaderHttp.refusal(request)
     if not request.check_certificate then
         return nil
     end
+    -- as luasocket has a proxy fetch https pages itself, rather than only pass on what's encrypted, as curl does
+    if request.proxy then
+        return Errors.UNSAFE_PROXY
+    end
     if not authorities() then
         return CurlVersion.isOutdated() and Errors.UNCHECKED_CURL or Errors.UNCHECKED
     end

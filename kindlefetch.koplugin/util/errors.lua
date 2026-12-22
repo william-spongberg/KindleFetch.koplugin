@@ -50,6 +50,14 @@ define(
     ),
     "update_curl"
 )
+-- nor can it keep one from the HTTP proxy it goes through
+define(
+    "UNSAFE_PROXY",
+    _(
+        "without an up-to-date curl, the HTTP proxy could read and change this. Turn the proxy off in Kindle Fetch's "
+            .. "settings, then try again"
+    )
+)
 -- Library Genesis' DDoS protection answered in place of its mirrors
 define("BLOCKED", _("Library Genesis is blocking automated searches right now, try again later"))
 -- Library Genesis' database is refusing connections, as it does while it's very busy
@@ -132,7 +140,7 @@ end
 
 -- whether err is that something wasn't sent, as it couldn't be sent safely
 function Errors.isRefusal(err)
-    return err == Errors.UNCHECKED or err == Errors.UNCHECKED_CURL
+    return err == Errors.UNCHECKED or err == Errors.UNCHECKED_CURL or err == Errors.UNSAFE_PROXY
 end
 
 return Errors
