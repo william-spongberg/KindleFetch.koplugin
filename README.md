@@ -31,8 +31,15 @@ Want to contribute or see how it works? Read [DEVELOPMENT.md](DEVELOPMENT.md).
 - **Helpful errors** that offer the fix, such as logging in, turning on Wi-Fi or choosing other sites
 - **Works around blocked sites** with mirror lookup, encrypted DNS and proxy support
 - **Offline results**: recent searches are cached
+- **Works with UI plugins** such as [SimpleUI, Bookshelf, Project: Title and ZenOS](#ui-plugins)
 - **Self-updating**, with a one-tap rollback, and offers a newer curl on Kindles
 - **Works without curl** (e.g. on some Kobos), using KOReader's own HTTP
+
+### UI plugins
+
+KindleFetch works alongside plugins that change how KOReader looks. It has been tested with [SimpleUI](https://github.com/doctorhetfield-cmd/simpleui.koplugin), [Bookshelf](https://github.com/AndyHazz/bookshelf.koplugin), [Project: Title](https://github.com/joshuacant/ProjectTitle), [ZenOS](https://github.com/xZenLabs/zen-os) and [VOS](https://github.com/SeriousHornet/vos.koplugin). ZenOS hides KOReader's Search menu, so add KindleFetch to its Launcher (**Add → Action**) or bind it to a swipe.
+
+<img width="350" alt="Searching from SimpleUI's home screen" src="docs/screenshots/28-with-simpleui.png" /> <img width="350" alt="Searching from Bookshelf's home screen" src="docs/screenshots/29-with-bookshelf.png" /> <img width="350" alt="Searching with Project: Title" src="docs/screenshots/30-with-project-title.png" /> <img width="350" alt="Searching from ZenOS's home screen" src="docs/screenshots/31-with-zenos.png" />
 
 ## Usage
 
