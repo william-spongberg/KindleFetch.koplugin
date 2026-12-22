@@ -32,7 +32,7 @@ Want to contribute or see how it works? Read [DEVELOPMENT.md](DEVELOPMENT.md).
 - **Works around blocked sites** with mirror lookup, encrypted DNS and proxy support
 - **Offline results**: recent searches are cached
 - **Works with UI plugins** such as [SimpleUI, Bookshelf, Project: Title and ZenOS](#ui-plugins)
-- **Self-updating**, with a one-tap rollback, and offers a newer curl on Kindles
+- **Self-updating**, or stays on any version you choose, and offers a newer curl on Kindles
 - **Works without curl** (e.g. on some Kobos), using KOReader's own HTTP
 
 ### UI plugins
@@ -123,14 +123,14 @@ To search again instead, the same menu has **Change sites, languages or file typ
 | Keep Searches For | How long search results are cached | 14 days |
 | Clear Cache | Forget saved searches, mirrors and covers | — |
 | Check for Updates Automatically | Check for plugin and curl updates at most once a day | On |
-| Go back to v… | Roll back to the version before the last update | — |
+| Choose Version | Install any version from v0.4 on, and stay on it: this turns off **Check for Updates Automatically** | The one installed |
 | Advanced → Encrypted DNS | Look sites up with Cloudflare's DNS over HTTPS instead of the network's DNS, which may be blocking them. Needs curl 7.62+ | Off |
 | Advanced → HTTP Proxy | KOReader's HTTP proxy, e.g. `http://proxy.example:8080`, used for everything | Off |
 | Advanced → Keep Mirrors For | How long site addresses are cached | 7 days |
 
 Hold a setting to see what it does. In the lists of languages and types, **Untick all** clears every tick, and tapping a heading ticks or unticks its whole group.
 
-<img width="350" alt="Choosing the download folder" src="docs/screenshots/18-settings-download-folder.png" /> <img width="350" alt="Preferred languages" src="docs/screenshots/19-settings-languages.png" /> <img width="350" alt="Preferred file types" src="docs/screenshots/20-settings-file-types.png" /> <img width="350" alt="Preferred book types" src="docs/screenshots/21-settings-book-types.png" /> <img width="350" alt="How long searches are kept" src="docs/screenshots/23-settings-cache.png" /> <img width="350" alt="Search results without covers" src="docs/screenshots/17-search-results-without-covers.png" />
+<img width="350" alt="Choosing the download folder" src="docs/screenshots/18-settings-download-folder.png" /> <img width="350" alt="Preferred languages" src="docs/screenshots/19-settings-languages.png" /> <img width="350" alt="Preferred file types" src="docs/screenshots/20-settings-file-types.png" /> <img width="350" alt="Preferred book types" src="docs/screenshots/21-settings-book-types.png" /> <img width="350" alt="How long searches are kept" src="docs/screenshots/23-settings-cache.png" /> <img width="350" alt="Search results without covers" src="docs/screenshots/17-search-results-without-covers.png" /> <img width="350" alt="Choosing a version to install" src="docs/screenshots/32-settings-version.png" />
 
 If a site has books but none match your languages and file types, KindleFetch says so and offers to change them, keep searching or choose other sites. Internet Archive only has EPUB, MOBI, PDF, DJVU, TXT, CBZ and CBR.
 

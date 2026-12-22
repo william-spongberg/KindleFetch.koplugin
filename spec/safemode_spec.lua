@@ -2,7 +2,7 @@ local helper = require("helper")
 
 -- what's left when an update doesn't work with this KOReader (it was gone, updates and all, until copied over USB)
 describe("SafeMode", function()
-    local plugin_path, registered, settings_path
+    local plugin_path, registered
 
     -- a version of Kindle Fetch that can't be loaded, as main.lua loads it
     local function loadBroken()
@@ -32,7 +32,6 @@ describe("SafeMode", function()
         helper.writeFile(plugin_path .. "/version.txt", "0.4\n")
         registered = {}
         helper.state.data_dir = helper.tmpdir("data")
-        settings_path = helper.state.data_dir .. "/settings/kindlefetch_settings.lua"
     end)
 
     after_each(function()
@@ -51,72 +50,36 @@ describe("SafeMode", function()
         assert.matches("See crash.log for where.$", helper.lastError())
     end)
 
-    it("goes back to the version installed before the last update", function()
-        helper.writeFile(plugin_path .. ".previous/main.lua", "-- v0.3")
-        helper.writeFile(plugin_path .. ".previous/version.txt", "0.3\n")
-        local go_back = loadBroken().sub_item_table[2]
-        assert.are.equal("Go back to v0.3", go_back.text)
-        assert.is_true(go_back.enabled)
+    it("offers to install another version", function()
+        local asked = 0
+        helper.stub("updater.pluginupdater", {
+            chooseVersion = function()
+                asked = asked + 1
+            end,
+        })
+        local item = loadBroken().sub_item_table[2]
+        assert.are.equal("Choose another version", item.text)
+        item.callback()
 
-        go_back.callback()
-        helper.lastShown().ok_callback()
-        assert.are.equal("-- v0.3", helper.readFile(plugin_path .. "/main.lua"))
-        assert.are.same(
-            { "Kindle Fetch has gone back to v0.3, which KOReader will use once it restarts." },
-            helper.state.restart_prompts
-        )
+        assert.are.equal(1, asked)
+        assert.is_nil(helper.lastError())
     end)
 
-    -- which the version gone back to would otherwise offer the next day
-    it("doesn't have the version that can't start offered again", function()
-        helper.writeFile(plugin_path .. ".previous/main.lua", "-- v0.3")
-        helper.writeFile(plugin_path .. ".previous/version.txt", "0.3\n")
-        helper.state.settings_files[settings_path] = { skipped_version = "0.2", preferred_languages = { "fr" } }
-        loadBroken().sub_item_table[2].callback()
-        assert.are.equal("0.2", helper.state.settings_files[settings_path].skipped_version)
-        helper.lastShown().ok_callback()
-
-        assert.are.same(
-            { skipped_version = "0.4", preferred_languages = { "fr" } },
-            helper.state.settings_files[settings_path]
-        )
-    end)
-
-    it("goes back even when the settings can't be saved", function()
-        helper.writeFile(plugin_path .. ".previous/main.lua", "-- v0.3")
-        helper.writeFile(plugin_path .. ".previous/version.txt", "0.3\n")
-        helper.stubs.luasettings.open = function()
-            error("settings folder not found")
+    it("says where to get one when the updater doesn't work either", function()
+        package.loaded["updater.pluginupdater"] = nil
+        package.preload["updater.pluginupdater"] = function()
+            error("module 'util.request' not found")
         end
+        finally(function()
+            package.preload["updater.pluginupdater"] = nil
+        end)
         loadBroken().sub_item_table[2].callback()
-        helper.lastShown().ok_callback()
 
-        assert.are.equal("-- v0.3", helper.readFile(plugin_path .. "/main.lua"))
-        assert.are.equal(1, #helper.state.restart_prompts)
-    end)
-
-    -- which put the version that can't start back, while saying it had gone back
-    it("only offers the restart when tapped again before restarting", function()
-        helper.writeFile(plugin_path .. ".previous/main.lua", "-- v0.3")
-        helper.writeFile(plugin_path .. ".previous/version.txt", "0.3\n")
-        local menu = loadBroken()
-        menu.sub_item_table[2].callback()
-        helper.lastShown().ok_callback()
-        local shown = #helper.state.shown
-        menu.sub_item_table[2].callback()
-        -- and from the menu of a book opened since
-        local go_back = loadBroken().sub_item_table[2]
-        assert.are.equal("Go back to v0.3", go_back.text)
-        go_back.callback()
-
-        assert.are.equal(shown, #helper.state.shown)
-        assert.are.equal("-- v0.3", helper.readFile(plugin_path .. "/main.lua"))
-        assert.are.equal(3, #helper.state.restart_prompts)
-    end)
-
-    it("can't go back when no version is kept from before", function()
-        local go_back = loadBroken().sub_item_table[2]
-        assert.are.equal("Go back to the version before", go_back.text)
-        assert.is_false(go_back.enabled)
+        assert.are.equal(
+            "Kindle Fetch can't install another version. Copy one over USB instead, from "
+                .. "github.com/william-spongberg/KindleFetch.koplugin/releases",
+            helper.lastError()
+        )
+        assert.is_truthy(helper.logged("err", "^could not list the versions to choose from:.*util.request"))
     end)
 end)

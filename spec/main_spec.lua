@@ -8,7 +8,7 @@ describe("KindleFetch", function()
     local site_results
     -- whether Z-Library is logged into, and what to do once the login dialog shown since has logged in
     local zlib_logged_in, zlib_logins
-    local cancelled_downloads, curl_check_user_requested, leftovers_removed
+    local cancelled_downloads, curl_check_user_requested, leftovers_removed, kept_removed
     -- how many times the libraries in the settings were opened (see SettingsPage:changeLibraries)
     local libraries_shown
     -- the downloads the downloader says are in progress, and those it was asked to show the progress of
@@ -481,6 +481,7 @@ describe("KindleFetch", function()
         })
         helper.stub("cache.covercache", {})
         leftovers_removed = 0
+        kept_removed = 0
         can_use_encrypted_dns = true
         helper.stub("util.curlversion", {
             getVersion = function()
@@ -502,6 +503,9 @@ describe("KindleFetch", function()
             end,
         })
         helper.stub("updater.pluginupdater", {
+            removeKeptVersion = function()
+                kept_removed = kept_removed + 1
+            end,
             checkForUpdates = function(user_requested)
                 checks.plugin = checks.plugin + 1
                 checks.user_requested = user_requested
@@ -594,6 +598,13 @@ describe("KindleFetch", function()
         it("keeps them while the version stays the same", function()
             openUI()
             assert.are.same({ search = 0, mirrors = 0 }, cleared)
+        end)
+
+        -- as updating with v0.8 or v0.9 kept one to go back to, where any version can be chosen in the settings now
+        it("removes the version kept from before, once per session", function()
+            openUI()
+            openUI()
+            assert.are.equal(1, kept_removed)
         end)
 
         it("only checks once per session", function()
@@ -826,13 +837,6 @@ describe("KindleFetch", function()
                 openUI():addToMainMenu(menu_items)
                 assert.are.equal("search", menu_items.kindlefetch.sorting_hint)
             end)
-        end)
-
-        -- which is in the settings (see SettingsPage:goBack)
-        it("doesn't offer to go back to the version before", function()
-            helper.writeFile(plugin_dir .. ".previous/main.lua", "-- v0.3")
-            helper.writeFile(plugin_dir .. ".previous/version.txt", "0.3\n")
-            assert.is_nil(menuItem(openUI(), "Go back to v0.3"))
         end)
 
         -- where a download that was hidden can be shown again, without finding its book again

@@ -19,9 +19,8 @@ local LogUtil = require("util.logutil")
 local ProxyUtil = require("util.proxyutil")
 local CurlVersion = require("util.curlversion")
 local StringUtil = require("util.stringutil")
-local PathUtil = require("util.pathutil")
 local Diagnostics = require("ui.diagnostics")
-local Rollback = require("updater.rollback")
+local PluginUpdater = require("updater.pluginupdater")
 local T = require("ffi/util").template
 local _ = require("gettext")
 local N_ = _.ngettext
@@ -165,7 +164,7 @@ function SettingsPage:settingsItems()
         describeChosen(KindleFetchSettings:getAvailableBookTypes(), KindleFetchSettings:getPreferredBookTypes())
     local search_cache_days = KindleFetchSettings:getSearchCacheExpiryDays()
 
-    local items = {
+    return {
         {
             text = _("Preferred Languages"),
             mandatory = fitValue(languages),
@@ -248,29 +247,28 @@ function SettingsPage:settingsItems()
                 this:changeCheckForUpdates()
             end,
         },
-    }
-
-    -- the version installed before the last update, while it's kept, in case this one doesn't work on this device
-    local plugin_path = PathUtil.getPluginPath()
-    local previous_version = Rollback.goneBackTo(plugin_path) or Rollback.previousVersion(plugin_path)
-    if previous_version then
-        table.insert(items, {
-            text = T(_("Go back to v%1"), previous_version),
-            help_text = _("Put back the version from before the last update, if this one doesn't work well for you."),
+        {
+            text = _("Choose Version"),
+            mandatory = fitValue("v" .. (Diagnostics.version() or "?")),
+            help_text = _(
+                "Install any version of Kindle Fetch, such as an older one that works better for you. It then stops "
+                    .. "checking for updates automatically, to stay on the one you chose."
+            ),
             callback = function()
-                this:goBack()
+                PluginUpdater.chooseVersion(function()
+                    this:refresh()
+                end)
             end,
-        })
-    end
-    table.insert(items, {
-        text = _("Advanced"),
-        help_text = _("How Kindle Fetch reaches the sites, which only some networks need changed."),
-        callback = function()
-            this.advanced_menu = this:newMenu(_("Advanced"), this:advancedItems())
-            UIManager:show(this.advanced_menu)
-        end,
-    })
-    return items
+        },
+        {
+            text = _("Advanced"),
+            help_text = _("How Kindle Fetch reaches the sites, which only some networks need changed."),
+            callback = function()
+                this.advanced_menu = this:newMenu(_("Advanced"), this:advancedItems())
+                UIManager:show(this.advanced_menu)
+            end,
+        },
+    }
 end
 
 -- the settings for the network, which few need
@@ -315,43 +313,6 @@ function SettingsPage:advancedItems()
             end,
         },
     }
-end
-
--- go back to the version installed before the last update (see Rollback), once KOReader has restarted
-function SettingsPage:goBack()
-    local plugin_path = PathUtil.getPluginPath()
-    local function askForRestart(version)
-        UIManager:askForRestart(
-            T(_("Kindle Fetch has gone back to v%1, which KOReader will use once it restarts."), version)
-        )
-    end
-    -- rather than swapping them again, which would put back the version just left
-    local gone_back_to = Rollback.goneBackTo(plugin_path)
-    if gone_back_to then
-        askForRestart(gone_back_to)
-        return
-    end
-
-    local previous_version = Rollback.previousVersion(plugin_path) or "?"
-    local current_version = Diagnostics.version() or "?"
-    UIManager:show(ConfirmBox:new {
-        text = T(
-            _("Go back to Kindle Fetch v%1? v%2, the version installed now, is kept to go forward to again."),
-            previous_version,
-            current_version
-        ),
-        ok_text = _("Go back"),
-        ok_callback = function()
-            local ok, err = Rollback.goBack(plugin_path)
-            if not ok then
-                NotifyUtil.error(T(_("Going back failed: %1"), err))
-                return
-            end
-            -- so it isn't offered again every day, only when asked to check for updates
-            KindleFetchSettings:setSkippedVersion(current_version)
-            askForRestart(previous_version)
-        end,
-    })
 end
 
 function SettingsPage:showSettings()

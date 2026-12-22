@@ -253,14 +253,14 @@ for _, layout in ipairs(LAYOUTS) do
                     "Checking for updates failed: GitHub says: API rate limit exceeded for 203.0.113.7.",
                     helper.lastError()
                 )
-                assert.matches("API rate limit exceeded", helper.logged("warn", "^could not read the latest release"))
+                assert.matches("API rate limit exceeded", helper.logged("warn", "^could not read the releases"))
             end)
 
             it("gives up when the answer can't be read at all", function()
                 release_response = "<html>Bad gateway</html>"
                 checkForUpdates(true)
                 assert.are.equal(
-                    "Checking for updates failed: GitHub didn't answer with the latest release",
+                    "Checking for updates failed: GitHub didn't answer with the releases",
                     helper.lastError()
                 )
 
@@ -275,7 +275,7 @@ for _, layout in ipairs(LAYOUTS) do
                 helper.state.shown = {}
                 checkForUpdates(true)
                 assert.are.equal(
-                    "Checking for updates failed: GitHub didn't answer with the latest release",
+                    "Checking for updates failed: GitHub didn't answer with the releases",
                     helper.lastError()
                 )
             end)
@@ -490,15 +490,23 @@ for _, layout in ipairs(LAYOUTS) do
                 )
             end)
 
-            -- in case the new version doesn't work on this device (see Rollback)
-            it("keeps the version installed before to go back to, in place of any kept before", function()
-                helper.writeFile(plugin_path .. "/main.lua", "-- v0.3\n")
-                helper.writeFile(plugin_path .. ".previous/version.txt", "0.2\n")
+            -- as any release can be installed instead (see chooseVersion)
+            it("doesn't keep the version installed before", function()
+                acceptUpdate()
+                assert.is_false(helper.exists(plugin_path .. ".previous"))
+            end)
+
+            -- which a plugin linked to where it's worked on has all its code behind
+            it("leaves what the installed plugin links to alone", function()
+                local linked = helper.abs(helper.tmpdir("checkout"))
+                helper.writeFile(linked .. "/version.txt", "0.3\n")
+                helper.run("rm -rf " .. helper.quote(plugin_path))
+                helper.run(string.format("ln -s %s %s", helper.quote(linked), helper.quote(plugin_path)))
                 acceptUpdate()
 
-                assert.are.equal("0.3\n", helper.readFile(plugin_path .. ".previous/version.txt"))
-                assert.is_true(helper.exists(plugin_path .. ".previous/util/pathutil.lua"))
-                assert.are.equal("0.3", require("updater.rollback").previousVersion(plugin_path))
+                assert.are.equal("-- v0.4\n", helper.readFile(plugin_path .. "/main.lua"))
+                assert.are.equal("0.3\n", helper.readFile(linked .. "/version.txt"))
+                assert.is_false(helper.exists(plugin_path .. ".backup"))
             end)
 
             it("cleans up the backup and downloaded files", function()
@@ -723,6 +731,178 @@ for _, layout in ipairs(LAYOUTS) do
                 -- with what unzip said, for crash.log
                 assert.matches("^Updating Kindle Fetch failed: it couldn't be unzipped %(.+%)", helper.lastError())
                 assert.is_truthy(helper.logged("warn", "^could not unzip the release:"))
+            end)
+        end)
+
+        describe("chooseVersion", function()
+            local RELEASES_URL = "https://api.github.com/repos/william-spongberg/KindleFetch.koplugin/releases"
+                .. "?per_page=100"
+            local installs, installed_url, releases_answer, releases_err
+
+            local function release(tag, date, notes)
+                return { tag_name = tag, published_at = date and date .. "T04:22:23Z", body = notes }
+            end
+
+            -- list the versions, and choose one
+            local function choose(text)
+                PluginUpdater.chooseVersion(function()
+                    installs = installs + 1
+                end)
+                local menu = helper.lastShown()
+                for _, item in ipairs(text and menu.item_table or {}) do
+                    if item.text == text then
+                        item.callback()
+                    end
+                end
+                return menu, helper.lastShown()
+            end
+
+            before_each(function()
+                local build_dir = helper.tmpdir("release")
+                helper.writeFile(build_dir .. "/kindlefetch.koplugin/main.lua", "-- v0.4\n")
+                helper.run("cd " .. helper.quote(build_dir) .. " && zip -qr release.zip kindlefetch.koplugin")
+                helper.writeFile(plugin_path .. "/version.txt", "0.9\n")
+                installs, installed_url, releases_err = 0, nil, nil
+                downloadRelease = function(url, filepath)
+                    installed_url = url
+                    helper.run(string.format("cp %s/release.zip %s", helper.quote(build_dir), helper.quote(filepath)))
+                    return true
+                end
+                -- out of order, as after a fix to an older version
+                releases_answer = require("dkjson").encode({
+                    release("v0.9", "2026-12-04", "New things"),
+                    release("v0.4", "2026-09-30", "## Fixes\r\n- fixed updates on android"),
+                    release("v0.10", "2026-12-24"),
+                    release("nightly"),
+                    release("v0.3", "2026-07-19"),
+                    release("v0.1", "2026-07-06"),
+                })
+                require("util.httputil").getBody = function(url)
+                    assert.are.equal(RELEASES_URL, url)
+                    return releases_answer, releases_err
+                end
+            end)
+
+            -- the ones before v0.4 offer updates whatever's set, or can't be changed for another version again
+            it("lists the releases from v0.4 on, newest first, with when each came out", function()
+                local menu = choose()
+                local listed = {}
+                for _, item in ipairs(menu.item_table) do
+                    table.insert(listed, { item.text, item.mandatory })
+                end
+                assert.are.equal("Choose Version", menu.title)
+                assert.is_true(menu.covers_fullscreen)
+                assert.are.same({
+                    { "v0.10", "2026-12-24" },
+                    { "v0.9 (installed)", "2026-12-04" },
+                    { "v0.4", "2026-09-30" },
+                }, listed)
+            end)
+
+            it("shows a version's notes before installing it, and that it's stayed on", function()
+                local _, dialog = choose("v0.4")
+                assert.are.equal("Install Kindle Fetch v0.4?", dialog.title)
+                assert.are.equal(
+                    "Kindle Fetch v0.9 is installed. Once you install v0.4 it stays on that, as checking for updates "
+                        .. "automatically is turned off.\n\nFixes\n• fixed updates on android",
+                    dialog.input
+                )
+                dialog.buttons[1][1].callback()
+
+                assert.are.equal("Cancel", dialog.buttons[1][1].text)
+                assert.is_true(helper.wasClosed(dialog))
+                assert.is_nil(installed_url)
+                assert.is_true(Settings:getCheckForUpdates())
+                assert.is_nil(Settings:getSkippedVersion())
+            end)
+
+            it("installs the version chosen, and stops checking for updates automatically", function()
+                local menu, dialog = choose("v0.4")
+                assert.are.equal("Install", dialog.buttons[1][2].text)
+                dialog.buttons[1][2].callback()
+
+                assert.are.equal(
+                    "https://github.com/william-spongberg/KindleFetch.koplugin/releases/download/v0.4/"
+                        .. "kindlefetch.koplugin.zip",
+                    installed_url
+                )
+                assert.are.equal("-- v0.4\n", helper.readFile(plugin_path .. "/main.lua"))
+                assert.are.equal("0.4", helper.readFile(plugin_path .. "/version.txt"))
+                assert.is_false(Settings:getCheckForUpdates())
+                assert.are.equal(1, installs)
+                assert.is_true(helper.wasClosed(menu))
+                assert.are.same(
+                    { "Kindle Fetch v0.4 is installed, which KOReader will use once it restarts." },
+                    helper.state.restart_prompts
+                )
+            end)
+
+            it("keeps the installed version, and checking for updates, when it can't be installed", function()
+                downloadRelease = function()
+                    return nil, "request timed out"
+                end
+                local menu, dialog = choose("v0.4")
+                dialog.buttons[1][2].callback()
+
+                assert.are.equal(
+                    "Installing Kindle Fetch failed: it couldn't be downloaded (request timed out)",
+                    helper.lastError()
+                )
+                assert.are.equal("0.9\n", helper.readFile(plugin_path .. "/version.txt"))
+                assert.is_true(Settings:getCheckForUpdates())
+                assert.are.equal(0, installs)
+                assert.is_false(helper.wasClosed(menu))
+                assert.are.same({}, helper.state.restart_prompts)
+            end)
+
+            it("says why the versions can't be listed", function()
+                releases_answer, releases_err = nil, "couldn't connect"
+                choose()
+                assert.are.equal("Looking up Kindle Fetch's versions failed: couldn't connect", helper.lastError())
+
+                releases_answer, releases_err = '{"message": "API rate limit exceeded"}', nil
+                choose()
+                assert.are.equal(
+                    "Looking up Kindle Fetch's versions failed: GitHub says: API rate limit exceeded",
+                    helper.lastError()
+                )
+            end)
+
+            it("says nothing more once called off", function()
+                releases_answer, releases_err = nil, require("util.httputil").CANCELLED
+                choose()
+                assert.is_nil(helper.lastError())
+            end)
+
+            it("isn't done on a computer, which updates aren't either", function()
+                helper.stubs.device.isSDL = function()
+                    return true
+                end
+                PluginUpdater.chooseVersion()
+                assert.are.equal("Kindle Fetch can't change its version on a computer", helper.lastNotification())
+            end)
+        end)
+
+        -- by v0.8 and v0.9, to go back to
+        describe("removeKeptVersion", function()
+            it("removes the version kept from before an update", function()
+                helper.writeFile(plugin_path .. ".previous/util/pathutil.lua", "-- v0.8")
+                helper.writeFile(plugin_path .. ".swap/main.lua", "-- v0.8")
+                PluginUpdater.removeKeptVersion()
+
+                assert.is_false(helper.exists(plugin_path .. ".previous"))
+                assert.is_false(helper.exists(plugin_path .. ".swap"))
+                assert.are.equal("0.3\n", helper.readFile(plugin_path .. "/version.txt"))
+            end)
+
+            it("leaves what a kept link leads to alone", function()
+                local linked = helper.abs(helper.tmpdir("checkout"))
+                helper.writeFile(linked .. "/main.lua", "-- being worked on")
+                helper.run(string.format("ln -s %s %s", helper.quote(linked), helper.quote(plugin_path .. ".previous")))
+                PluginUpdater.removeKeptVersion()
+
+                assert.is_false(helper.exists(plugin_path .. ".previous"))
+                assert.are.equal("-- being worked on", helper.readFile(linked .. "/main.lua"))
             end)
         end)
     end)

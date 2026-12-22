@@ -127,7 +127,7 @@ It runs the tests, bumps `version.txt`, tags the release, and publishes `kindlef
 kindlefetch.koplugin/
 ├── main.lua              # Entry point: loads the plugin, falling back to safe mode if it fails to start
 ├── kindlefetch.lua       # Menus, running searches, downloading and opening books
-├── safemode.lua          # Minimal menu shown when the plugin can't start, offering to roll back
+├── safemode.lua          # Minimal menu shown when the plugin can't start, offering other versions
 ├── _meta.lua             # Plugin metadata
 ├── settings/
 │   ├── settings.lua          # Persistent preferences
@@ -170,9 +170,8 @@ kindlefetch.koplugin/
 │   ├── urlcache.lua          # Mirror addresses (7 days)
 │   └── covercache.lua        # Covers on disk (500 entries)
 ├── updater/
-│   ├── pluginupdater.lua     # Updates from GitHub releases
-│   ├── curlupdater.lua       # Installs static curl 8.21.0 on Kindles
-│   └── rollback.lua          # Keeps the previous version to roll back to
+│   ├── pluginupdater.lua     # Updates from GitHub releases, or installs any of them
+│   └── curlupdater.lua       # Installs static curl 8.21.0 on Kindles
 └── util/
     ├── httputil.lua          # Fetches pages and files, picking a transport
     ├── curltransport.lua     # Transport: curl in the background
@@ -251,7 +250,8 @@ A library's login is only sent to its own host and the one its catalogue names f
 ### Updates
 
 - At most once a day while connected (or from **Check for updates**), the latest release is fetched from GitHub in the background. Without a usable curl, this only happens on a manual check, as KOReader's HTTP would block it.
-- Plugin updates show release notes, unzip next to the plugin, and keep the previous version for **Go back to v…**. If a new version can't start, safe mode offers to roll back.
+- Plugin updates show release notes and unzip next to the plugin, putting the installed version back if that fails.
+- **Choose Version** lists the releases on GitHub. Installing one turns automatic checks off, so it isn't offered an update. Versions before v0.4 aren't listed: v0.3 offers updates regardless, and v0.1 and v0.2 can't update. If Kindle Fetch can't start, safe mode offers the same list.
 - On Kindles with curl older than 8.21.0, KindleFetch offers a static build. It downloads it with KOReader's HTTP, verifies it is the released build and that it runs, then replaces the old one.
 - **Skip this version** only offers it again on a manual check. Closing the offer to update leaves it for the next day.
 

@@ -1,8 +1,11 @@
 local Device = require("device")
 local UIManager = require("ui/uimanager")
 local InputDialog = require("ui/widget/inputdialog")
+local Menu = require("ui/widget/menu")
 local JSON = require("json")
 local lfs = require("libs/libkoreader-lfs")
+local NetworkMgr = require("ui/network/manager")
+local BackgroundTask = require("ui.backgroundtask")
 local FileUtil = require("util.fileutil")
 local CurlUtil = require("util.curlutil")
 local CurlVersion = require("util.curlversion")
@@ -16,7 +19,7 @@ local PathUtil = require("util.pathutil")
 local ShellUtil = require("util.shellutil")
 local KindleFetchSettings = require("settings.settings")
 local Guard = require("util.guard")
-local Rollback = require("updater.rollback")
+local Screen = Device.screen
 local T = require("ffi/util").template
 local _ = require("gettext")
 
@@ -30,26 +33,33 @@ local REPO_DOWNLOAD_URL = GITHUB_URL .. REPO_NAME
 local POLL_INTERVAL = 0.5
 -- KOReader is in use while the latest release is looked up, so don't keep at it for long
 local CHECK_MAX_TIME = 15
+-- the oldest version to choose from (see chooseVersion), as v0.3 can't be told not to offer updates, and nothing before
+-- it can be changed for another
+local OLDEST_VERSION = VersionUtil.parseVersion("0.4")
 
 local PluginUpdater = {}
 
 -- the check for updates going on, if there is one, so another isn't started meanwhile (they wrote the same file)
 local checking
 
--- the version and release notes in github's description of the latest release, or nil and why not
-local function parseUpdateInfo(output)
-    local ok, release = pcall(JSON.decode, output)
-    if not ok or type(release) ~= "table" or type(release.tag_name) ~= "string" then
-        -- e.g. GitHub's rate limit, which says so
-        LogUtil.warn("could not read the latest release from GitHub:", output:gsub("%s+", " "):sub(1, 300))
-        local message = ok and type(release) == "table" and type(release.message) == "string" and release.message
-        return nil, message and T(_("GitHub says: %1"), message) or _("GitHub didn't answer with the latest release")
+-- github's answer decoded, being a release or a list of them, or nil and why it isn't
+local function decodeAnswer(output)
+    local ok, answer = pcall(JSON.decode, output)
+    if ok and type(answer) == "table" and (answer.tag_name or answer[1]) then
+        return answer
     end
-    local tag = release.tag_name:gsub("^v", "")
+    -- e.g. GitHub's rate limit, which says so
+    LogUtil.warn("could not read the releases from GitHub:", output:gsub("%s+", " "):sub(1, 300))
+    local message = ok and type(answer) == "table" and type(answer.message) == "string" and answer.message
+    return nil, message and T(_("GitHub says: %1"), message) or _("GitHub didn't answer with the releases")
+end
 
+-- the version, release notes and date in github's description of a release, or nil and why not
+local function parseRelease(release)
+    local tag = tostring(release.tag_name):gsub("^v", "")
     local version = VersionUtil.parseVersion(tag)
     if not version then
-        LogUtil.warn("could not read the version of the latest release, tagged", tag)
+        LogUtil.warn("could not read the version of the release tagged", tag)
         return nil, T(_("the latest release's version can't be read (%1)"), tag)
     end
 
@@ -57,7 +67,17 @@ local function parseUpdateInfo(output)
         version = version,
         -- a release without notes has null here, which isn't a string once read
         notes = type(release.body) == "string" and release.body or nil,
+        date = type(release.published_at) == "string" and release.published_at:match("^%d+%-%d+%-%d+") or nil,
     }
+end
+
+-- the latest release, from github's answer when asked for it, or nil and why not
+local function parseUpdateInfo(output)
+    local release, err = decodeAnswer(output)
+    if not release then
+        return nil, err
+    end
+    return parseRelease(release)
 end
 
 -- look up the latest release in the background, as KOReader is in use, calling callback with it, or nil and why not
@@ -194,7 +214,15 @@ local function extract(zip_path, folder)
     return true
 end
 
--- install the zip in place of the plugin, putting the old one back if that fails, else keeping it (see Rollback)
+-- remove a copy of the plugin kept beside it, only the link where it's one, not what it links to (as in development)
+local function removeCopy(path)
+    if lfs.symlinkattributes(path, "mode") == "link" then
+        return os.remove(path)
+    end
+    return FileUtil.removeDir(path)
+end
+
+-- install the zip in place of the plugin, putting the old one back if that fails
 local function installPluginRelease(plugin_path, zip_path, version_str)
     LogUtil.info("installing KindleFetch from", zip_path, "to", plugin_path)
 
@@ -218,7 +246,7 @@ local function installPluginRelease(plugin_path, zip_path, version_str)
             LogUtil.warn("could not write", extracted .. "/version.txt:", write_err)
         end
 
-        FileUtil.removeDir(backup)
+        removeCopy(backup)
         local moved, move_err = os.rename(plugin_path, backup)
         if not moved then
             LogUtil.warn("could not move", plugin_path, "aside to", backup .. ":", move_err)
@@ -226,13 +254,9 @@ local function installPluginRelease(plugin_path, zip_path, version_str)
         else
             moved, move_err = os.rename(extracted, plugin_path)
             if moved then
-                -- in place of any kept before, in case the new version doesn't work on this device
-                local previous = Rollback.previousPath(plugin_path)
-                FileUtil.removeDir(previous)
-                local kept, keep_err = os.rename(backup, previous)
-                if not kept then
-                    LogUtil.warn("could not keep", backup, "as", previous, "to go back to:", keep_err)
-                    FileUtil.removeDir(backup)
+                local removed, remove_err = removeCopy(backup)
+                if not removed then
+                    LogUtil.warn("could not remove the version before from", backup .. ":", remove_err)
                 end
             else
                 LogUtil.warn("could not move", extracted, "to", plugin_path .. ":", move_err)
@@ -290,19 +314,31 @@ local function plainNotes(notes)
     return table.concat(lines, "\n")
 end
 
-local function promptPluginUpdate(plugin_path, installed_version, available_update)
-    local message = T(
-        _("Kindle Fetch v%1 is installed.\nNew version available: v%2\n\n%3\n\nUpdate Kindle Fetch now?"),
-        installed_version,
-        available_update.version.str,
-        plainNotes(available_update.notes)
-    )
+-- download and install version_str, saying failed (with why as %1) if that goes wrong, else calling on_installed
+local function install(version_str, failed, on_installed)
+    local ok, err = updatePlugin(PathUtil.getPluginPath(), version_str)
+    if not ok then
+        NotifyUtil.error(T(failed, err))
+        return
+    end
+    on_installed()
+end
 
-    LogUtil.debug("showing update message:", message)
-
+-- ask whether to install a release, in message, which has its notes, so it can be scrolled. each button closes it first
+local function askToInstall(title, message, decline_text, on_declined, install_text, on_accepted)
+    LogUtil.debug("asking:", message)
     local confirm_dialog
+    local function button(text, callback)
+        return {
+            text = text,
+            callback = function()
+                UIManager:close(confirm_dialog)
+                callback()
+            end,
+        }
+    end
     confirm_dialog = InputDialog:new {
-        title = _("Update Kindle Fetch?"),
+        title = title,
         input_type = "text",
         input = message,
         readonly = true,
@@ -311,41 +347,37 @@ local function promptPluginUpdate(plugin_path, installed_version, available_upda
             UIManager:close(self)
             return true
         end,
-        buttons = {
-            {
-                {
-                    text = _("Skip this version"),
-                    callback = function()
-                        UIManager:close(confirm_dialog)
-                        LogUtil.info("KindleFetch update declined")
-                        -- so this release isn't offered again every day, only when asked to check
-                        KindleFetchSettings:setSkippedVersion(available_update.version.str)
-                    end,
-                },
-                {
-                    text = _("Update"),
-                    callback = function()
-                        UIManager:close(confirm_dialog)
-                        local version_str = available_update.version.str
-                        local ok, err = updatePlugin(plugin_path, version_str)
-                        if not ok then
-                            NotifyUtil.error(T(_("Updating Kindle Fetch failed: %1"), err))
-                            return
-                        end
-                        -- KOReader loads plugins as it starts, so ask to restart, not a notification gone in seconds
-                        UIManager:askForRestart(
-                            T(
-                                _("Kindle Fetch has updated to v%1, which KOReader will use once it restarts."),
-                                version_str
-                            )
-                        )
-                    end,
-                },
-            },
-        },
+        buttons = { { button(decline_text, on_declined), button(install_text, on_accepted) } },
     }
-
     UIManager:show(confirm_dialog)
+end
+
+local function promptPluginUpdate(installed_version, available_update)
+    local version_str = available_update.version.str
+    askToInstall(
+        _("Update Kindle Fetch?"),
+        T(
+            _("Kindle Fetch v%1 is installed.\nNew version available: v%2\n\n%3\n\nUpdate Kindle Fetch now?"),
+            installed_version,
+            version_str,
+            plainNotes(available_update.notes)
+        ),
+        _("Skip this version"),
+        function()
+            LogUtil.info("KindleFetch update declined")
+            -- so this release isn't offered again every day, only when asked to check
+            KindleFetchSettings:setSkippedVersion(version_str)
+        end,
+        _("Update"),
+        function()
+            install(version_str, _("Updating Kindle Fetch failed: %1"), function()
+                -- KOReader loads plugins as it starts, so ask to restart, not a notification gone in seconds
+                UIManager:askForRestart(
+                    T(_("Kindle Fetch has updated to v%1, which KOReader will use once it restarts."), version_str)
+                )
+            end)
+        end
+    )
 end
 
 -- offer to update if there's a new version, saying how it went if asked to check, returning before the check is over
@@ -370,9 +402,7 @@ function PluginUpdater.checkForUpdates(user_requested)
     local check = { user_requested = user_requested }
     checking = check
 
-    local plugin_path = PathUtil.getPluginPath()
-
-    local installed_version = getInstalledVersion(plugin_path)
+    local installed_version = getInstalledVersion(PathUtil.getPluginPath())
     if not installed_version then
         LogUtil.warn("could not determine installed version, setting to 0.0.0")
         installed_version = VersionUtil.parseVersion("0.0.0")
@@ -414,8 +444,131 @@ function PluginUpdater.checkForUpdates(user_requested)
         end
 
         LogUtil.info("offering to update KindleFetch to", repo_update.version.str)
-        promptPluginUpdate(plugin_path, installed_version.str, repo_update)
+        promptPluginUpdate(installed_version.str, repo_update)
     end)
+end
+
+-- ask to install a release chosen, which Kindle Fetch then stays on, rather than offering to update from it every day
+local function promptChosen(release, installed_version, on_installed)
+    local version_str = release.version.str
+    askToInstall(
+        T(_("Install Kindle Fetch v%1?"), version_str),
+        T(
+            _(
+                "Kindle Fetch v%1 is installed. Once you install v%2 it stays on that, as checking for updates "
+                    .. "automatically is turned off.\n\n%3"
+            ),
+            installed_version,
+            version_str,
+            plainNotes(release.notes)
+        ),
+        _("Cancel"),
+        function() end,
+        _("Install"),
+        function()
+            install(version_str, _("Installing Kindle Fetch failed: %1"), function()
+                local saved, err = KindleFetchSettings:setCheckForUpdates(false)
+                if not saved then
+                    NotifyUtil.error(err)
+                end
+                on_installed()
+                UIManager:askForRestart(
+                    T(_("Kindle Fetch v%1 is installed, which KOReader will use once it restarts."), version_str)
+                )
+            end)
+        end
+    )
+end
+
+-- the releases to choose from in github's list of them, newest first, or nil and why not
+local function parseReleases(output)
+    local answer, err = decodeAnswer(output)
+    if not answer then
+        return nil, err
+    end
+    local releases = {}
+    for __, description in ipairs(answer) do
+        local release = parseRelease(description)
+        if release and VersionUtil.compareVersions(release.version, OLDEST_VERSION) >= 0 then
+            table.insert(releases, release)
+        end
+    end
+    table.sort(releases, function(a, b)
+        return VersionUtil.compareVersions(a.version, b.version) > 0
+    end)
+    return releases
+end
+
+-- list the releases on GitHub, to install any of them, calling on_installed (where given) once one is
+function PluginUpdater.chooseVersion(on_installed)
+    if Device:isSDL() then
+        NotifyUtil.info(_("Kindle Fetch can't change its version on a computer"))
+        return
+    end
+
+    local installed = getInstalledVersion(PathUtil.getPluginPath())
+    local function show(releases)
+        local size = Screen:getSize()
+        local menu
+        local items = {}
+        for __, release in ipairs(releases) do
+            local is_installed = installed and VersionUtil.compareVersions(release.version, installed) == 0
+            table.insert(items, {
+                text = T(is_installed and _("v%1 (installed)") or "v%1", release.version.str),
+                mandatory = release.date,
+                callback = function()
+                    promptChosen(release, installed and installed.str or "?", function()
+                        UIManager:close(menu)
+                        if on_installed then
+                            on_installed()
+                        end
+                    end)
+                end,
+            })
+        end
+        menu = Menu:new {
+            title = _("Choose Version"),
+            item_table = items,
+            covers_fullscreen = true,
+            is_borderless = true,
+            -- (see SettingsPage:newMenu for these two)
+            is_popout = false,
+            _sui_keep_homescreen = true,
+            width = size.w,
+            height = size.h,
+        }
+        UIManager:show(menu)
+    end
+
+    NetworkMgr:runWhenConnected(function()
+        BackgroundTask.withMessage("looking up the releases", _("Looking up Kindle Fetch's versions..."), function()
+            return HttpUtil.getBody(REPO_VERSION_URL .. "/releases?per_page=100")
+        end, function(body, err)
+            if err == HttpUtil.CANCELLED then
+                return
+            end
+            local releases
+            if body then
+                releases, err = parseReleases(body)
+            end
+            if not releases then
+                NotifyUtil.error(T(_("Looking up Kindle Fetch's versions failed: %1"), err))
+                return
+            end
+            show(releases)
+        end)
+    end)
+end
+
+-- remove the version from before the last update, which updating with v0.8 or v0.9 kept beside the plugin to go back to
+function PluginUpdater.removeKeptVersion()
+    for __, suffix in ipairs({ ".previous", ".swap" }) do
+        local kept = PathUtil.getPluginPath() .. suffix
+        if lfs.symlinkattributes(kept, "mode") then
+            LogUtil.info("removing", kept .. ", which was kept to go back to")
+            removeCopy(kept)
+        end
+    end
 end
 
 return PluginUpdater

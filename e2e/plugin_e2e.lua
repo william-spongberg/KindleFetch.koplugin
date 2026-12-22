@@ -150,6 +150,29 @@ describe("KindleFetch", function()
         end
     end)
 
+    it("lists the versions there are to install, with the notes of the one chosen", function()
+        local Settings = require("settings.settings")
+        H.asDevice(function()
+            H.openMainMenu({ "Kindle Fetch", "Settings" })
+            H.tap(H.waitFor("the settings", 10, function()
+                return H.find(function(widget)
+                    return widget.text == "Choose Version" and widget.onTapSelect
+                end)
+            end))
+            H.tap(H.waitFor("the versions", 60, function()
+                return H.find(function(widget)
+                    return widget.text == "v0.8" and widget.onTapSelect
+                end)
+            end))
+        end)
+        H.shot("version-chosen")
+
+        -- never installing it from the tests
+        assert(H.findButton("Install"), "not asked whether to install it")
+        H.tapButton("Cancel")
+        H.eq(true, Settings:getCheckForUpdates(), "check for updates")
+    end)
+
     it("checks for updates when asked", function()
         local since = #H.notifications
         H.asDevice(function()
