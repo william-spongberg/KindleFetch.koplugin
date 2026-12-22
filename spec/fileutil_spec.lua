@@ -127,6 +127,13 @@ describe("FileUtil", function()
             assert.are.same({}, helper.readDir(dir))
         end)
 
+        it("says when it can't be written to, without the name of the file that's tried", function()
+            FileUtil.writeFile = function(path)
+                return nil, path .. ": Permission denied"
+            end
+            assert.are.same({ nil, "it can't be written to (Permission denied)" }, { FileUtil.checkWritableDir(dir) })
+        end)
+
         -- when an empty file can still be written
         it("says when it's full", function()
             local writeFile = FileUtil.writeFile

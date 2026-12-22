@@ -545,7 +545,7 @@ function Transfer:poll()
             percentage,
             stalled and T(_("Stalled at %1%, retrying..."), math.floor(percentage * 100))
                 or string.format(
-                    "%d%% · %s / %s",
+                    _("%d%% · %s / %s"),
                     math.floor(percentage * 100),
                     sizeText(bytes_downloaded, total_size, true),
                     sizeText(total_size, total_size)

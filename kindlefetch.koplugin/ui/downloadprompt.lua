@@ -481,8 +481,8 @@ function DownloadPrompt:buildContent()
         TextBoxWidget:new {
             width = self.content_width,
             face = LABEL_FACE,
-            text = _("Download to"),
-            fgcolor = LABEL_COLOR,
+            text = self:folderLabel(),
+            fgcolor = self:hasMissingFolder() and Blitbuffer.COLOR_BLACK or LABEL_COLOR,
         },
         VerticalSpan:new {
             width = Size.padding.small,
@@ -502,6 +502,17 @@ function DownloadPrompt:folder()
 end
 function DownloadPrompt:filename()
     return self.filepath:match("([^/]+)$") or ""
+end
+
+-- what's said above the folder, and why it isn't the one chosen in the settings, where that can't be found
+function DownloadPrompt:hasMissingFolder()
+    return KindleFetchSettings:getMissingDownloadDir() and self:folder() == KindleFetchSettings:getDownloadDir()
+end
+function DownloadPrompt:folderLabel()
+    if self:hasMissingFolder() then
+        return T(_("%1 can't be found, so download to"), BD.dirpath(KindleFetchSettings:getMissingDownloadDir()))
+    end
+    return _("Download to")
 end
 
 -- the folder the book is downloaded to, which can be tapped to choose another

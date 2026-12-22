@@ -785,10 +785,15 @@ function KindleFetchSettings:setZlibAccount(account)
 end
 
 -- download_dir, or the default while the folder saved can't be found, which is kept, as it may be back
+-- the download folder chosen, where it can't be found, e.g. with its SD card out, or nil
+function KindleFetchSettings:getMissingDownloadDir()
+    local download_dir = getSettingsFile():readSetting("download_dir")
+    return StringUtil.assertValidString(download_dir) and not FileUtil.isValidDirectory(download_dir) and download_dir
+        or nil
+end
 function KindleFetchSettings:getDownloadDir()
-    local settings_file = getSettingsFile()
-    local download_dir = settings_file:readSetting("download_dir")
-    if StringUtil.assertValidString(download_dir) and not FileUtil.isValidDirectory(download_dir) then
+    local download_dir = getSettingsFile():readSetting("download_dir")
+    if self:getMissingDownloadDir() then
         LogUtil.warn("the download folder", download_dir, "can't be found, so downloading to the default for now")
         download_dir = nil
     end

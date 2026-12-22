@@ -157,6 +157,8 @@ function SettingsPage:settingsItems()
         describeChosen(KindleFetchSettings:getAvailableBookTypes(), KindleFetchSettings:getPreferredBookTypes())
     local search_cache_days = KindleFetchSettings:getSearchCacheExpiryDays()
 
+    local missing_dir = KindleFetchSettings:getMissingDownloadDir()
+
     return {
         {
             text = _("Preferred Languages"),
@@ -209,8 +211,15 @@ function SettingsPage:settingsItems()
         },
         {
             text = _("Download Folder"),
-            mandatory = BD.dirpath(fitValue(SettingsPage.shortenFolder(KindleFetchSettings:getDownloadDir()))),
-            help_text = _("Where the books you download are saved."),
+            mandatory = missing_dir and fitValue(T(_("Not found: %1"), SettingsPage.shortenFolder(missing_dir)))
+                or BD.dirpath(fitValue(SettingsPage.shortenFolder(KindleFetchSettings:getDownloadDir()))),
+            help_text = missing_dir
+                    and T(
+                        _("%1 can't be found, so books go to %2 until it is. If it's on an SD card, check it's in."),
+                        BD.dirpath(missing_dir),
+                        BD.dirpath(KindleFetchSettings:getDownloadDir())
+                    )
+                or _("Where the books you download are saved."),
             callback = function()
                 this:changeDownloadFolder()
             end,
@@ -379,6 +388,8 @@ function SettingsPage:changeProxy()
         description = _("Kindle Fetch and KOReader go through it, as set in KOReader's network settings too."),
         input = G_reader_settings:readSetting("http_proxy") or "http://",
         input_hint = "http://proxy.example:8080",
+        -- (an address isn't read from the right, in Arabic either)
+        para_direction_rtl = false,
         buttons = {
             {
                 {

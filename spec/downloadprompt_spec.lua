@@ -286,6 +286,19 @@ describe("DownloadPrompt", function()
     end)
 
     -- a FAT card can't have some names other file systems can, which the name kept for the folder before could have
+    -- e.g. with its SD card out, where it went to another without a word
+    it("says when the folder chosen in the settings can't be found, until another's chosen", function()
+        local Settings = require("settings.settings")
+        local folder = helper.tmpdir("books")
+        Settings:setDownloadDir(folder)
+        os.remove(folder)
+        local prompt = DownloadPrompt.new(book, Settings:getDownloadDir() .. "/Dune.epub", function() end)
+        assert.are.equal(folder .. " can't be found, so download to", prompt:folderLabel())
+
+        prompt = DownloadPrompt.new(book, helper.tmpdir("others") .. "/Dune.epub", function() end)
+        assert.are.equal("Download to", prompt:folderLabel())
+    end)
+
     it("names the book safely for the folder chosen", function()
         local folders = {}
         require("util").getSafeFilename = function(name, folder)

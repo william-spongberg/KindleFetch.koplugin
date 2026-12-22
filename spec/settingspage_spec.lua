@@ -452,6 +452,18 @@ describe("SettingsPage", function()
             assert.are.equal(books, value("Download Folder"))
         end)
 
+        it("is said to be missing where it can't be found, keeping it for when it's back", function()
+            local books = helper.tmpdir("sd")
+            Settings:setDownloadDir(books)
+            os.remove(books)
+            SettingsPage:showSettings()
+            assert.matches("^Not found: .*sd$", value("Download Folder"))
+
+            helper.run("mkdir -p " .. helper.quote(books))
+            SettingsPage:refresh()
+            assert.matches("^[^N].*sd$", value("Download Folder"))
+        end)
+
         it("is shown as a path is read, whichever way KOReader's language is", function()
             helper.state.marks_direction = true
             SettingsPage:showSettings()

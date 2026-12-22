@@ -145,7 +145,8 @@ function FileUtil.checkWritableDir(path)
     local has_room = ok and FileUtil.writeFile(check_path, string.rep("\0", FileUtil.MIN_ROOM))
     FileUtil.removeFile(check_path)
     if not ok then
-        return nil, T(_("it can't be written to (%1)"), tostring(err))
+        -- (without the file's name, which the error starts with)
+        return nil, T(_("it can't be written to (%1)"), tostring(err):match("^.*/[^:]*: (.+)$") or tostring(err))
     elseif not has_room then
         return nil, FileUtil.FULL
     end
