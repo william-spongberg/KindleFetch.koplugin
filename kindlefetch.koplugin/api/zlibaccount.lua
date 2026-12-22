@@ -61,10 +61,11 @@ local function readAnswer(self, data, path, account)
 end
 
 -- ask Z-Library's API at path, posting form if given, trying each address, then looking them up again if none answer
-function ZlibAccount:request(path, form, refresh)
+-- (with refresh, and answer_err, what went wrong with the last that did, which says more than why another didn't)
+function ZlibAccount:request(path, form, refresh, answer_err)
     local urls, urls_err = UrlApi:getZlibUrls(refresh)
     if not urls then
-        return nil, UrlApi.explainLookupFailure(urls_err)
+        return nil, urls_err ~= HttpUtil.CANCELLED and answer_err or UrlApi.explainLookupFailure(urls_err)
     end
 
     local account = savedAccount()
@@ -118,7 +119,7 @@ function ZlibAccount:request(path, form, refresh)
                     path == LOGIN_PATH and "not logged, as the account's key may be in it" or LogUtil.excerpt(body)
                 )
             end
-            last_err = status
+            answer_err = status
                     and status >= 400
                     and T(_("Z-Library answered with an error (HTTP %1), try again later"), status)
                 or _("unexpected response from Z-Library")
@@ -148,14 +149,14 @@ function ZlibAccount:request(path, form, refresh)
 
     if not refresh then
         LogUtil.info("none of Z-Library's addresses answered, looking them up again")
-        return self:request(path, form, true)
+        return self:request(path, form, true, answer_err)
     end
     -- no address's name could be looked up just after their list's was, so the network's likely blocking them (#55)
     if #urls > 0 and unresolved == #urls then
         LogUtil.warn("none of Z-Library's addresses' names could be looked up, though the page listing them could be")
         return nil, Errors.ZLIB_UNFOUND
     end
-    return nil, last_err or _("Z-Library didn't answer")
+    return nil, answer_err or last_err or _("Z-Library didn't answer")
 end
 
 -- log in with the email and password, keeping the user id and key Z-Library answers with, rather than the password

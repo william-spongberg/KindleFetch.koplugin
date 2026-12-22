@@ -318,6 +318,17 @@ describe("ZlibAccount", function()
             assert.are.same({ SITE }, addresses())
         end)
 
+        it("says what an address answered with when they can't be looked up again", function()
+            web.pages[PROFILE_URL] = function()
+                return "<html>Internal Server Error</html>", nil, 500
+            end
+            web.lookup_down = true
+
+            local data, err = ZlibAccount:request("/eapi/user/profile")
+            assert.is_nil(data)
+            assert.are.equal("Z-Library answered with an error (HTTP 500), try again later", err)
+        end)
+
         it("says Z-Library didn't answer when its addresses don't, even once looked up again", function()
             web.pages[PROFILE_URL] = nil
 

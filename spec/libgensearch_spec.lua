@@ -991,6 +991,19 @@ describe("LibgenSearch", function()
             assert.are.equal("the mirrors couldn't be looked up (server returned an empty response)", err)
         end)
 
+        -- which was said to be there being no internet connection
+        it("says what a mirror answered with when they can't be looked up again", function()
+            web.pages[searchUrl(mirrors[1])] = function()
+                return "<html>Internal Server Error</html>", nil, 500
+            end
+            require("api.urlapi"):getLibgenUrls()
+            web.lookup_down = true
+
+            local books, err = LibgenSearch:search("dune", 1)
+            assert.is_nil(books)
+            assert.are.equal("Library Genesis answered with an error (HTTP 500), try again later", err)
+        end)
+
         it("says there's no internet connection when the mirrors' lists can't be found either", function()
             for _, mirror in ipairs(mirrors) do
                 web.pages[searchUrl(mirror)] = function()

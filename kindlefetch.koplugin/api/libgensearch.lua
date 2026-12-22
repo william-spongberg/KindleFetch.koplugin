@@ -321,7 +321,8 @@ end
 
 -- fetch a page of results from the first mirror that works, returning its html and the mirror
 local function fetchResults(params)
-    local last_err
+    -- why the last mirror failed, and the last that did answer, which says more, as the device is then online
+    local last_err, answer_err
     -- mirrors already asked, skipped once they're looked up again, as they've just failed (some only after a minute)
     local tried = {}
     local tried_count, unresolved = 0, 0
@@ -336,7 +337,7 @@ local function fetchResults(params)
     for __, refresh in ipairs({ false, true }) do
         local base_urls, urls_err = UrlApi:getLibgenUrls(refresh)
         if not base_urls then
-            return nil, UrlApi.explainLookupFailure(urls_err)
+            return nil, urls_err ~= HttpUtil.CANCELLED and answer_err or UrlApi.explainLookupFailure(urls_err)
         end
         if refresh then
             LogUtil.info("every mirror failed, looking them up again")
@@ -404,7 +405,7 @@ local function fetchResults(params)
                     )
                 end
                 -- with the status it answered with, as for the other sites
-                last_err = status
+                answer_err = status
                         and status >= 400
                         and T(_("Library Genesis answered with an error (HTTP %1), try again later"), status)
                     or err
@@ -437,7 +438,8 @@ local function fetchResults(params)
     end
 
     -- none of their names could be looked up, though their list's could just now (see explainUnfound)
-    return nil, explainUnfound(unresolved, tried_count) or last_err or _("all Library Genesis mirrors failed")
+    return nil,
+        explainUnfound(unresolved, tried_count) or answer_err or last_err or _("all Library Genesis mirrors failed")
 end
 
 -- the books on Library Genesis' results from the search's page on, as Site:search returns them, until enough are found
