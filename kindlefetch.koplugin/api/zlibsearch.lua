@@ -25,6 +25,17 @@ local RESULTS_PER_PAGE = 50
 -- how many times to ask for a link to a server other than one that failed, as each goes to one picked at random
 local LINK_ASKS = 4
 
+-- what Z-Library calls languages the settings know by another name, as its API lists them (at /eapi/info/languages)
+local LANGUAGE_NAMES = {
+    bn = { "bengali" },
+    fil = { "tagalog" },
+    ht = { "haitian" },
+    ms = { "malaysian" },
+    -- (and as most books in it are only marked as Norwegian)
+    nb = { "norwegian_bokmal", "norwegian" },
+    ny = { "chichewa" },
+}
+
 -- the books given links this session, by UTC day, as asking again that day doesn't count, even once at the limit
 local links_given = {}
 
@@ -40,7 +51,9 @@ function ZlibSearch.buildForm(query, page, languages, file_types)
         for __, code in ipairs(languages) do
             for __, language in ipairs(available) do
                 if language.code == code then
-                    table.insert(form, { "languages[]", language.text:lower() })
+                    for __, name in ipairs(LANGUAGE_NAMES[code] or { language.text:lower() }) do
+                        table.insert(form, { "languages[]", name })
+                    end
                 end
             end
         end
