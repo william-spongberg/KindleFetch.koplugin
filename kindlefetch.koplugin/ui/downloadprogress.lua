@@ -26,8 +26,9 @@ DownloadProgress.__index = DownloadProgress
 -- fixed width for the whole widget's contents to prevent overdrawing, where the screen is as wide as that
 local CONTENT_WIDTH = Screen:scaleBySize(280)
 
--- on_cancel is called on Cancel; hidden starts it hidden, as when retrying a download whose progress was hidden
-function DownloadProgress.new(title, on_cancel, hidden)
+-- on_cancel is called on Cancel; hidden starts it hidden, as when retrying a download whose progress was hidden, and
+-- status_text is what it says at first
+function DownloadProgress.new(title, on_cancel, hidden, status_text)
     local self = setmetatable({}, DownloadProgress)
 
     self.title = title
@@ -35,7 +36,7 @@ function DownloadProgress.new(title, on_cancel, hidden)
     self.on_cancel = on_cancel
     self.is_visible = not hidden
     self.percentage = 0
-    self.status_text = ""
+    self.status_text = status_text or ""
     self:build()
 
     return self
@@ -94,7 +95,6 @@ function DownloadProgress:build()
                 {
                     text = _("Hide"),
                     id = "hide",
-                    enabled = self.cancellable ~= false,
                     callback = function()
                         self:toggleVisibility()
                         SecondTap.ignore()
@@ -174,13 +174,13 @@ function DownloadProgress:build()
 end
 
 -- show the widget, refreshing only where it is, as a download refreshes it twice a second and e-ink is slow to
+-- (ignoring only a second tap on what started or showed it, so that it can be hidden right away)
 function DownloadProgress:_show()
     UIManager:show(self.container)
     UIManager:setDirty(self.container, function()
         return "ui", self.frame.dimen
     end)
-    -- so that a second tap on what started or showed it doesn't land on its buttons
-    Device.input:inhibitInputUntil(true)
+    SecondTap.ignore()
 end
 
 -- take the widget off the screen, refreshing only where it was
@@ -210,15 +210,14 @@ function DownloadProgress:toggleVisibility()
     end
 end
 
--- whether Cancel and Hide can be tapped: not while KOReader is held up (see HttpUtil.canCancel), as taps arrive after
+-- whether Cancel can be tapped: not while KOReader is held up (see HttpUtil.canCancel), as taps arrive after, when it's
+-- too late to cancel, though not to hide it
 function DownloadProgress:setCancellable(cancellable)
     self.cancellable = cancellable
-    for __, button in ipairs({ self.cancel_button, self.hide_button }) do
-        if cancellable then
-            button:enable()
-        else
-            button:disable()
-        end
+    if cancellable then
+        self.cancel_button:enable()
+    else
+        self.cancel_button:disable()
     end
     if self.is_visible and not self.closed then
         UIManager:setDirty(self.container, function()

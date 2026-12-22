@@ -89,14 +89,14 @@ function Downloader:untrack(id)
     self:updateAwake()
 end
 
--- the download of a book, not started yet, showing its progress unless hidden (see track, to follow it)
-function Downloader:_newTransfer(book, filepath, callback, hidden, overwrite)
+-- the download of a book, not started yet, showing status_text as its progress unless hidden (see track, to follow it)
+function Downloader:_newTransfer(book, filepath, callback, status_text, hidden, overwrite)
     local transfer
     local progress_widget = DownloadProgress.new(book.display_title or book.title, function()
         if transfer.process then
             transfer.process:kill()
         end
-    end, hidden)
+    end, hidden, status_text)
     transfer = Transfer.new {
         book = book,
         site = Sites[book.source],
@@ -134,12 +134,10 @@ function Downloader:_startDownload(book, filepath, callback, retrying, failed_ur
         )
     )
 
-    -- create and show progress widget immediately
-    local transfer = self:_newTransfer(book, filepath, callback, hidden, overwrite)
+    -- create and show progress widget immediately, as finding the link can mean trying several of the site's mirrors
+    local status_text = _("Finding a download link...")
+    local transfer = self:_newTransfer(book, filepath, callback, status_text, hidden, overwrite)
     local progress_widget = transfer.progress_widget
-    -- which can mean trying several of the site's mirrors
-    progress_widget:update(0, _("Finding a download link..."))
-    UIManager:forceRePaint()
     Downloader:track(book.id, transfer)
 
     -- look the link up without blocking where it can, so Cancel works; else Cancel's off, as taps would arrive late
@@ -211,7 +209,7 @@ end
 -- wait for Wi-Fi with the book's progress saying so, then start its download
 function Downloader:_startOnceConnected(book, filepath, callback, overwrite)
     LogUtil.info(string.format("waiting for Wi-Fi to download %q, as KOReader is set not to turn it on", book.title))
-    local transfer = self:_newTransfer(book, filepath, callback)
+    local transfer = self:_newTransfer(book, filepath, callback, _("Waiting for Wi-Fi..."))
     transfer:awaitWifi()
     self:track(book.id, transfer)
     transfer:whenConnected(function(hidden)

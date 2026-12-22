@@ -446,19 +446,18 @@ describe("Downloader", function()
             end)
 
             -- whose taps would only arrive once it's over
-            it("can't be cancelled or hidden while KOReader's own HTTP holds KOReader up", function()
+            it("can't be cancelled while KOReader's own HTTP holds KOReader up, but can be hidden", function()
                 can_fetch = false
                 local enabled = {}
                 HttpUtil.getBody = function(url)
                     table.insert(enabled, progress().cancel_button.enabled)
-                    table.insert(enabled, progress().hide_button.enabled)
+                    table.insert(enabled, progress().hide_button.enabled ~= false)
                     return getBody(url)
                 end
 
                 download()
-                assert.are.same({ false, false, false, false }, enabled)
+                assert.are.same({ false, true, false, true }, enabled)
                 assert.is_true(progress().cancel_button.enabled)
-                assert.is_true(progress().hide_button.enabled)
             end)
 
             it("can be cancelled and hidden while curl looks it up in the background", function()
