@@ -164,6 +164,8 @@ kindlefetch.koplugin/
 │   ├── waitingmessage.lua    # "Waiting for…" message with Cancel
 │   ├── backgroundtask.lua    # Runs network work without blocking KOReader
 │   ├── errorfixes.lua        # The fix buttons offered with errors
+│   ├── connection.lua        # Turns Wi-Fi on for what needs it
+│   ├── screensize.lua        # Lays dialogs out again when the screen turns
 │   ├── secondtap.lua         # Ignores a second tap on what closes something
 │   ├── partlybold.lua        # Text with part of it in bold
 │   ├── zliblogin.lua         # Z-Library login dialog
@@ -175,6 +177,7 @@ kindlefetch.koplugin/
 │   ├── urlcache.lua          # Mirror addresses (7 days)
 │   └── covercache.lua        # Covers on disk (500 entries)
 ├── updater/
+│   ├── installedversion.lua  # The version installed, and the one running until KOReader restarts
 │   ├── pluginupdater.lua     # Updates from GitHub releases, or installs any of them
 │   ├── rescue.lua            # Installs the latest release from safe mode, using only KOReader's modules
 │   └── curlupdater.lua       # Installs static curl 8.21.0 on Kindles
@@ -236,22 +239,22 @@ kindlefetch.koplugin/
 
 ### Covers
 
-Covers for the visible page download in parallel with curl's `--parallel`, with one connection per cover, as Library Genesis won't share them. The next page's covers are prefetched. Each cover appears as it arrives, at most once a second. A cover that stalls for 10 seconds, or isn't an image, is dropped.
+Covers for the visible page download in parallel with curl's `--parallel`, with one connection per cover, as Library Genesis won't share them. The next page's covers are prefetched. Each cover appears as it arrives, at most once a second. A cover that stalls for 10 seconds, or isn't an image, is dropped. A library with a login is asked for one cover first, and for no more for 10 minutes if it refuses, as Calibre can lock a device out after several failed logins.
 
 ### Downloading
 
-1. The destination folder is checked first: it must exist, be writable and have room, and no other download may be writing to the same name, whatever its capitals, as SD cards don't tell them apart. Where KOReader is set to ignore Wi-Fi being off, the download shows that it's waiting for it. If the configured folder is missing (e.g. an SD card was removed), the default folder is used instead.
+1. The destination folder is checked first: it must exist, be writable and have room, and no other download may be writing to the same name, whatever its capitals, as SD cards don't tell them apart. Where KOReader is set to ignore Wi-Fi being off, the download shows that it's waiting for it. If the configured folder is missing (e.g. an SD card was removed), the default folder is used instead, which the prompt and settings say.
 2. The download link is resolved:
    - **Library Genesis**: the mirror's ads page, found by the book's MD5.
    - **Z-Library**: the API, after checking the daily limit. Links point to random servers, so a failing one is retried with a fresh link, which doesn't count again.
    - **Internet Archive**: the best file for the format, e.g. a text PDF over an image-only one. Where there are several books in that format, it asks which.
    - **Project Gutenberg**: the best file in the book's catalogue entry, or for TXT, which that doesn't list, `/ebooks/<id>.txt.utf-8`.
    - **Your libraries**: the catalogue's link, logging in where needed.
-3. The file downloads to a `.part` file next to its destination, so half a book never appears in your library. Its path is noted in `settings/tmp`, so one left by a crash is removed at the next start. The download stops if its folder goes, e.g. with the SD card. Progress comes from the response headers and updates every 0.5 seconds, reporting a stall after 10 seconds without data. After 30 seconds without data, or when the connection drops, the download resumes from where it stopped, up to two more times. A site that only answers that it's busy is given up on after 30 seconds.
+3. The file downloads to a `.part` file next to its destination, so half a book never appears in your library. Its path is noted in `settings/tmp`, so one left by a crash is removed at the next start. The download stops if its folder goes, e.g. with the SD card. Progress comes from the response headers and updates every 0.5 seconds, reporting a stall after 10 seconds without data. After 30 seconds without data, or when the connection drops, the download resumes from where it stopped, up to two more times. Where the site can't be reached at all, or a login page answers instead, it keeps trying for about two and a half minutes. A site that only answers that it's busy is given up on after 30 seconds. Once the site says how big the book is, the download stops if there isn't room for it along with the others.
 4. While downloading, standby, AutoSuspend and the Kindle screensaver are held off. If Wi-Fi drops anyway, the download pauses and resumes with the same link, and the device can sleep while every download is paused.
 5. The finished file is checked against its expected type (catching HTML error pages), its size, whether it stops partway (by the end of a ZIP, or of a PDF whose size isn't given), and its MD5 where the site gives one (Library Genesis and Internet Archive). Z-Library downloads that fail the check are retried with a new link.
 6. The `.part` file is renamed into place, or to "Title (2)" if a file with its name appeared meanwhile.
-7. A download that finishes or fails while hidden only says so in a notification, so it doesn't take a tap meant for something else. Why it failed is in **Downloads**, with **Try again**.
+7. A download that finishes or fails while hidden only says so in a notification, so it doesn't take a tap meant for something else, and nothing while **Downloads** is open. Why any download failed is in **Downloads**, with **Try again**.
 
 Downloads are cancelled when KOReader closes, including when USB storage is shared from a book or the file browser, so curl doesn't keep writing to storage the computer is using.
 
@@ -262,7 +265,7 @@ A library's login is only sent to its own host and the one its catalogue names f
 ### Updates
 
 - At most once a day while connected (or from **Check for updates**), the latest release is fetched from GitHub in the background. Without a usable curl, this only happens on a manual check, as KOReader's HTTP would block it.
-- Plugin updates show release notes, download in the background with a **Cancel**, and unzip next to the plugin. They're written out to storage before replacing the installed version, which is put back if that fails. A zip with links in it is refused.
+- Plugin updates show release notes, download in the background with a **Cancel**, and unzip next to the plugin. They're written out to storage before replacing the installed version, which is put back if that fails. A zip with links in it is refused. The offer to restart afterwards says how many downloads that would stop, and is repeated on a manual check until KOReader has restarted.
 - **Choose Version** lists the releases on GitHub, without prereleases, those missing the zip, or versions that aren't just numbers. Installing one turns automatic checks off, so it isn't offered an update. Versions before v0.4 aren't listed: v0.3 offers updates regardless, and v0.1 and v0.2 can't update. If Kindle Fetch can't start, safe mode offers the same list. If the updater can't load either, safe mode offers to install the latest release, checking GitHub's certificate at each redirect.
 - On Kindles with curl older than 8.21.0, KindleFetch offers a static build. It downloads it with KOReader's HTTP (without checking the certificate, as the file's hash is known), verifies it is the released build and that it runs, then replaces the old one.
 - **Skip this version** only offers it again on a manual check. Closing the offer to update leaves it for the next day.
