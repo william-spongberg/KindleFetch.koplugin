@@ -315,6 +315,12 @@ local function removeCopy(path)
     return FileUtil.removeDir(path)
 end
 
+-- write what's still in memory out to storage, as the power going just after an update could leave its files empty:
+-- before the new version takes the old one's place, and before the old one is removed
+local function flush()
+    ShellUtil.run("write the new version out to storage", "sync")
+end
+
 -- install the zip in place of the plugin, putting the old one back if that fails
 local function installPluginRelease(plugin_path, zip_path, version_str)
     LogUtil.info("installing KindleFetch from", zip_path, "to", plugin_path)
@@ -339,6 +345,7 @@ local function installPluginRelease(plugin_path, zip_path, version_str)
             LogUtil.warn("could not write", extracted .. "/version.txt:", write_err)
         end
 
+        flush()
         removeCopy(backup)
         local moved, move_err = os.rename(plugin_path, backup)
         if not moved then
@@ -347,6 +354,7 @@ local function installPluginRelease(plugin_path, zip_path, version_str)
         else
             moved, move_err = os.rename(extracted, plugin_path)
             if moved then
+                flush()
                 local removed, remove_err = removeCopy(backup)
                 if not removed then
                     LogUtil.warn("could not remove the version before from", backup .. ":", remove_err)

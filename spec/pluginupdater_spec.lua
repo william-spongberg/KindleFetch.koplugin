@@ -64,6 +64,9 @@ for _, layout in ipairs(LAYOUTS) do
                 "curl 8.21.0 (arm-unknown-linux-musleabihf) libcurl/8.21.0 OpenSSL/3.5.7 zlib/1.3.1\n"
             )
 
+            -- not writing all of this computer's files out to storage, as installing does
+            helper.stubCommand("(sync)", "exit 0\n")
+
             -- pretend to be curl, looking up the latest release in the background, done by the time it's checked on
             release_response, release_lookups = nil, {}
             downloadRelease = function(url)
@@ -647,6 +650,29 @@ for _, layout in ipairs(LAYOUTS) do
                 acceptUpdate()
                 assert.is_false(helper.exists(plugin_path .. ".previous"))
             end)
+
+            -- as the power going just after an update could leave its files empty
+            it(
+                "writes the new version out to storage before it replaces the old one, then before that's removed",
+                function()
+                    local flushed = {}
+                    helper.stubCommand("(sync)", function()
+                        table.insert(flushed, {
+                            new = helper.exists(plugin_path .. ".new/kindlefetch.koplugin/main.lua"),
+                            installed = helper.readFile(plugin_path .. "/version.txt"),
+                            old_kept = helper.exists(plugin_path .. ".backup"),
+                        })
+                        return "exit 0\n"
+                    end)
+                    acceptUpdate()
+
+                    assert.are.same({
+                        { new = true, installed = "0.3\n", old_kept = false },
+                        { new = false, installed = "0.4", old_kept = true },
+                    }, flushed)
+                    assert.is_false(helper.exists(plugin_path .. ".backup"))
+                end
+            )
 
             -- which a plugin linked to where it's worked on has all its code behind
             it("leaves what the installed plugin links to alone", function()
