@@ -369,7 +369,7 @@ describe("BookMenu", function()
             local menu = newMenu(11)
             menu:updateItems()
             cacheCover("book-2")
-            menu.updateItems = function()
+            menu.createBookItemWidget = function()
                 error("unexpected")
             end
 
@@ -477,7 +477,7 @@ describe("BookMenu", function()
         end)
 
         -- covers another search started downloading still show up once they download
-        it("redraws the page showing once covers have downloaded", function()
+        it("redraws only the rows whose covers have downloaded", function()
             local menu = newMenu(11)
             menu.page = 3
             menu:updateItems()
@@ -490,6 +490,8 @@ describe("BookMenu", function()
             -- once, and without the flash of a full refresh
             assert.are.equal(1, #helper.state.refreshes)
             assert.are.equal("ui", helper.state.refreshes[1][1])
+            assert.are.equal(menu.item_group[1].dimen, helper.state.refreshes[1][2])
+            assert.are.equal(CoverCache:getPath("book-11"), menu.item_group[1][1][1][1][2][1].file)
 
             -- and not again, once they're all there
             menu:onKindleFetchCoversDownloaded()

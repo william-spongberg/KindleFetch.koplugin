@@ -86,11 +86,13 @@ function BookMenu:onMenuSelect(entry)
     return true
 end
 
+-- a book's row, and whether its cover is yet to arrive
 function BookMenu:createBookItemWidget(book, row_height)
     local cover_height = row_height - 2 * Size.padding.small
     local cover_width = math.floor(cover_height * 2 / 3)
     -- cover image, a placeholder while it downloads, or nothing if there isn't one or covers are turned off
     local cover_widget
+    local cover_awaited = false
     local show_covers = KindleFetchSettings:getShowBookCovers()
     if show_covers and CoverCache:cacheExists(book.id) then
         cover_widget = ImageWidget:new {
@@ -102,9 +104,7 @@ function BookMenu:createBookItemWidget(book, row_height)
         }
     elseif show_covers and CoverCache:isComing(book) then
         cover_widget = CoverPlaceholder.new(cover_width, cover_height)
-        -- so the page is drawn again once its cover arrives
-        self.awaited_covers = self.awaited_covers or {}
-        self.awaited_covers[book.id] = book
+        cover_awaited = true
     end
 
     -- the room there is for text beside the cover
@@ -201,7 +201,8 @@ function BookMenu:createBookItemWidget(book, row_height)
             },
             book_item,
         },
-    }
+    },
+        cover_awaited
 end
 
 function BookMenu:onGotoPage(page)
@@ -252,7 +253,6 @@ end
 
 function BookMenu:updateItems(select_number, no_recalculate_dimen)
     local old_dimen = self.dimen and self.dimen:copy()
-    self.awaited_covers = {}
     self.layout = {}
     self.item_group:clear()
     self.page_info:resetLayout()
@@ -279,9 +279,9 @@ function BookMenu:updateItems(select_number, no_recalculate_dimen)
             select_number = idx
         end
 
-        local item_widget
+        local item_widget, cover_awaited
         if item.book then
-            item_widget = self:createBookItemWidget(item.book, item.height)
+            item_widget, cover_awaited = self:createBookItemWidget(item.book, item.height)
         elseif item.text then
             local text_widget = TextWidget:new {
                 text = item.text,
@@ -308,6 +308,8 @@ function BookMenu:updateItems(select_number, no_recalculate_dimen)
             local menu_item = BookMenuItem:new {
                 menu = self,
                 entry = item,
+                -- so it's drawn again once that arrives
+                cover_awaited = cover_awaited,
                 dimen = Geom:new {
                     w = self.inner_dimen.w,
                     h = item.height,
@@ -377,13 +379,20 @@ function BookMenu:onCloseWidget()
     return Menu.onCloseWidget(self)
 end
 
--- redraw as this page's covers arrive or are given up on, not for other pages'; errors are only logged (see Guard)
+-- redraw only the rows whose covers have arrived or been given up on, not the page; errors are only logged (see Guard)
 BookMenu.onKindleFetchCoversDownloaded = Guard.wrap("showing the covers that arrived", function(self)
-    for __, book in pairs(self.awaited_covers or {}) do
-        if not CoverCache:isComing(book) then
-            self:updateItems()
-            return
+    local redrawn
+    for __, row in ipairs(self.item_group) do
+        if row.cover_awaited and not CoverCache:isComing(row.entry.book) then
+            row[1]:free()
+            row[1], row.cover_awaited = self:createBookItemWidget(row.entry.book, row.entry.height)
+            redrawn = redrawn and redrawn:combine(row.dimen) or row.dimen
         end
+    end
+    if redrawn then
+        UIManager:setDirty(self.show_parent, function()
+            return "ui", redrawn
+        end)
     end
 end, Guard.quiet)
 
