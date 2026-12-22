@@ -113,6 +113,17 @@ describe("ZlibAccount", function()
             assert.is_false(ZlibAccount:isLoggedIn())
         end)
 
+        -- which was taken for being logged out, asking to log in again
+        it("says there have been too many attempts, as Z-Library does", function()
+            for _, message in ipairs({ "Too many login attempts", "Please login later" }) do
+                web.pages[LOGIN_URL] = fixtures.zlibError(message)
+                assert.are.same(
+                    { false, "Z-Library says: " .. message },
+                    { ZlibAccount:login("reader@example.com", "p4ssword") }
+                )
+            end
+        end)
+
         it("says when Z-Library doesn't answer", function()
             assert.are.same(
                 { false, "Z-Library didn't answer (failed to connect to server)" },
@@ -234,14 +245,16 @@ describe("ZlibAccount", function()
 
         it("keeps the account when Z-Library says something else is wrong", function()
             loggedIn()
-            web.pages[PROFILE_URL] = function()
-                return fixtures.zlibError("Invalid hash"), nil, 400
-            end
+            for _, message in ipairs({ "Invalid hash", "Too many login attempts" }) do
+                web.pages[PROFILE_URL] = function()
+                    return fixtures.zlibError(message), nil, 400
+                end
 
-            local data, err = ZlibAccount:request("/eapi/user/profile")
-            assert.is_nil(data)
-            assert.are.equal("Z-Library says: Invalid hash", err)
-            assert.is_true(ZlibAccount:isLoggedIn())
+                local data, err = ZlibAccount:request("/eapi/user/profile")
+                assert.is_nil(data)
+                assert.are.equal("Z-Library says: " .. message, err)
+                assert.is_true(ZlibAccount:isLoggedIn())
+            end
         end)
     end)
 

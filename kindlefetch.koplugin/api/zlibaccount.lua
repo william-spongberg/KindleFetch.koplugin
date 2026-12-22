@@ -46,8 +46,9 @@ local function readAnswer(self, data, path, account)
             "with an error:",
             path == LOGIN_PATH and "not logged, as it may name the account" or message or "none given"
         )
-        -- "Please login", once the key no longer logs into the account, or when it was logged out of
-        if message and message:lower():find("login", 1, true) then
+        -- "Please login", once the key no longer logs into the account, or when it was logged out of (but not e.g. "Too
+        -- many login attempts")
+        if path ~= LOGIN_PATH and message and message:lower():find("please log%s?in") then
             -- (but not one logged into while waiting for this answer)
             local current = savedAccount()
             if account and current and current.user_key == account.user_key then
