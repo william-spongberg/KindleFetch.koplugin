@@ -192,6 +192,13 @@ function H.openMainMenu(path)
     end
     H.pump()
 
+    -- a message of KOReader's over it, as on its first start, would take the tap
+    H.waitFor("the main menu to be on top", 10, function()
+        return H.find(function(widget)
+            return widget == touch_menu
+        end, H.windows()[1])
+    end)
+
     for _, text in ipairs(path) do
         local function findItem()
             return H.find(function(widget)
