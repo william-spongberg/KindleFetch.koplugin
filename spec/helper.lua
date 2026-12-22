@@ -246,14 +246,15 @@ local function createStubs(state)
             scaleBySize = function(_, size)
                 return size
             end,
+            -- (state.screen_size, once a test has changed it)
             getWidth = function()
-                return 600
+                return state.screen_size and state.screen_size.w or 600
             end,
             getHeight = function()
-                return 800
+                return state.screen_size and state.screen_size.h or 800
             end,
             getSize = function()
-                return { w = 600, h = 800 }
+                return state.screen_size or { w = 600, h = 800 }
             end,
         },
         isKindle = function(self)

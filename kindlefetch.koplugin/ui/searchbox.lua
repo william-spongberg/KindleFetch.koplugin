@@ -7,6 +7,7 @@ local Sites = require("api.sites")
 local MultiSearch = require("api.multisearch")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
+local Guard = require("util.guard")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
@@ -171,6 +172,14 @@ function SearchBox.new(plugin, query, scope, sources)
         end
         return InputDialog.handleEvent(self, event)
     end
+    -- for the screen's new size, as in Android's split screen
+    box.dialog.onScreenResize = Guard.wrap("laying the search box out for the screen's new size", function()
+        box:layOut()
+        if not box:fits() then
+            box:layOut(true)
+        end
+        UIManager:setDirty("all", "ui")
+    end, Guard.quiet)
     function box.dialog.onKindleFetchLibrariesChanged()
         box:updateSitesButton()
     end

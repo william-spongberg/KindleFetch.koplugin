@@ -16,12 +16,13 @@ local Geom = require("ui/geometry")
 local Screen = Device.screen
 local UIManager = require("ui/uimanager")
 local BD = require("ui/bidi")
+local Guard = require("util.guard")
 local _ = require("gettext")
 
 local DownloadProgress = {}
 DownloadProgress.__index = DownloadProgress
 
--- fixed width for the whole widget's contents to prevent overdrawing
+-- fixed width for the whole widget's contents to prevent overdrawing, where the screen is as wide as that
 local CONTENT_WIDTH = Screen:scaleBySize(280)
 
 -- so that a second tap on Cancel or Hide doesn't land on what was behind them, for a moment once that shows
@@ -47,11 +48,13 @@ end
 
 -- create the widgets, again whenever shown after being hidden, as KOReader frees widgets once they're closed
 function DownloadProgress:build()
+    local content_width = math.min(CONTENT_WIDTH, Screen:getWidth() - 2 * (Size.padding.large + Size.border.window))
+
     -- title
     self.text_widget = TextBoxWidget:new {
         text = BD.auto(self.title),
         face = Font:getFace("cfont", 18),
-        width = CONTENT_WIDTH,
+        width = content_width,
         alignment = "center",
     }
 
@@ -59,13 +62,13 @@ function DownloadProgress:build()
     self.status_widget = TextWidget:new {
         text = self.status_text,
         face = Font:getFace("cfont", 16),
-        width = CONTENT_WIDTH,
+        width = content_width,
         alignment = "center",
     }
 
     self.status_container = CenterContainer:new {
         dimen = Geom:new {
-            w = CONTENT_WIDTH,
+            w = content_width,
             -- as tall as its text, whose font is bigger on screens with more dots to the inch
             h = self.status_widget:getSize().h,
         },
@@ -73,14 +76,14 @@ function DownloadProgress:build()
     }
 
     self.bar_widget = ProgressWidget:new {
-        width = CONTENT_WIDTH,
+        width = content_width,
         height = Screen:scaleBySize(16),
         percentage = self.percentage,
     }
 
     -- half its width each, as in KOReader's own dialogs, so that neither is tapped by mistake for the other
     self.button_table = ButtonTable:new {
-        width = CONTENT_WIDTH + Size.padding.large * 2,
+        width = content_width + Size.padding.large * 2,
         zero_sep = true,
         buttons = {
             {
@@ -164,6 +167,15 @@ function DownloadProgress:build()
         end
         return true
     end
+    -- laid out for the screen's new size, as in Android's split screen, in the window that's open
+    self.container.onScreenResize = Guard.wrap("laying the progress out for the screen's new size", function()
+        local container = progress.container
+        progress:build()
+        container.dimen, container.layout = progress.container.dimen, progress.container.layout
+        container[1] = progress.container[1]
+        progress.container = container
+        UIManager:setDirty("all", "ui")
+    end, Guard.quiet)
 end
 
 -- show the widget, refreshing only where it is, as a download refreshes it twice a second and e-ink is slow to

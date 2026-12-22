@@ -81,6 +81,39 @@ describe("SearchBox", function()
         end)
     end)
 
+    describe("as the screen changes size", function()
+        it("is laid out for it, keeping what's typed, its keyboard and what was chosen", function()
+            local box = SearchBox.new({}, "her")
+            local dialog = box.dialog
+            box:show()
+            dialog:onShowKeyboard()
+            dialog.input_text, dialog.width = "herbert", 480
+            box.scope = "author"
+            local laid_out = 0
+            local init = dialog.init
+            function dialog:init()
+                laid_out = laid_out + 1
+                self.keyboard_shown = nil
+                init(self)
+            end
+
+            -- (the keyboard leaving less room, as when a phone is turned)
+            helper.state.above_keyboard = 200
+            dialog:onScreenResize()
+            assert.are.equal(2, laid_out)
+            assert.are.equal(dialog, box.dialog)
+            assert.is_nil(dialog.width)
+            assert.are.equal("herbert", dialog.input)
+            assert.are.equal("Search in: Author", button(box, "scope").text)
+            assert.are.equal(2, #dialog.buttons)
+
+            helper.state.above_keyboard = 400
+            dialog:onScreenResize()
+            assert.are.equal(3, #dialog.buttons)
+            assert.is_nil(dialog.condensed)
+        end)
+    end)
+
     -- which landed beside the box, closing it with what was typed in it
     describe("a second tap on what closes a list over the box", function()
         local ButtonDialog, list

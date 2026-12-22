@@ -350,6 +350,49 @@ describe("DownloadPrompt", function()
         assert.is_true(helper.wasClosed(prompt.outer_container))
     end)
 
+    describe("as the screen changes size", function()
+        it("is laid out in the same window, with the folder chosen", function()
+            local prompt = newPrompt()
+            prompt:show()
+            local window = prompt.outer_container
+            prompt.filepath = "/mnt/sd/books/Dune.epub"
+            helper.state.screen_size = { w = 800, h = 600 }
+            window:onScreenResize()
+
+            assert.are.equal(window, prompt.outer_container)
+            assert.are.equal(prompt.frame, window[1][1])
+            assert.are.same({ 800, 600 }, { window[1].dimen.w, window[1].dimen.h })
+            assert.are.equal("/mnt/sd/books", prompt.path_widget.text)
+            assert.are.equal(1, #helper.state.shown)
+        end)
+
+        it("is no wider than the screen, leaving the cover out where there's no room for it", function()
+            cacheCover()
+            local prompt = newPrompt()
+            helper.state.screen_size = { w = 340, h = 600 }
+            prompt.outer_container:onScreenResize()
+            assert.is_true(prompt.content_width < 340)
+            assert.is_truthy(prompt.cover)
+
+            helper.state.screen_size = { w = 250, h = 600 }
+            prompt.outer_container:onScreenResize()
+            assert.is_nil(prompt.cover)
+            assert.are.equal(prompt.content_width, prompt.title.width)
+        end)
+
+        it("shows the enlarged cover again to fit it", function()
+            cacheCover()
+            local prompt = newPrompt()
+            prompt:showFullscreenCover()
+            local enlarged = prompt.fullscreen_container
+            helper.state.screen_size = { w = 800, h = 600 }
+            prompt.outer_container:onScreenResize()
+            assert.is_true(helper.wasClosed(enlarged))
+            assert.are.equal(800, prompt.fullscreen_container.dimen.w)
+            assert.are.equal(prompt.fullscreen_container, helper.lastShown())
+        end)
+    end)
+
     describe("cover", function()
         it("is left out when the book doesn't have one, giving its details the whole width", function()
             local prompt = newPrompt()

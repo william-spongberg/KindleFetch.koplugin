@@ -36,7 +36,10 @@ local _ = require("gettext")
 local DownloadPrompt = {}
 DownloadPrompt.__index = DownloadPrompt
 
+-- how wide the prompt's contents are, where the screen is as wide as that, how narrow they get, and with a cover
 local CONTENT_WIDTH = Screen:scaleBySize(380)
+local MIN_CONTENT_WIDTH = Screen:scaleBySize(190)
+local MIN_WIDTH_WITH_COVER = Screen:scaleBySize(280)
 -- in the shape of most covers, leaving the rest of the width for the book's details
 local COVER_HEIGHT = Screen:scaleBySize(192)
 local COVER_WIDTH = math.floor(COVER_HEIGHT * 2 / 3)
@@ -89,18 +92,6 @@ function DownloadPrompt.new(book, filepath, on_download, on_read)
     -- wrap everything in InputContainer to handle outside taps
     local parent_ref = self
     self.outer_container = InputContainer:new {}
-    self.outer_container.dimen = Geom:new {
-        w = Screen:getWidth(),
-        h = Screen:getHeight(),
-    }
-    self.outer_container.ges_events = {
-        TapOutside = {
-            GestureRange:new {
-                ges = "tap",
-                range = self.outer_container.dimen,
-            },
-        },
-    }
     function self.outer_container.onTapOutside(__, __, ges)
         if ges.pos:notIntersectWith(parent_ref.frame.dimen) then
             parent_ref:close()
@@ -118,6 +109,37 @@ function DownloadPrompt.new(book, filepath, on_download, on_read)
             parent_ref:refreshCover()
         end
     end, Guard.quiet)
+    -- laid out for the screen's new size, as in Android's split screen, along with the cover over it
+    self.outer_container.onScreenResize = Guard.wrap("laying the prompt out for the screen's new size", function()
+        parent_ref:build()
+        if parent_ref.fullscreen_cover_shown then
+            parent_ref:closeFullscreenCover()
+            parent_ref:showFullscreenCover()
+        end
+        UIManager:setDirty("all", "ui")
+    end, Guard.quiet)
+
+    self:build()
+    return self
+end
+
+-- lay the prompt out in the middle of the screen, as it is now
+function DownloadPrompt:build()
+    local screen_size = Geom:new {
+        w = Screen:getWidth(),
+        h = Screen:getHeight(),
+    }
+    local room = screen_size.w - 2 * (Size.padding.large + Size.border.window)
+    self.content_width = math.max(MIN_CONTENT_WIDTH, math.min(CONTENT_WIDTH, room))
+    self.outer_container.dimen = screen_size
+    self.outer_container.ges_events = {
+        TapOutside = {
+            GestureRange:new {
+                ges = "tap",
+                range = screen_size,
+            },
+        },
+    }
 
     self:buildCover()
     self:buildPathButton()
@@ -138,15 +160,10 @@ function DownloadPrompt.new(book, filepath, on_download, on_read)
     }
 
     self.container = CenterContainer:new {
-        dimen = Geom:new {
-            w = Screen:getWidth(),
-            h = Screen:getHeight(),
-        },
+        dimen = screen_size:copy(),
         self.frame,
     }
     self.outer_container[1] = self.container
-
-    return self
 end
 
 -- the book's details over the buttons, laid out again once either changes, as a group keeps the sizes it was given
@@ -189,7 +206,7 @@ function DownloadPrompt:buildButtons()
         })
     end
     self.button_table = ButtonTable:new {
-        width = CONTENT_WIDTH + Size.padding.large * 2,
+        width = self.content_width + Size.padding.large * 2,
         zero_sep = true,
         show_parent = self.outer_container,
         buttons = { buttons },
@@ -222,12 +239,12 @@ function DownloadPrompt:coverState()
 end
 
 -- the book's cover (which can be tapped to show it fullscreen), a placeholder while it downloads, or nothing, as with
--- covers turned off
+-- covers turned off, or no room for it
 function DownloadPrompt:buildCover()
     self.cover = nil
     self.cover_container = nil
     self.cover_state = self:coverState()
-    if not KindleFetchSettings:getShowBookCovers() then
+    if not KindleFetchSettings:getShowBookCovers() or self.content_width < MIN_WIDTH_WITH_COVER then
         return
     end
 
@@ -385,7 +402,10 @@ end
 
 function DownloadPrompt:buildContent()
     -- the book's details take the whole width when there's no cover
-    local text_width = self.cover and CONTENT_WIDTH - COVER_WIDTH - Size.padding.large or CONTENT_WIDTH
+    local text_width = self.content_width
+    if self.cover then
+        text_width = text_width - COVER_WIDTH - Size.padding.large
+    end
 
     self.title = wrappedText(TITLE_MAX_LINES, {
         width = text_width,
@@ -430,7 +450,7 @@ function DownloadPrompt:buildContent()
 
     -- the name it's saved as, on its own, as a long folder would leave no room for it beside it
     self.filename_widget = wrappedText(FILENAME_MAX_LINES, {
-        width = CONTENT_WIDTH,
+        width = self.content_width,
         face = DETAIL_FACE,
         text = BD.filename(self:filename()),
         fgcolor = Blitbuffer.COLOR_BLACK,
@@ -443,7 +463,7 @@ function DownloadPrompt:buildContent()
             width = Size.padding.large * 2,
         },
         TextBoxWidget:new {
-            width = CONTENT_WIDTH,
+            width = self.content_width,
             face = LABEL_FACE,
             text = _("Download to"),
             fgcolor = LABEL_COLOR,
@@ -481,8 +501,8 @@ function DownloadPrompt:buildPathButton()
         bordersize = Size.border.thin,
         radius = Size.radius.button,
         padding = Size.padding.default,
-        width = CONTENT_WIDTH,
-        max_width = CONTENT_WIDTH,
+        width = self.content_width,
+        max_width = self.content_width,
     }
     -- a long one is cut short at its start, as its end says more, which KOReader's buttons can't be asked for
     local label = self.path_widget.label_widget
