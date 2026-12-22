@@ -1474,10 +1474,31 @@ describe("KindleFetch", function()
 
             local explanation = helper.lastShown()
             assert.are.equal("Library Genesis found no books for “dune”.", explanation.text)
+            assert.are.same({ { "Choose sites…" } }, rowsOf(explanation.other_buttons))
             assert.is_true(explanation.no_ok_button)
             assert.are.equal("Close", explanation.cancel_text)
             assert.are.equal(0, #menus)
             assert.are.equal(0, #helper.state.notifications)
+        end)
+
+        -- as a site that's only asked for books in the languages chosen doesn't say there are some in others
+        it("says when nothing was found in the languages chosen, where a site was only asked for those", function()
+            require("api.iasearch").ASKED_FOR_CHOICES = true
+            search(openUI(), "dune", "archive")
+
+            local explanation = helper.lastShown()
+            assert.are.equal(
+                "Internet Archive found no books for “dune” in the languages and file types you've chosen.",
+                explanation.text
+            )
+            assert.are.same(
+                { { "Languages…", "File types…" }, { "Choose sites…" } },
+                rowsOf(explanation.other_buttons)
+            )
+            explanation.other_buttons[1][1].callback()
+            search_results[1] = { { book("Dune") } }
+            andSearch(choosers[1].on_closed, true)
+            assert.are.same({ "Dune" }, itemTexts(menus[1]))
         end)
 
         describe("offering what fixes a search that failed", function()

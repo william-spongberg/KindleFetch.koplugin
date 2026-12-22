@@ -719,26 +719,22 @@ end
 -- say sources found none, and why (results_read: all in other languages or file types; nil: none of those file types)
 function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
     local name = MultiSearch.sitesName(sources)
-    if results_read == 0 then
-        UIManager:show(ConfirmBox:new {
-            text = T(_("%1 found no books for “%2”."), name, query),
-            icon = "notice-info",
-            no_ok_button = true,
-            cancel_text = _("Close"),
-            other_buttons = { { self:chooseSitesButton() } },
-            other_buttons_first = true,
-        })
-        return
+    local found_nothing = results_read == 0
+    -- whether changing the languages or file types may find some, as where a site was only asked for those chosen
+    local can_change_choices = not found_nothing
+    for __, source in ipairs(sources) do
+        can_change_choices = can_change_choices or Sites[source].ASKED_FOR_CHOICES == true
     end
-
-    -- (none at all for a site that has none of the file types chosen)
-    local text = results_read
-            and T(
-                _("%1 listed %2 results, but none in the languages and file types you've chosen."),
-                name,
-                results_read
-            )
-        or T(
+    local text
+    if found_nothing then
+        text = can_change_choices
+                and T(_("%1 found no books for “%2” in the languages and file types you've chosen."), name, query)
+            or T(_("%1 found no books for “%2”."), name, query)
+    elseif results_read then
+        text = T(_("%1 listed %2 results, but none in the languages and file types you've chosen."), name, results_read)
+    else
+        -- (none at all for a site that has none of the file types chosen)
+        text = T(
             N_(
                 "%1 doesn't have books in any of the file types you've chosen.",
                 "%1 don't have books in any of the file types you've chosen.",
@@ -746,6 +742,7 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
             ),
             name
         )
+    end
     local other_buttons = { { self:chooseSitesButton() } }
     -- changing those, then searching again
     local function changeButton(button_text, change)
@@ -775,9 +772,13 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
             },
         })
     end
-    table.insert(other_buttons, 1, choices)
+    if can_change_choices then
+        table.insert(other_buttons, 1, choices)
+    end
     UIManager:show(ConfirmBox:new {
         text = text,
+        -- (rather than a question)
+        icon = found_nothing and "notice-info" or nil,
         no_ok_button = true,
         cancel_text = _("Close"),
         other_buttons = other_buttons,

@@ -18,6 +18,8 @@ local Site = {
     NEEDS_LOGIN = false,
     -- whether a download link can be asked for again once the server it went to fails (see Downloader)
     NEW_LINK_WHEN_SERVER_FAILS = false,
+    -- whether it's only asked for books in the languages or file types chosen, so finds none where there are in others
+    ASKED_FOR_CHOICES = false,
     -- whether its searches are saved, to show again without a connection (not a library's, whose books change)
     SAVES_SEARCHES = true,
 }

@@ -15,6 +15,7 @@ local _ = require("gettext")
 local IaSearch = Site:extend {
     NAME = "Internet Archive",
     SOURCE = "archive",
+    ASKED_FOR_CHOICES = true,
 }
 
 -- constants

@@ -13,6 +13,7 @@ local _ = require("gettext")
 local GutenbergSearch = Site:extend {
     NAME = "Project Gutenberg",
     SOURCE = "gutenberg",
+    ASKED_FOR_CHOICES = true,
 }
 
 -- constants

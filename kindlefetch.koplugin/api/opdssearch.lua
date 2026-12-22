@@ -85,6 +85,7 @@ function OpdsSearch.new(source, library)
         NAME = library.name,
         SOURCE = source,
         SCOPES = library.kind == OpdsSearch.CALIBRE and { "title", "author", "isbn" } or nil,
+        ASKED_FOR_CHOICES = library.kind == OpdsSearch.CALIBRE,
         library = library,
         -- the addresses of later pages of results, by search (see searchKey), as each page links to the next
         next_urls = {},
