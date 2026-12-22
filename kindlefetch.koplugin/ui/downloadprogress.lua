@@ -17,6 +17,7 @@ local Screen = Device.screen
 local UIManager = require("ui/uimanager")
 local BD = require("ui/bidi")
 local Guard = require("util.guard")
+local SecondTap = require("ui.secondtap")
 local _ = require("gettext")
 
 local DownloadProgress = {}
@@ -24,12 +25,6 @@ DownloadProgress.__index = DownloadProgress
 
 -- fixed width for the whole widget's contents to prevent overdrawing, where the screen is as wide as that
 local CONTENT_WIDTH = Screen:scaleBySize(280)
-
--- so that a second tap on Cancel or Hide doesn't land on what was behind them, for a moment once that shows
-local function ignoreSecondTap()
-    UIManager:forceRePaint()
-    Device.input:inhibitInputUntil(0.3)
-end
 
 -- on_cancel is called on Cancel; hidden starts it hidden, as when retrying a download whose progress was hidden
 function DownloadProgress.new(title, on_cancel, hidden)
@@ -93,7 +88,7 @@ function DownloadProgress:build()
                     enabled = self.cancellable ~= false,
                     callback = function()
                         self:cancel()
-                        ignoreSecondTap()
+                        SecondTap.ignore()
                     end,
                 },
                 {
@@ -102,7 +97,7 @@ function DownloadProgress:build()
                     enabled = self.cancellable ~= false,
                     callback = function()
                         self:toggleVisibility()
-                        ignoreSecondTap()
+                        SecondTap.ignore()
                     end,
                 },
             },

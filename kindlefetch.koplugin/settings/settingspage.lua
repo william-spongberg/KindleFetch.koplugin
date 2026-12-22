@@ -15,6 +15,7 @@ local ZlibAccount = require("api.zlibaccount")
 local ZlibLogin = require("ui.zliblogin")
 local LibrarySettings = require("ui.librarysettings")
 local FullScreenMenu = require("ui.fullscreenmenu")
+local SecondTap = require("ui.secondtap")
 local InputDialog = require("ui/widget/inputdialog")
 local NetworkMgr = require("ui/network/manager")
 local LogUtil = require("util.logutil")
@@ -345,6 +346,7 @@ function SettingsPage:changeCacheExpiry(title, current_days, save)
     end
 
     menu = self:newMenu(title, items)
+    SecondTap.ignoreOnClosing(menu)
     UIManager:show(menu)
 end
 

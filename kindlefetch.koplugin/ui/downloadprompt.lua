@@ -30,6 +30,7 @@ local KindleFetchSettings = require("settings.settings")
 local CoverCache = require("cache.covercache")
 local CoverPlaceholder = require("ui.coverplaceholder")
 local Guard = require("util.guard")
+local SecondTap = require("ui.secondtap")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
@@ -71,12 +72,6 @@ local function ignoreSecondTap()
     Device.input:inhibitInputUntil(true)
 end
 
--- or, on what closed something, on what was behind it, for a moment once that shows (Back, a key, doesn't need it)
-local function ignoreSecondTapBehind()
-    UIManager:forceRePaint()
-    Device.input:inhibitInputUntil(0.3)
-end
-
 -- on_download is called with the path chosen, and on_read, where given, with a book's that's there already
 function DownloadPrompt.new(book, filepath, on_download, on_read)
     local self = setmetatable({}, DownloadPrompt)
@@ -95,7 +90,7 @@ function DownloadPrompt.new(book, filepath, on_download, on_read)
     function self.outer_container.onTapOutside(__, __, ges)
         if ges.pos:notIntersectWith(parent_ref.frame.dimen) then
             parent_ref:close()
-            ignoreSecondTapBehind()
+            SecondTap.ignore()
             return true
         end
         return false
@@ -184,7 +179,7 @@ function DownloadPrompt:buildButtons()
             id = "cancel",
             callback = function()
                 self:close()
-                ignoreSecondTapBehind()
+                SecondTap.ignore()
             end,
         },
         {
@@ -603,7 +598,7 @@ function DownloadPrompt:showFullscreenCover()
     }
     function self.fullscreen_container:onTapClose()
         parent_ref:closeFullscreenCover()
-        ignoreSecondTapBehind()
+        SecondTap.ignore()
         return true
     end
     closeOnBack(self.fullscreen_container, function()

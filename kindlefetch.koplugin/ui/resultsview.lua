@@ -14,6 +14,7 @@ local StringUtil = require("util.stringutil")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
 local Guard = require("util.guard")
+local SecondTap = require("ui.secondtap")
 local T = require("ffi/util").template
 local _ = require("gettext")
 local N_ = _.ngettext
@@ -282,6 +283,7 @@ function ResultsView:askForFilter()
             },
         },
     }
+    SecondTap.ignoreOnClosing(dialog)
     UIManager:show(dialog)
     dialog:onShowKeyboard()
 end
@@ -349,6 +351,7 @@ function ResultsView:showMenu()
     dialog = ButtonDialog:new {
         buttons = buttons,
     }
+    SecondTap.ignoreOnClosing(dialog)
     UIManager:show(dialog)
 end
 
@@ -392,6 +395,7 @@ function ResultsView:searchAgain()
             row,
         },
     }
+    SecondTap.ignoreOnClosing(dialog)
     UIManager:show(dialog)
 end
 

@@ -4,6 +4,7 @@ local NetworkMgr = require("ui/network/manager")
 local HttpUtil = require("util.httputil")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
+local SecondTap = require("ui.secondtap")
 local StringUtil = require("util.stringutil")
 local BackgroundTask = require("ui.backgroundtask")
 local ZlibAccount = require("api.zlibaccount")
@@ -86,6 +87,7 @@ function ZlibLogin.show(on_logged_in)
             },
         },
     }
+    SecondTap.ignoreOnClosing(dialog)
     UIManager:show(dialog)
     dialog:onShowKeyboard()
 end
