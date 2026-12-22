@@ -508,6 +508,19 @@ local function promptChosen(release, installed_version, on_installed)
     )
 end
 
+-- whether a release can be chosen: published, not one to try out first, and with the zip to install
+local function isInstallable(description)
+    if description.draft == true or description.prerelease == true then
+        return false
+    end
+    for __, asset in ipairs(type(description.assets) == "table" and description.assets or {}) do
+        if asset.name == PLUGIN_NAME .. ".zip" then
+            return true
+        end
+    end
+    return false
+end
+
 -- the releases to choose from in github's list of them, newest first, or nil and why not
 local function parseReleases(output)
     local answer, err = decodeAnswer(output)
@@ -516,7 +529,7 @@ local function parseReleases(output)
     end
     local releases = {}
     for __, description in ipairs(answer) do
-        local release = parseRelease(description)
+        local release = isInstallable(description) and parseRelease(description)
         if release and VersionUtil.compareVersions(release.version, OLDEST_VERSION) >= 0 then
             table.insert(releases, release)
         end

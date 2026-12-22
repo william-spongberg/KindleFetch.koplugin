@@ -793,8 +793,19 @@ for _, layout in ipairs(LAYOUTS) do
                 .. "?per_page=100"
             local installs, installed_url, releases_answer, releases_err
 
-            local function release(tag, date, notes)
-                return { tag_name = tag, published_at = date and date .. "T04:22:23Z", body = notes }
+            local function release(tag, date, notes, more)
+                local description = {
+                    tag_name = tag,
+                    published_at = date and date .. "T04:22:23Z",
+                    body = notes,
+                    draft = false,
+                    prerelease = false,
+                    assets = { { name = "kindlefetch.koplugin.zip" } },
+                }
+                for key, value in pairs(more or {}) do
+                    description[key] = value
+                end
+                return description
             end
 
             -- list the versions, and choose one
@@ -852,6 +863,19 @@ for _, layout in ipairs(LAYOUTS) do
                     { "v0.9 (installed)", "2026-12-04" },
                     { "v0.4", "2026-09-30" },
                 }, listed)
+            end)
+
+            -- which couldn't be installed, or aren't meant for everyone yet
+            it("leaves out drafts, prereleases and releases without the zip", function()
+                releases_answer = require("dkjson").encode({
+                    release("v1.3", "2027-04-01", nil, { draft = true }),
+                    release("v1.2", "2027-03-01", nil, { prerelease = true }),
+                    release("v1.1", "2027-02-01", nil, { assets = { { name = "notes.txt" } } }),
+                    release("v1.0", "2027-01-01"),
+                })
+                local menu = choose()
+                assert.are.equal(1, #menu.item_table)
+                assert.are.equal("v1.0", menu.item_table[1].text)
             end)
 
             it("shows a version's notes before installing it, and that it's stayed on", function()
