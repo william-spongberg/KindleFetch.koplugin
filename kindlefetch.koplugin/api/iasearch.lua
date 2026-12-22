@@ -459,7 +459,8 @@ end
 
 -- the book's download link from its folder's list of files, and what it lists it as (see Site), or nil and why not
 function IaSearch:findDownloadLink(book)
-    local body, err, status = HttpUtil.getBody(string.format("%s/metadata/%s/files", SITE, book.identifier))
+    local files_url = string.format("%s/metadata/%s/files", SITE, book.identifier)
+    local body, err, status, final_url = HttpUtil.getBody(files_url)
     if err == HttpUtil.CANCELLED then
         return nil, err
     end
@@ -479,7 +480,7 @@ function IaSearch:findDownloadLink(book)
                 LogUtil.excerpt(body)
             )
         end
-        return nil, self:explainFailure(body, err, status)
+        return nil, self:explainFailure(body, err, status, files_url, final_url)
     end
 
     -- none when it has been taken down since it was found, which leaves its folder empty

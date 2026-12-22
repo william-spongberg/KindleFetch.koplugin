@@ -212,13 +212,14 @@ end
 
 -- the book's download link and listed size (see Site), or nil and why not
 function GutenbergSearch:findDownloadLink(book)
-    local body, err, status = HttpUtil.getBody(string.format("%s/ebooks/%d.opds", SITE, book.gutenberg_id))
+    local entry_url = string.format("%s/ebooks/%d.opds", SITE, book.gutenberg_id)
+    local body, err, status, final_url = HttpUtil.getBody(entry_url)
     if err == HttpUtil.CANCELLED then
         return nil, err
     end
     -- (or a page asking if you're a person in its place)
     if not body or (status and status >= 400) or not body:find("<feed", 1, true) then
-        return nil, self:explainFailure(body, err, status)
+        return nil, self:explainFailure(body, err, status, entry_url, final_url)
     end
     -- (one its search didn't tell apart from books, see RECORDING_ICON)
     if body:find('<category [^>]*term="Sound"') then

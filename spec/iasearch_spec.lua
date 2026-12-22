@@ -508,6 +508,11 @@ describe("IaSearch", function()
             assert.are.same({ md5 = "0123456789abcdef0123456789abcdef", bytes = "9000000" }, listed)
         end)
 
+        it("says when a Wi-Fi's login page answers in place of the site", function()
+            web.pages[FILES_URL] = "<html><form>Room number</form></html>"
+            assert.are.same({ nil, require("util.errors").WIFI_LOGIN }, { IaSearch:findDownloadLink(book) })
+        end)
+
         -- which only those who can borrow it can download
         it("leaves out files that are private", function()
             book.file_type = "epub"

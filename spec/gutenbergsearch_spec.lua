@@ -319,6 +319,14 @@ describe("GutenbergSearch", function()
             )
         end)
 
+        it("says when a Wi-Fi's login page answers in place of the site", function()
+            web.pages["https://www.gutenberg.org/ebooks/1342.opds"] = "<html><form>Room number</form></html>"
+            assert.are.same(
+                { nil, require("util.errors").WIFI_LOGIN },
+                { GutenbergSearch:findDownloadLink(book("epub")) }
+            )
+        end)
+
         -- though its page on the site links to it
         it("downloads a book as TXT, which the catalogue doesn't list", function()
             web.pages["https://www.gutenberg.org/ebooks/1342.opds"] = catalogueEntry(PRIDE_FILES)
