@@ -568,24 +568,27 @@ function KindleFetch:performSearch()
         end
     end
 
-    local pages = MultiSearch.firstPages(sources)
-    if not self:canSearchNow(query, pages, function()
-        self:performSearch()
-    end) then
-        return
-    end
-
     LogUtil.debug("starting search for", query)
-    self:searchFrom(query, pages)
+    self:searchOnline(query, MultiSearch.firstPages(sources))
 end
 
--- search from pages (see MultiSearch.start), showing books as sites find them, or why none were found once all finish
-function KindleFetch:searchFrom(query, pages)
+-- search from pages (see MultiSearch.start), showing books as sites find them, or why none were found once all finish;
+-- offline_pages, where given, are listed after the books as those that couldn't be searched without a connection
+function KindleFetch:searchFrom(query, pages, offline_pages)
     local sources = MultiSearch.sourcesOf(pages)
-    local session = SearchSession.new(query, sources)
+    local all_sources = MultiSearch.sourcesOf(pages)
+    local offline_sources = MultiSearch.sourcesOf(offline_pages or {})
+    for __, source in ipairs(offline_sources) do
+        table.insert(all_sources, source)
+    end
+    local session = SearchSession.new(query, all_sources)
     self.session = session
     -- failures before books showed, results read finding none, sites lacking the file types chosen, and if called off
     local failures, results_read, no_file_types = {}, 0, {}
+    for __, source in ipairs(offline_sources) do
+        session:setFailed(source, Errors.NO_CONNECTION, offline_pages[source])
+        table.insert(failures, { source = source, err = Errors.NO_CONNECTION })
+    end
     local read_any, called_off = false, false
     -- the query on its own line, so the message covers the search box's buttons behind it, however short the search
     local waiting_text = T(_("Searching %1 for\n“%2”..."), MultiSearch.sitesName(sources), query)
@@ -832,8 +835,16 @@ function KindleFetch:whileWanted(query, fn)
     end
 end
 
--- search from the sites' pages of results (see searchFrom), turning on Wi-Fi first if need be (see canSearchNow)
+-- search from the sites' pages of results (see searchFrom), turning on Wi-Fi first if need be (see canSearchNow), but
+-- not where some are saved from an earlier search, which are shown without the rest
 function KindleFetch:searchOnline(query, pages)
+    if not NetworkMgr:isConnected() then
+        local saved, unsaved = MultiSearch.savedPages(query, pages, self.box.scope)
+        if next(saved) then
+            self:searchFrom(query, saved, unsaved)
+            return
+        end
+    end
     local function search()
         self:searchFrom(query, pages)
     end

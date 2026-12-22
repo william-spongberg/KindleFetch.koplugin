@@ -1212,6 +1212,33 @@ describe("KindleFetch", function()
             assert.are.same({ "Dune" }, itemTexts(menus[1]))
         end)
 
+        -- which asked to turn Wi-Fi on instead, as one site had found nothing to save
+        it("shows the results saved for some of the sites while offline, listing the rest to search", function()
+            helper.stubs.network.connected, helper.stubs.network.wifi_on = false, false
+            settings.search_sources = { "libgen", "archive" }
+            saved["dune 1"] = true
+            search_results[1] = { { book("Dune") } }
+            local plugin = openUI()
+            plugin:setupUI()
+            plugin.search_box.input_text = "dune"
+            andSearch(button(plugin.search_box, "Search").callback)
+
+            assert.is_nil(helper.stubs.network.prompted)
+            assert.are.same({}, archive_searches)
+            assert.are.same({ "Dune", "Internet Archive couldn't be searched" }, itemTexts(menus[1]))
+            assert.are.equal("Internet Archive couldn't be searched", helper.lastNotification())
+
+            menus[1].item_table[2].callback()
+            local explanation = helper.lastShown()
+            assert.are.equal("Internet Archive: no internet connection", explanation.text)
+            assert.are.same({ { "Turn on Wi-Fi" } }, rowsOf(explanation.other_buttons))
+            explanation.other_buttons[1][1].callback()
+            helper.stubs.network.connected = true
+            site_results.archive = { { { book("Emma") } } }
+            andSearch(helper.stubs.network.when_connected)
+            assert.are.same({ "Dune", "Emma" }, itemTexts(menus[1]))
+        end)
+
         it("turns on wifi when offline, then searches once connected", function()
             helper.stubs.network.connected = false
             search_results[1] = { { book("Dune") }, nil, 2 }

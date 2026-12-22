@@ -95,14 +95,20 @@ function MultiSearch.canNarrow(source, scope)
     return false
 end
 
--- whether each site's page (see start) is saved from an earlier search, to show straight away, even offline
-function MultiSearch.isCached(query, pages, scope)
+-- those of pages (see start) saved from an earlier search, to show straight away, even offline, and those that aren't
+function MultiSearch.savedPages(query, pages, scope)
+    local saved, unsaved = {}, {}
     for source, page in pairs(pages) do
-        if not Sites[source]:isCached(query, page, MultiSearch.canNarrow(source, scope) and scope or nil) then
-            return false
-        end
+        local narrowed_to = MultiSearch.canNarrow(source, scope) and scope or nil
+        local list = Sites[source]:isCached(query, page, narrowed_to) and saved or unsaved
+        list[source] = page
     end
-    return true
+    return saved, unsaved
+end
+
+-- whether every one of pages is saved (see savedPages)
+function MultiSearch.isCached(query, pages, scope)
+    return next(select(2, MultiSearch.savedPages(query, pages, scope))) == nil
 end
 
 -- search each site in pages from its page; handlers.on_result as each finishes, then on_done; returns it, to cancel
