@@ -349,7 +349,7 @@ function KindleFetch:addToMainMenu(menu_items)
     end
 end
 
--- show the progress of the only download, or list those in progress and finished to choose from
+-- show the progress of the only download, or list those in progress and over to choose from
 function KindleFetch:showDownloads()
     local downloads, finished = Downloader:getActiveDownloads(), Downloader:getFinishedDownloads()
     if #downloads + #finished == 0 then
@@ -363,6 +363,8 @@ function KindleFetch:showDownloads()
 
     DownloadList.show(function(title, filepath)
         self:offerToRead(title, filepath)
+    end, function(book, err)
+        self:sayFailedDownload(book, err)
     end)
 end
 
@@ -1195,6 +1197,13 @@ function KindleFetch:bookButtons(filepath, close)
     return row
 end
 
+-- say why a book didn't download, offering what fixes it, then downloading it again (see ErrorFixes)
+function KindleFetch:sayFailedDownload(book, err)
+    ErrorFixes.show(err and T(_("Download failed: %1"), err) or _("Download failed"), err, function()
+        self:downloadBook(book)
+    end)
+end
+
 function KindleFetch:downloadBook(book)
     -- logging in first, where the site needs it, as a book found before logging out can't be downloaded until then
     local function downloadOnceLoggedIn()
@@ -1205,6 +1214,7 @@ function KindleFetch:downloadBook(book)
     end
 
     local filepath = buildDownloadPath(book)
+    local title = book.display_title or book.title
     Downloader:downloadBook(book, filepath, function(ok, err, saved_filepath, hidden, renamed)
         if ok then
             LogUtil.debug("downloaded book to", saved_filepath)
@@ -1222,7 +1232,6 @@ function KindleFetch:downloadBook(book)
                 FileManager.instance:onRefresh()
             end
             -- just saying so where its progress was hidden, as something else is being done, e.g. reading another book
-            local title = book.display_title or book.title
             if renamed then
                 title = saved_filepath:match("[^/]*$")
             end
@@ -1243,10 +1252,14 @@ function KindleFetch:downloadBook(book)
             end)
         else
             LogUtil.warn("download failed for", book.title, err)
-            -- offering what fixes it, then downloading it again (see ErrorFixes)
-            ErrorFixes.show(err and T(_("Download failed: %1"), err) or _("Download failed"), err, function()
-                self:downloadBook(book)
-            end)
+            -- and why it failed is said once it's chosen in Downloads, as a message would take the next tap, and there
+            -- can be one for each of many books
+            if hidden then
+                Downloader:addFailed(book, err)
+                NotifyUtil.info(_("Couldn't download “%1”"), title)
+                return
+            end
+            self:sayFailedDownload(book, err)
         end
     end, function(existing_filepath)
         -- the book is already there, and was chosen to be read rather than downloaded again

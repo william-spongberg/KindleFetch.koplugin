@@ -136,7 +136,7 @@ function Transfer:download(url, listed)
         LogUtil.warn("could not start curl to download:", spawn_err)
         self:tidyUp()
         self:close(Transfer.FAILED)
-        self.callback(false, spawn_err or Errors.START_FAILED)
+        self.callback(false, spawn_err or Errors.START_FAILED, nil, not self.progress_widget.is_visible)
         return
     end
 
@@ -624,7 +624,7 @@ function Transfer:abandon(err)
         self:tidyUp()
     end
     self:close(Transfer.FAILED)
-    self.callback(false, err)
+    self.callback(false, err, nil, not self.progress_widget.is_visible)
 end
 
 return Transfer

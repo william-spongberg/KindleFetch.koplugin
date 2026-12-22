@@ -431,6 +431,12 @@ describe("KindleFetch", function()
                     { id = finished_book.id, title = finished_book.title, filepath = filepath }
                 )
             end,
+            addFailed = function(_, failed_book, err)
+                table.insert(
+                    finished_downloads,
+                    { id = failed_book.id, title = failed_book.title, failed = true, err = err, book = failed_book }
+                )
+            end,
             getFinishedDownloads = function()
                 return finished_downloads
             end,
@@ -3553,6 +3559,26 @@ describe("KindleFetch", function()
             downloads[1].callback(false)
             assert.are.equal("Download failed", helper.lastError())
             assert.are.equal(0, refreshes)
+        end)
+
+        -- as a message took the next tap, e.g. on Hide or to turn a page, and there was one for each of many books
+        it("only says a hidden download failed, saying why and trying it again from Downloads", function()
+            selectBook("Dune")
+            local shown = #helper.state.shown
+            downloads[1].callback(false, "request timed out", nil, true)
+            assert.are.equal("Couldn't download “Dune”", helper.lastNotification())
+            assert.are.equal(shown, #helper.state.shown)
+
+            plugin:showDownloads()
+            local dialog = helper.lastShown()
+            assert.are.same({ { "Dune · Failed" } }, rowsOf(dialog.buttons))
+            dialog.buttons[1][1].callback()
+            assert.are.equal("Download failed: request timed out", helper.lastShown().text)
+            local try_again = helper.lastShown().other_buttons[1][1]
+            assert.are.equal("Try again", try_again.text)
+            try_again.callback()
+            assert.are.equal(2, #downloads)
+            assert.are.equal(downloads[1].book, downloads[2].book)
         end)
 
         -- e.g. each volume of a set on Internet Archive

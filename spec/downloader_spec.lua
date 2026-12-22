@@ -1960,6 +1960,46 @@ describe("Downloader", function()
             assert.is_true(was_hidden)
         end)
 
+        -- whose message would otherwise show over whatever else is being done
+        it("say so however they fail", function()
+            local HttpUtil = require("util.httputil")
+            local getBody, startDownload = HttpUtil.getBody, CurlUtil.startDownload
+            local function hide()
+                if progress().is_visible then
+                    progress().hide_button.callback()
+                end
+            end
+            local ways = {
+                ["no link is found"] = function()
+                    HttpUtil.getBody = function()
+                        hide()
+                        return nil, "request timed out"
+                    end
+                end,
+                ["curl can't be started"] = function()
+                    CurlUtil.startDownload = function()
+                        hide()
+                        return nil, "could not start curl"
+                    end
+                end,
+                ["something goes wrong"] = function()
+                    CurlUtil.createHeadersFile = function()
+                        hide()
+                        error("unexpected")
+                    end
+                end,
+            }
+            for name, breakIt in pairs(ways) do
+                HttpUtil.getBody, CurlUtil.startDownload = getBody, startDownload
+                was_hidden, results = nil, {}
+                breakIt()
+                download()
+                assert.are.equal(1, #results, name)
+                assert.is_false(results[1].ok, name)
+                assert.is_true(was_hidden, name)
+            end
+        end)
+
         it("can't have their progress shown once they're over", function()
             assert.is_false(Downloader:showDownload(book.id))
         end)
@@ -2015,6 +2055,29 @@ describe("Downloader", function()
             assert.are.same({ "Dune", "Emma" }, titles())
             os.remove(dune)
             assert.are.same({ "Emma" }, titles())
+        end)
+
+        -- while hidden, which is said briefly then
+        it("have those that failed too, however many, until they're tried again", function()
+            finish("Dune")
+            for i = 1, 12 do
+                Downloader:addFailed({ id = "failed" .. i, title = "Failed " .. i }, "request timed out")
+            end
+            finish("Emma")
+            assert.are.equal(14, #Downloader:getFinishedDownloads())
+            local failed = Downloader:getFinishedDownloads()[2]
+            assert.are.equal("Failed 12", failed.title)
+            assert.is_true(failed.failed)
+            assert.are.equal("request timed out", failed.err)
+            assert.are.equal("failed12", failed.book.id)
+
+            Downloader:track("failed12", { book = failed.book, progress_widget = {} })
+            assert.are.equal(13, #Downloader:getFinishedDownloads())
+            Downloader:untrack("failed12")
+            for i = 1, 10 do
+                finish("Book " .. i)
+            end
+            assert.are.equal(21, #Downloader:getFinishedDownloads())
         end)
 
         it("are only the last 10", function()

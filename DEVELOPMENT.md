@@ -160,7 +160,7 @@ kindlefetch.koplugin/
 │   ├── coverplaceholder.lua  # Placeholder while a cover downloads
 │   ├── downloadprompt.lua    # Book details, cover and save location, to download or read it
 │   ├── downloadprogress.lua  # Progress with Hide and Cancel
-│   ├── downloadlist.lua      # Downloads in progress and finished, updated while open
+│   ├── downloadlist.lua      # Downloads in progress, finished and failed, updated while open
 │   ├── waitingmessage.lua    # "Waiting for…" message with Cancel
 │   ├── backgroundtask.lua    # Runs network work without blocking KOReader
 │   ├── errorfixes.lua        # The fix buttons offered with errors
@@ -250,6 +250,7 @@ Covers for the visible page download in parallel with curl's `--parallel`, with 
 4. While downloading, standby, AutoSuspend and the Kindle screensaver are held off. If Wi-Fi drops anyway, the download pauses and resumes with the same link, and the device can sleep while every download is paused.
 5. The finished file is checked against its expected type (catching HTML error pages), its size, whether it stops partway (by the end of a ZIP, or of a PDF whose size isn't given), and its MD5 where the site gives one (Library Genesis and Internet Archive). Z-Library downloads that fail the check are retried with a new link.
 6. The `.part` file is renamed into place, or to "Title (2)" if a file with its name appeared meanwhile.
+7. A download that finishes or fails while hidden only says so in a notification, so it doesn't take a tap meant for something else. Why it failed is in **Downloads**, with **Try again**.
 
 Downloads are cancelled when KOReader closes, including when USB storage is shared from a book or the file browser, so curl doesn't keep writing to storage the computer is using.
 

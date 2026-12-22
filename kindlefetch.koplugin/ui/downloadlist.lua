@@ -7,7 +7,7 @@ local Guard = require("util.guard")
 local StringUtil = require("util.stringutil")
 local _ = require("gettext")
 
--- the books downloading and downloaded, to choose from, kept up to date while it's open
+-- the books downloading, downloaded and failed, to choose from, kept up to date while it's open
 local DownloadList = {}
 DownloadList.__index = DownloadList
 
@@ -16,9 +16,10 @@ local UPDATE_INTERVAL = 1
 -- how many letters there's always room for, all of them capitals, so that how far along a book is fits after its title
 local MAX_WIDTH = 90
 
--- show it, calling on_read(title, filepath) when a book that has downloaded is chosen
-function DownloadList.show(on_read)
-    local self = setmetatable({ on_read = on_read, books = {} }, DownloadList)
+-- show it, calling on_read(title, filepath) when a book that has downloaded is chosen, and on_failed(book, err) for one
+-- that failed
+function DownloadList.show(on_read, on_failed)
+    local self = setmetatable({ on_read = on_read, on_failed = on_failed, books = {} }, DownloadList)
     self:listBooks()
     self.dialog = ButtonDialog:new {
         title = _("Downloads"),
@@ -29,7 +30,7 @@ function DownloadList.show(on_read)
     self:keepUp()
 end
 
--- the books there are now, those downloading first, and what each is by its id: downloading, else downloaded
+-- the books there are now, those downloading first, and what each is by its id: downloading, else how it last went
 local function booksNow()
     local books, by_id = {}, {}
     for __, those in ipairs({ Downloader:getActiveDownloads(), Downloader:getFinishedDownloads() }) do
@@ -57,7 +58,7 @@ function DownloadList:listBooks()
         if not book.widget then
             add(book)
         elseif by_id[book.id] then
-            -- (it's gone where it failed or was cancelled)
+            -- (it's gone where it was cancelled)
             add(by_id[book.id])
         end
     end
@@ -69,7 +70,7 @@ end
 
 -- a book's title, then how far along it is, or what it's doing when that isn't known, or it isn't getting further
 function DownloadList:textOf(book)
-    local progress = _("Downloaded")
+    local progress = book.failed and _("Failed") or _("Downloaded")
     if book.widget then
         -- (which starts with how the last mirror tried went, on a line of its own)
         local status = book.widget.status_text:match("[^\n]*$")
@@ -95,13 +96,15 @@ function DownloadList:buildButtons()
     return buttons
 end
 
--- show a book's progress, or offer to read it once it has downloaded, which it may have since it was listed
+-- show a book's progress, or offer to read it or say why it failed once it's over, which it may be since it was listed
 function DownloadList:choose(book)
     UIManager:close(self.dialog)
     if book.widget and not Downloader:showDownload(book.id) then
         book = select(2, booksNow())[book.id]
     end
-    if book and not book.widget then
+    if book and book.failed then
+        self.on_failed(book.book, book.err)
+    elseif book and not book.widget then
         self.on_read(book.title, book.filepath)
     end
 end

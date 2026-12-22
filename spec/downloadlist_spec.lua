@@ -1,11 +1,11 @@
 local helper = require("helper")
 
 describe("DownloadList", function()
-    local DownloadList, active, finished, shown, read, dialog
+    local DownloadList, active, finished, shown, read, failed, dialog
 
     before_each(function()
         helper.reset()
-        active, finished, shown, read = {}, {}, {}, {}
+        active, finished, shown, read, failed = {}, {}, {}, {}, {}
         helper.stub("api.downloader", {
             getActiveDownloads = function()
                 return active
@@ -34,7 +34,7 @@ describe("DownloadList", function()
         return book
     end
 
-    -- have a book finish downloading, or without a folder, fail to
+    -- have a book finish downloading, or without a folder, be cancelled
     local function over(title, folder)
         for i, book in ipairs(active) do
             if book.title == title then
@@ -49,6 +49,8 @@ describe("DownloadList", function()
     local function open()
         DownloadList.show(function(title, filepath)
             table.insert(read, { title, filepath })
+        end, function(book, err)
+            table.insert(failed, { book, err })
         end)
         dialog = helper.lastShown()
         helper.state.refreshes = {}
@@ -163,16 +165,32 @@ describe("DownloadList", function()
         assert.are.same({ { "Emma", "/books/Emma.epub" } }, read)
     end)
 
+    it("keeps a book that failed, to say why and try it again", function()
+        downloading("Emma", "45% · 0.5 / 1.1 MB")
+        downloading("Dune", "5% · 0.1 / 1.1 MB")
+        open()
+        local emma = active[1]
+        over("Emma")
+        table.insert(finished, { id = "emma", title = "Emma", failed = true, err = "request timed out", book = emma })
+        helper.tick()
+        assert.are.same({ "Emma · Failed", "Dune · 5%" }, listed())
+
+        dialog.buttons[1][1].callback()
+        assert.is_true(helper.wasClosed(dialog))
+        assert.are.same({ { emma, "request timed out" } }, failed)
+        assert.are.same({}, read)
+    end)
+
     it("doesn't offer anything where a book was cancelled in the moment before it was chosen", function()
         downloading("Emma", "45% · 0.5 / 1.1 MB")
         downloading("Dune", "5% · 0.1 / 1.1 MB")
         open()
         over("Emma")
         dialog.buttons[1][1].callback()
-        assert.are.same({ {}, {} }, { shown, read })
+        assert.are.same({ {}, {}, {} }, { shown, read, failed })
     end)
 
-    it("leaves out a book that failed or was cancelled, and lists one that started since", function()
+    it("leaves out a book that was cancelled, and lists one that started since", function()
         downloading("Emma", "45% · 0.5 / 1.1 MB")
         downloading("Dune", "5% · 0.1 / 1.1 MB")
         open()

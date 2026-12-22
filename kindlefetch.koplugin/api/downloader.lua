@@ -24,7 +24,8 @@ local _ = require("gettext")
 -- downloads books from the site they were found on (see Sites), in the background
 local Downloader = {}
 Downloader.active_downloads = {}
--- the last to finish since KOReader was opened, the latest first, and how many are remembered (see addFinished)
+-- those over since KOReader was opened, the latest first: the last to download (see addFinished), and how many of those
+-- are remembered, and any that failed while hidden (see addFailed)
 Downloader.finished_downloads = {}
 local MAX_FINISHED = 10
 -- how many downloads have been started this session, to list them in the order they were (see getActiveDownloads)
@@ -80,6 +81,9 @@ function Downloader:track(id, download)
     downloads_started = downloads_started + 1
     download.order = downloads_started
     self.active_downloads[id] = download
+    self:_forgetFinished(function(finished)
+        return finished.failed and finished.id == id
+    end)
     self:updateAwake()
 end
 
@@ -173,7 +177,7 @@ function Downloader:_startDownload(book, filepath, callback, retrying, failed_ur
             return Downloader:_startDownload(book, filepath, callback, true, nil, still_hidden, overwrite)
         end
 
-        callback(false, lookup_err)
+        callback(false, lookup_err, nil, not progress_widget.is_visible)
         return
     end
 
@@ -201,7 +205,7 @@ function Downloader:_startDownloadInBackground(book, filepath, callback, retryin
                 transfer:abandon(err)
                 return
             end
-            callback(false, err)
+            callback(false, err, nil, hidden)
         end
     )
 end
@@ -383,23 +387,51 @@ function Downloader:getActiveDownloads()
     return downloads
 end
 
--- remember a book that has downloaded, until KOReader is closed, for reading it from Downloads
-function Downloader:addFinished(book, filepath)
+-- forget the finished downloads that matches(finished) is true for
+function Downloader:_forgetFinished(matches)
     local finished = self.finished_downloads
     for i = #finished, 1, -1 do
-        if finished[i].filepath == filepath then
+        if matches(finished[i]) then
             table.remove(finished, i)
         end
     end
-    table.insert(finished, 1, { id = book.id, title = book.display_title or book.title, filepath = filepath })
-    finished[MAX_FINISHED + 1] = nil
 end
 
--- the books that have downloaded, the last first, but for those deleted or moved since
+-- remember a book that has downloaded, until KOReader is closed, for reading it from Downloads
+function Downloader:addFinished(book, filepath)
+    self:_forgetFinished(function(finished)
+        return finished.filepath == filepath
+    end)
+    table.insert(
+        self.finished_downloads,
+        1,
+        { id = book.id, title = book.display_title or book.title, filepath = filepath }
+    )
+    -- (however many failed, as those would be lost without a word)
+    local downloaded = 0
+    for i, finished in ipairs(self.finished_downloads) do
+        downloaded = downloaded + (finished.failed and 0 or 1)
+        if downloaded > MAX_FINISHED then
+            table.remove(self.finished_downloads, i)
+            return
+        end
+    end
+end
+
+-- remember a book that failed with err, until it's tried again or KOReader is closed, for doing that from Downloads
+function Downloader:addFailed(book, err)
+    table.insert(
+        self.finished_downloads,
+        1,
+        { id = book.id, title = book.display_title or book.title, failed = true, err = err, book = book }
+    )
+end
+
+-- the books that have downloaded, but for those deleted or moved since, and those that failed, the last first
 function Downloader:getFinishedDownloads()
     local downloads = {}
     for __, download in ipairs(self.finished_downloads) do
-        if FileUtil.isValidFile(download.filepath) then
+        if download.failed or FileUtil.isValidFile(download.filepath) then
             table.insert(downloads, download)
         end
     end
