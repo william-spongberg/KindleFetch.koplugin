@@ -274,8 +274,8 @@ describe("OpdsSearch", function()
                 image_url = "http://127.0.0.1:8089/get/thumb/2/Books?sz=200x300",
                 full_image_url = "http://127.0.0.1:8089/get/cover/2/Books",
             }, books[1])
-            -- with each author, rather than all of them as one, and no year, where it only says when it was added
-            assert.are.equal("Terry Pratchett, Neil Gaiman", books[2].authors)
+            -- with its authors as Calibre gives them, and no year, where it only says when it was added
+            assert.are.equal("Terry Pratchett & Neil Gaiman", books[2].authors)
             assert.is_nil(books[2].year)
             assert.are.equal("pdf", books[2].file_type)
             assert.are.equal("2.1 MB", books[2].file_size)

@@ -263,11 +263,6 @@ function OpdsSearch:parseBook(entry, base_url, wanted, file_types)
         return nil
     end
 
-    -- Calibre gives the authors' names as one, e.g. "Terry Pratchett & Neil Gaiman"
-    local authors = table.concat(entry.authors, ", ")
-    if kind == OpdsSearch.CALIBRE then
-        authors = authors:gsub(" & ", ", ")
-    end
     if thumbnail and kind == OpdsSearch.CALIBRE and thumbnail:find("/get/thumb/", 1, true) then
         thumbnail = thumbnail .. (thumbnail:find("?", 1, true) and "&" or "?") .. "sz=" .. CALIBRE_THUMBNAIL_SIZE
     end
@@ -277,7 +272,8 @@ function OpdsSearch:parseBook(entry, base_url, wanted, file_types)
     return Book.new(self.SOURCE, {
         id = id,
         title = entry.title,
-        authors = authors,
+        -- (Calibre gives them as one, e.g. "Terry Pratchett & Neil Gaiman", where any could have an & of their own)
+        authors = table.concat(entry.authors, ", "),
         year = yearOf(kind, entry),
         language = #languages > 0 and table.concat(languages, ", ") or nil,
         file_type = file_type,
