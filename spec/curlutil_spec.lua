@@ -186,7 +186,7 @@ describe("CurlUtil", function()
             installedCurl("curl 8.17.0 (arm-unknown-linux-musleabihf) libcurl/8.17.0 OpenSSL/3.5.4 zlib/1.3.1")
             assert.are.equal(
                 "(curl -sL -o 'the page' 'https://libgen.example/index.php?req=dune' --compressed -g -A 'Mozilla/5.0' "
-                    .. "-e 'https://libgen.example/' --connect-timeout 10 --max-time 60 "
+                    .. "-e 'https://libgen.example/' --connect-timeout 10 --max-time 60 --max-filesize 10485760 "
                     .. "--speed-limit 1 --speed-time 20 -w '%{url_effective} %{redirect_url} %{http_code}'; "
                     .. "exit_code=$?; if [ -e 'the page.abandoned' ]; then rm -f 'the page' 'the page.abandoned'; fi; "
                     .. 'echo " $exit_code") 2>/dev/null',

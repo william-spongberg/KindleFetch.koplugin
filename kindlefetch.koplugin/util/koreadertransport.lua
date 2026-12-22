@@ -28,6 +28,18 @@ local function explainFailure(err)
     return explained
 end
 
+-- what luasocket puts a page in response_body with, giving up on one that's too big
+local function pageSink(response_body)
+    local sink, size = socketutil.table_sink(response_body), 0
+    return function(chunk, err)
+        size = size + #(chunk or "")
+        if size > Request.MAX_PAGE_SIZE then
+            return nil, "the page is too big"
+        end
+        return sink(chunk, err)
+    end
+end
+
 -- the first cookie a response sets, e.g. "name=value" from "name=value; Path=/; Secure"
 local function setCookie(headers)
     local set_cookie = type(headers) == "table" and headers["set-cookie"]
@@ -60,7 +72,7 @@ local function fetchWithLogin(request)
     local answer = {
         HttpLogin.request(request, { ["User-Agent"] = "Mozilla/5.0" }, function()
             response_body = {}
-            return socketutil.table_sink(response_body)
+            return pageSink(response_body)
         end),
     }
     local ok, status, final_url = answer[1], answer[2], answer[5]
@@ -102,7 +114,7 @@ function KoreaderTransport.fetchPage(request)
             url = url,
             method = form_body and "POST" or "GET",
             source = form_body and ltn12.source.string(form_body),
-            sink = socketutil.table_sink(response_body),
+            sink = pageSink(response_body),
             headers = request_headers,
             redirect = not (opts.form or opts.cookies),
         })

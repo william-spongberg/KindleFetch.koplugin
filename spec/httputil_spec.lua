@@ -57,6 +57,25 @@ describe("HttpUtil", function()
         assert.is_nil(http.TIMEOUT)
     end)
 
+    it("stops at a page that's too big to hold in memory", function()
+        require("util.request").MAX_PAGE_SIZE = 20
+        local taken = {}
+        http.request = function(request)
+            for i = 1, 3 do
+                local ok, err = request.sink(("a"):rep(10))
+                if not ok then
+                    return nil, err
+                end
+                taken[i] = true
+            end
+            return 1, 200
+        end
+        local body, err = HttpUtil.getBody("https://libgen.example")
+        assert.is_nil(body)
+        assert.are.equal("the site's page is too big", err)
+        assert.are.equal(2, #taken)
+    end)
+
     it("puts KOReader's timeouts back when the request fails", function()
         respond({ "", nil, "timeout" })
         HttpUtil.getBody("https://libgen.example")
@@ -313,7 +332,24 @@ describe("HttpUtil", function()
             )
         end)
 
-        -- which a curl built without TLS, or too old for a site's, can't, and KOReader's own HTTP was never tried
+        -- as an e-reader has little memory, and an older curl only stops at one whose size is said first
+        it("refuses a page that's too big, rather than read it", function()
+            require("util.request").MAX_PAGE_SIZE = 20
+            curlAnswers(function(cmd)
+                assert.matches(" --max-filesize 20 ", cmd, 1, true)
+                return ("a"):rep(21), "https://libgen.example/  200", 0
+            end)
+            local body, err = HttpUtil.getBody("https://libgen.example")
+            assert.is_nil(body)
+            assert.are.equal("the site's page is too big", err)
+            assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp"))
+
+            curlAnswers(function()
+                return ("a"):rep(20), "https://libgen.example/  200", 0
+            end)
+            assert.are.equal(("a"):rep(20), (HttpUtil.getBody("https://libgen.example")))
+        end)
+
         -- as on a device without its libraries, or without certificates to check any site's with
         it("stops using a curl that doesn't work, once KOReader's own HTTP fetches a page", function()
             for exit_code, said in pairs({
@@ -337,6 +373,7 @@ describe("HttpUtil", function()
             end
         end)
 
+        -- which a curl built without TLS, or too old for a site's, can't, and KOReader's own HTTP was never tried
         describe("when curl can't connect securely", function()
             before_each(function()
                 curlAnswers(function()

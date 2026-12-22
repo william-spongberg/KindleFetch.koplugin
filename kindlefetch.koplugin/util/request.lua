@@ -16,6 +16,8 @@ Request.PAGE_TIMEOUT = 60
 Request.FILE_TIMEOUT = 300
 -- and with curl, how long it can go without any of it arriving before it's given up on
 Request.FILE_STALL_TIME = 30
+-- the biggest page to read, in bytes: far bigger than any site's are, but an e-reader has little memory to hold it in
+Request.MAX_PAGE_SIZE = 10 * 1024 * 1024
 -- how long a site on the local network can take to connect, in seconds: not long, as one that's there connects at once
 Request.LOCAL_CONNECT_TIMEOUT = 5
 

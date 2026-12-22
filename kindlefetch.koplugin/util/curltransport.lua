@@ -65,7 +65,9 @@ local function fetch(request, options, trap_widget, cookie_file)
         return nil, Errors.START_FAILED
     end
 
-    local body = FileUtil.readFile(page_file)
+    -- which older curls don't stop at where the site doesn't say how big it is
+    local too_big = FileUtil.getSize(page_file) > Request.MAX_PAGE_SIZE
+    local body = not too_big and FileUtil.readFile(page_file) or nil
     FileUtil.removeFile(page_file)
 
     -- the HTTP status and curl's exit code, e.g. "200 0", or just " 127" when curl couldn't be run
@@ -73,6 +75,9 @@ local function fetch(request, options, trap_widget, cookie_file)
     status, exit_code = tonumber(status), tonumber(exit_code)
     if not exit_code then
         return nil, _("no response")
+    end
+    if too_big then
+        return nil, CurlUtil.getErrorMeaning(63)
     end
     -- the site didn't answer, or stopped part of the way through the page
     if exit_code ~= 0 or not status or status == 0 then

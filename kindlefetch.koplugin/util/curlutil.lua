@@ -46,6 +46,7 @@ local CURL_ERRORS = {
     [59] = _("couldn't use the TLS ciphers asked for"),
     [60] = _("TLS certificate verification failed"),
     [61] = _("the site's answer couldn't be read"),
+    [63] = _("the site's page is too big"),
     [67] = _("authentication failed"),
     [77] = _("problem reading the TLS certificates to check sites' against"),
     [78] = _("requested resource was not found"),
@@ -113,6 +114,7 @@ local LUASOCKET_ERRORS = {
     { "name or service not known", 6 },
     { "temporary failure in name resolution", 6 },
     { "host not found", 6 },
+    { "page is too big", 63 },
     { "timeout", 28 },
     { "connection refused", 7 },
     { "no route to host", 7 },
@@ -411,10 +413,11 @@ function CurlUtil.fetchCommand(url, page_file, answer_timeout, page_timeout, con
     cmd = CurlUtil.pretendBrowser(cmd)
     cmd = CurlUtil.setReferer(cmd, url)
     cmd = string.format(
-        "%s --connect-timeout %d --max-time %d",
+        "%s --connect-timeout %d --max-time %d --max-filesize %d",
         cmd,
         request:connectTimeout(answer_timeout),
-        page_timeout
+        page_timeout,
+        Request.MAX_PAGE_SIZE
     )
     cmd = CurlUtil.abortWhenStalled(cmd, FETCH_STALL_TIME)
     cmd = CurlUtil.applyEncryptedDns(cmd, request)
