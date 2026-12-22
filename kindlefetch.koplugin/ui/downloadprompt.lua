@@ -35,7 +35,9 @@ local DownloadPrompt = {}
 DownloadPrompt.__index = DownloadPrompt
 
 local CONTENT_WIDTH = Screen:scaleBySize(380)
-local COVER_SIZE = Screen:scaleBySize(192)
+-- in the shape of most covers, leaving the rest of the width for the book's details
+local COVER_HEIGHT = Screen:scaleBySize(192)
+local COVER_WIDTH = math.floor(COVER_HEIGHT * 2 / 3)
 -- the title and the book's details in black, the rest in greys that are still dark enough to read on e-ink (#3)
 local AUTHOR_COLOR = Blitbuffer.COLOR_GRAY_4
 local LABEL_COLOR = Blitbuffer.COLOR_GRAY_6
@@ -217,8 +219,8 @@ function DownloadPrompt:buildCover()
     if cover_file then
         local cover_image = ImageWidget:new {
             file = cover_file,
-            width = COVER_SIZE,
-            height = COVER_SIZE,
+            width = COVER_WIDTH,
+            height = COVER_HEIGHT,
             scale_factor = 0,
             alpha = true,
         }
@@ -227,8 +229,8 @@ function DownloadPrompt:buildCover()
         local parent_ref = self
         self.cover_container = InputContainer:new {}
         self.cover_container.dimen = Geom:new {
-            w = COVER_SIZE,
-            h = COVER_SIZE,
+            w = COVER_WIDTH,
+            h = COVER_HEIGHT,
         }
         self.cover_container.ges_events = {
             TapCover = {
@@ -244,20 +246,14 @@ function DownloadPrompt:buildCover()
         end
         self.cover_container[1] = CenterContainer:new {
             dimen = Geom:new {
-                w = COVER_SIZE,
-                h = COVER_SIZE,
+                w = COVER_WIDTH,
+                h = COVER_HEIGHT,
             },
             cover_image,
         }
         self.cover = self.cover_container
     elseif CoverCache:isComing(self.book) then
-        self.cover = CenterContainer:new {
-            dimen = Geom:new {
-                w = COVER_SIZE,
-                h = COVER_SIZE,
-            },
-            CoverPlaceholder.new(math.floor(COVER_SIZE * 2 / 3), COVER_SIZE),
-        }
+        self.cover = CoverPlaceholder.new(COVER_WIDTH, COVER_HEIGHT)
     end
 end
 
@@ -373,7 +369,7 @@ end
 
 function DownloadPrompt:buildContent()
     -- the book's details take the whole width when there's no cover
-    local text_width = self.cover and CONTENT_WIDTH - COVER_SIZE - Size.padding.large or CONTENT_WIDTH
+    local text_width = self.cover and CONTENT_WIDTH - COVER_WIDTH - Size.padding.large or CONTENT_WIDTH
 
     self.title = wrappedText(TITLE_MAX_LINES, {
         width = text_width,
@@ -465,12 +461,17 @@ function DownloadPrompt:buildPathButton()
         end,
         text_font_size = 16,
         text_font_bold = false,
+        avoid_text_truncation = false,
         bordersize = Size.border.thin,
         radius = Size.radius.button,
         padding = Size.padding.default,
         width = CONTENT_WIDTH,
         max_width = CONTENT_WIDTH,
     }
+    -- a long one is cut short at its start, as its end says more, which KOReader's buttons can't be asked for
+    local label = self.path_widget.label_widget
+    label.truncate_left = true
+    label:free()
 end
 
 function DownloadPrompt:choosePath()

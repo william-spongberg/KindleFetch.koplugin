@@ -275,6 +275,8 @@ describe("DownloadPrompt", function()
         local prompt = DownloadPrompt.new(book, folder .. "Dune Messiah.epub", function() end)
         assert.are.equal("Dune Messiah.epub", prompt.filename_widget.text)
         assert.are.equal(folder:gsub("/$", ""), prompt.path_widget.text)
+        -- which is cut short at its start, as its end says more
+        assert.is_true(prompt.path_widget.label_widget.truncate_left)
 
         prompt = DownloadPrompt.new(book, "/Dune.epub", function() end)
         assert.are.equal("/", prompt.path_widget.text)
@@ -319,9 +321,9 @@ describe("DownloadPrompt", function()
             book.image_url = "https://covers.example/dune.jpg"
             local prompt = newPrompt()
 
-            assert.is_true(prompt.cover[1].is_cover_placeholder)
+            assert.is_true(prompt.cover.is_cover_placeholder)
             assert.is_nil(prompt.cover_container)
-            assert.are.equal(380 - 192 - 10, prompt.title.width)
+            assert.are.equal(380 - 128 - 10, prompt.title.width)
         end)
 
         it("is shown once it has downloaded", function()

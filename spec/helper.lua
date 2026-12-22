@@ -922,6 +922,9 @@ function helper.reset()
     end
     -- buttons that can't be tapped until they're enabled again, as KOReader's are dimmed
     local Button = package.loaded["ui/widget/button"]
+    function Button:init()
+        self.label_widget = package.loaded["ui/widget/textwidget"]:new { text = self.text }
+    end
     function Button:enable()
         self.enabled = true
     end
