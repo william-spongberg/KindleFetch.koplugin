@@ -550,7 +550,7 @@ function KindleFetch:performSearch()
     -- as nothing would be found, once the search before was for one
     if self.box:narrowedTo() == "isbn" and not Isbn.digits(query) then
         SecondTap.show(ConfirmBox:new {
-            text = T(_("“%1” isn't an ISBN."), query),
+            text = T(_("“%1” isn't an ISBN."), BD.auto(query)),
             ok_text = _("Search everything"),
             ok_callback = function()
                 self:searchEverything(query)
@@ -588,7 +588,7 @@ function KindleFetch:searchFrom(query, pages, offline_pages)
     end
     local read_any, called_off = false, false
     -- the query on its own line, so the message covers the search box's buttons behind it, however short the search
-    local waiting_text = T(_("Searching %1 for\n“%2”..."), MultiSearch.sitesName(sources), query)
+    local waiting_text = T(_("Searching %1 for\n“%2”..."), MultiSearch.sitesName(sources), BD.auto(query))
     self:startSearch(query, pages, waiting_text, {
         on_result = function(source, books, err, next_page, read)
             local name = Sites[source].NAME
@@ -741,7 +741,7 @@ local function foundNothing(name, query, scope, can_change_choices)
     else
         advice = _("Check the spelling, or try fewer words.")
     end
-    return T(text, name, query) .. " " .. advice
+    return T(text, name, BD.auto(query)) .. " " .. advice
 end
 
 -- say sources found none, and why (results_read: all in other languages or file types; nil: none of those file types)
