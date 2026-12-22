@@ -52,6 +52,11 @@ describe("The plugin's code", function()
         assert.are.same({}, said)
     end)
 
+    it("translates what its buttons and lists say", function()
+        -- (but for the languages and file types, which are named as the sites name them)
+        assert.are.same({}, linesWith('%f[%w_]text = "%a', { ["kindlefetch.koplugin/settings/settings.lua"] = true }))
+    end)
+
     -- which hid gettext's _, so that what was said in its loop or function couldn't be translated, or failed
     it("doesn't name what's left unused _ where _ translates", function()
         local hidden = {}

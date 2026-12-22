@@ -99,7 +99,7 @@ function SearchBox.new(plugin, query, scope, sources)
         },
         {
             {
-                text = "Cancel",
+                text = _("Cancel"),
                 -- so Back and a tap beside the box do the same
                 id = "close",
                 callback = function()
@@ -115,7 +115,7 @@ function SearchBox.new(plugin, query, scope, sources)
                 end,
             },
             {
-                text = "Search",
+                text = _("Search"),
                 -- so the keyboard's enter key searches too
                 is_enter_default = true,
                 callback = function()
