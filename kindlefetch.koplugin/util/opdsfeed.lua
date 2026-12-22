@@ -57,11 +57,41 @@ local function links(xml)
     return found
 end
 
+-- the encodings some feeds are in rather than UTF-8, which are read alike: Windows', or as good as, where it has more
+local WINDOWS_ENCODINGS = { ["iso-8859-1"] = true, ["latin1"] = true, ["windows-1252"] = true, ["cp1252"] = true }
+-- the characters it has from 128 on, in order ("?" where it has none), before those from 160 on, which Unicode has too
+local WINDOWS_CHARACTERS = {}
+for character in
+    ("€?‚ƒ„…†‡ˆ‰Š‹Œ?Ž??‘’“”•–—˜™š›œ?žŸ"):gmatch(
+        "[%z\1-\127\194-\244][\128-\191]*"
+    )
+do
+    table.insert(WINDOWS_CHARACTERS, character)
+end
+
+-- the feed in body in UTF-8, where it says it's in one of those
+local function toUtf8(body)
+    local encoding = body:match("^%s*<%?xml[^>]*%sencoding%s*=%s*[\"']([^\"']+)")
+    if not (encoding and WINDOWS_ENCODINGS[encoding:lower()]) then
+        return body
+    end
+    return (
+        body:gsub("[\128-\255]", function(character)
+            local byte = character:byte()
+            if byte < 160 then
+                return WINDOWS_CHARACTERS[byte - 127]
+            end
+            return byte < 192 and "\194" .. character or "\195" .. string.char(byte - 64)
+        end)
+    )
+end
+
 -- the feed in body, or nil if not one; an entry's published is when Calibre added it, but Calibre-Web's when published
 function OpdsFeed.parse(body)
     if type(body) ~= "string" then
         return nil
     end
+    body = toUtf8(body)
     -- without comments, CDATA (its text escaped instead) or prefixes before names (as in atom:entry or dc:language)
     body = body:gsub("<!%-%-.-%-%->", "")
     body = body:gsub("<!%[CDATA%[(.-)%]%]>", function(cdata)

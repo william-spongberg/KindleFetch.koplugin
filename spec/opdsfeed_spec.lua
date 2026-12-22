@@ -70,6 +70,21 @@ describe("OpdsFeed", function()
         assert.are.equal("a < b", feed.entries[2].title)
     end)
 
+    it("reads a feed in Windows' encoding, or Latin-1, where it says it's in it", function()
+        for _, encoding in ipairs({ "ISO-8859-1", "windows-1252" }) do
+            local feed = OpdsFeed.parse(
+                '<?xml version="1.0" encoding="'
+                    .. encoding
+                    .. '"?><feed><title>Biblioth\232que \150 \128 \191\159</title></feed>'
+            )
+            assert.are.equal("Bibliothèque – € ¿Ÿ", feed.title)
+        end
+        assert.are.equal(
+            "Bibliothèque",
+            OpdsFeed.parse('<?xml version="1.0" encoding="UTF-8"?><feed><title>Bibliothèque</title></feed>').title
+        )
+    end)
+
     it("leaves out what's in comments", function()
         local feed = OpdsFeed.parse(
             "<feed><!-- <entry><title>Hidden</title></entry> --><entry><title>Shown</title></entry></feed>"
