@@ -102,16 +102,36 @@ local function find(address, login, on_found, on_failed)
     end)
 end
 
--- add each of the libraries found (each as OpdsSearch.discover finds one), saying so, then on_added()
+-- the library added before at the address, or nil
+local function addedAt(url)
+    for __, library in ipairs(KindleFetchSettings:getLibraries()) do
+        if library.url == url then
+            return library
+        end
+    end
+end
+
+-- add each of the libraries found (each as OpdsSearch.discover finds one) that isn't yet, saying so, then on_added()
 local function addAll(libraries, login, on_added)
     local names = {}
     for __, found in ipairs(libraries) do
-        local library, err = Libraries.add(found, login)
-        if not library then
-            NotifyUtil.error(err)
-            return
+        if not addedAt(found.url) then
+            local library, err = Libraries.add(found, login)
+            if not library then
+                NotifyUtil.error(err)
+                return
+            end
+            table.insert(names, library.name)
         end
-        table.insert(names, library.name)
+    end
+    if #names == 0 then
+        NotifyUtil.message(
+            T(
+                _("%1 has been added already. To change it, choose it in Your Libraries."),
+                addedAt(libraries[1].url).name
+            )
+        )
+        return
     end
     NotifyUtil.info(
         T(_("Added %1, which is searched with the sites ticked in the search box"), table.concat(names, ", "))

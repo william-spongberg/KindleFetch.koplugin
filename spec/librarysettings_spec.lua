@@ -192,6 +192,28 @@ describe("LibrarySettings", function()
             assert.matches("^Added Books, Comics", helper.lastNotification())
         end)
 
+        it("doesn't add one that has been already", function()
+            web.pages["http://nas:8080/opds"] = calibreFeed("Books", "Comics")
+            for _ = 1, 2 do
+                LibrarySettings.add(onAdded)
+                typeAndTap({ "nas:8080/opds" }, "Add")
+                helper.lastShown().buttons[1][1].callback()
+            end
+            assert.are.equal(1, added)
+            assert.are.equal(
+                "Books has been added already. To change it, choose it in Your Libraries.",
+                helper.lastShown().text
+            )
+
+            -- but the others there are, on adding all of them
+            LibrarySettings.add(onAdded)
+            typeAndTap({ "nas:8080/opds" }, "Add")
+            helper.lastShown().buttons[3][1].callback()
+            local libraries = Settings:getLibraries()
+            assert.are.equal(2, #libraries)
+            assert.are.same({ "Books", "Comics" }, { libraries[1].name, libraries[2].name })
+        end)
+
         it("adds Calibre's one library by its name", function()
             web.pages["http://nas:8080/opds"] = calibreFeed("Books")
             LibrarySettings.add(onAdded)
