@@ -182,7 +182,7 @@ To restore the old curl: `mntroot rw && cp /usr/bin/curl.system.bak /usr/bin/cur
 
 ### Anything else
 
-Open **Kindle Fetch → Diagnostics** and tap **Test connection** to see which sites the device can reach, or whether the Wi-Fi needs logging into first. Then **Copy** or **Save** the report (saved as `kindlefetch-diagnostics.txt` in KOReader's folder) and attach it to an [issue](https://github.com/william-spongberg/KindleFetch.koplugin/issues). It contains versions, settings and recent logs, but nothing that would give access to your accounts. KOReader's `crash.log` is also useful.
+Open **Kindle Fetch → Diagnostics** and tap **Test connection** to see which sites the device can reach, or whether the Wi-Fi needs logging into first. Then **Copy** or **Save** the report (saved as `kindlefetch-diagnostics.txt` in KOReader's folder) and attach it to an [issue](https://github.com/william-spongberg/KindleFetch.koplugin/issues). It contains versions, settings and recent logs, which name what you lately searched for and downloaded, but nothing that would give access to your accounts. KOReader's `crash.log` is also useful.
 
 <img width="350" alt="Kindle Fetch's diagnostics" src="docs/screenshots/27-diagnostics.png" />
 

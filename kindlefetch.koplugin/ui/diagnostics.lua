@@ -131,7 +131,7 @@ function Diagnostics.report(tested)
     end
 
     table.insert(lines, "")
-    table.insert(lines, "Recent log:")
+    table.insert(lines, "Recent log, with what was searched for and downloaded lately:")
     for __, line in ipairs(LogUtil.recent()) do
         table.insert(lines, (withoutAddresses(line, KindleFetchSettings:getLibraries())))
     end
@@ -140,7 +140,8 @@ end
 
 -- save the report's text to a file (see REPORT_NAME), saying where
 function Diagnostics.save(text)
-    local path = DataStorage:getDataDir() .. "/" .. REPORT_NAME
+    -- (from the top, as e-readers have it as "." otherwise)
+    local path = DataStorage:getFullDataDir() .. "/" .. REPORT_NAME
     local ok, err = FileUtil.writeFile(path, text)
     if not ok then
         LogUtil.warn("could not save the diagnostics to", path, "as", err)

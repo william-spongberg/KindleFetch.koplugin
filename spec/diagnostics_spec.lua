@@ -99,7 +99,7 @@ describe("Diagnostics", function()
             LogUtil.info("downloaded", '"Dune"')
             LogUtil.warn("could not fetch", "https://libgen.vg")
 
-            local log = Diagnostics.report():match("\nRecent log:\n(.*)$")
+            local log = Diagnostics.report():match("\nRecent log, [^\n]*:\n(.*)$")
             assert.matches('%d%d:%d%d:%d%d INFO downloaded "Dune"\n', log)
             assert.matches("\n%d%d:%d%d:%d%d WARN could not fetch https://libgen.vg$", log)
             assert.is_nil(log:find("fetching a page", 1, true))
@@ -185,6 +185,13 @@ describe("Diagnostics", function()
 
         -- where it can be copied from over USB, without showing up among the books
         it("saves the report in KOReader's folder, saying where", function()
+            -- as on e-readers, where KOReader runs from its own folder
+            require("datastorage").getDataDir = function()
+                return "."
+            end
+            require("datastorage").getFullDataDir = function()
+                return data_dir
+            end
             Diagnostics.show()
             button("Save").callback()
 

@@ -279,6 +279,9 @@ local function createStubs(state)
     }
 
     stubs.datastorage = {
+        getFullDataDir = function(self)
+            return self:getDataDir()
+        end,
         getDataDir = function()
             return assert(state.data_dir, "helper.state.data_dir must be set before requiring datastorage users")
         end,
