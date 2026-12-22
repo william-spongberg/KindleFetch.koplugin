@@ -750,9 +750,14 @@ function KindleFetchSettings:getLibraries()
 end
 -- not logged, as the passwords log into the libraries. returns true, or nil and why not
 function KindleFetchSettings:setLibraries(libraries)
+    local removed = #libraries < #self:getLibraries()
     local ok, err = save("libraries", libraries)
     if not ok then
         return nil, err
+    end
+    -- the settings from before (KOReader's backup), which would still have the login of one that's gone
+    if removed then
+        os.remove(settingsPath() .. ".old")
     end
     LogUtil.debug("saved", #libraries, "libraries")
     return true

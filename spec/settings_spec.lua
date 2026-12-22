@@ -419,6 +419,17 @@ describe("KindleFetchSettings", function()
             assert.are.equal("", libraries[2].password)
         end)
 
+        -- where KOReader keeps the settings as they were, with the login of the one removed
+        it("are forgotten from the settings as they were before once removed, too", function()
+            local backup = data_dir .. "/settings/kindlefetch_settings.lua.old"
+            Settings:setLibraries({ library })
+            helper.writeFile(backup, "return { libraries = 'secretpassword' }")
+            Settings:setLibraries({ library })
+            assert.is_true(helper.exists(backup))
+            Settings:setLibraries({})
+            assert.is_false(helper.exists(backup))
+        end)
+
         it("say when they couldn't be saved", function()
             helper.state.settings_unwritable = true
             local ok, err = Settings:setLibraries({ library })
