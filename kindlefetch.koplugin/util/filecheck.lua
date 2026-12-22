@@ -6,6 +6,8 @@ local FileCheck = {}
 
 -- how much of a file's start is read to tell what it is: enough for a PDF's header, which can come after other bytes
 local HEAD_SIZE = 1024
+-- and of its end, to tell whether it's all there: a ZIP's last record, with the longest comment it can end with
+local TAIL_SIZE = 22 + 65535
 -- how much of a file is read at a time while working out its md5 (see Md5:step)
 local MD5_CHUNK_SIZE = 1024 * 1024
 
@@ -124,6 +126,25 @@ function FileCheck.problem(path, file_type)
     if FileCheck.isFileType(head, file_type) == false then
         return "file type", shown()
     end
+end
+
+-- whether the file at path stops partway, by its end, where a ZIP (as EPUBs, comics and DOCX files are) lists what's in
+-- it, and a PDF says where to start reading, which can have other bytes after
+function FileCheck.isCutOff(path)
+    local f = io.open(path, "rb")
+    if not f then
+        return false
+    end
+    local head = f:read(HEAD_SIZE) or ""
+    f:seek("set", math.max(0, f:seek("end") - TAIL_SIZE))
+    local tail = f:read("*a") or ""
+    f:close()
+    if startsWith(head, ZIP) then
+        return not tail:find("PK\5\6", 1, true)
+    elseif FileCheck.isFileType(head, "pdf") then
+        return not (tail:find("%%EOF", 1, true) or tail:find("startxref", 1, true))
+    end
+    return false
 end
 
 -- works out a file's md5 a piece at a time (see step), as a large book takes a while

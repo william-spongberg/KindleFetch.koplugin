@@ -97,10 +97,16 @@ local BOOK_STARTS = {
     mobi = string.rep("\0", 60) .. "BOOKMOBI",
 }
 
--- what stands in for a book of the file type, starting as books in it do, as many bytes as given
+-- and end
+local BOOK_ENDS = {
+    epub = "PK\5\6" .. string.rep("\0", 18),
+    pdf = "%%EOF\n",
+}
+
+-- what stands in for a book of the file type, starting and ending as books in it do, as many bytes as given
 function fixtures.bookFile(file_type, bytes)
-    local start = BOOK_STARTS[file_type] or ""
-    return (start .. string.rep("x", bytes)):sub(1, bytes)
+    local start, ending = BOOK_STARTS[file_type] or "", BOOK_ENDS[file_type] or ""
+    return (start .. string.rep("x", bytes - #start - #ending) .. ending):sub(1, bytes)
 end
 
 -- add a downloaded cover for the book with the id to the cover cache

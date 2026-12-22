@@ -303,7 +303,7 @@ function Transfer:pollChecksum()
     end
 end
 
--- check what arrived is the book, not e.g. a web page saying the site is busy: by how it starts, then its md5
+-- check what arrived is the book, not e.g. a web page saying the site is busy: by how it starts and ends, or its md5
 function Transfer:check()
     local book = self.book
     -- it has finished, so Cancel has nothing to stop (collecting KOReader's own process, if that downloaded it)
@@ -317,6 +317,13 @@ function Transfer:check()
     elseif problem then
         LogUtil.warn(string.format("what arrived of %q isn't %s: %s", book.title, book.file_type, start))
         self:reject(T(_("the file that downloaded isn't the %1 it should be"), book.file_type:upper()))
+        return
+    end
+
+    -- (but not a PDF, which KOReader can still read without its end, nor what's as the site lists it)
+    if not self.expected.md5 and book.file_type ~= "pdf" and FileCheck.isCutOff(self.part_path) then
+        LogUtil.warn(string.format("%q stops partway, though it's as big as the site said", book.title))
+        self:reject(_("the file that downloaded stops partway, so it's damaged"))
         return
     end
 
@@ -450,6 +457,10 @@ function Transfer:poll()
                 )
                 self:reject(_("the file that downloaded is bigger than the one sent, and may be damaged"))
                 return
+            elseif not expected_size and FileCheck.isCutOff(part_path) then
+                -- (which nothing else tells, as the site didn't say how big it is)
+                LogUtil.warn(string.format("%q stops partway, at %d bytes", book.title, final_size))
+                exit_code = 18
             else
                 progress_widget:update(1, "100%")
                 LogUtil.info(

@@ -322,6 +322,53 @@ describe("Transfer", function()
         assert.are.equal("partial file transfer (download interrupted)", results[2].err)
     end)
 
+    -- (the site saying how big it is, unless unsized)
+    local function halfArrived(unsized)
+        curlWrote(1000, 0)
+        if unsized then
+            helper.writeFile(spawned[#spawned].headers_file, "HTTP/1.1 200 OK\r\n\r\n")
+        end
+        helper.writeFile(spawned[#spawned].path, fixtures.bookFile("epub", 2000):sub(1, 1000))
+    end
+
+    it("carries on with a book that stops partway where the site doesn't say how big it is", function()
+        local dune = transfer()
+        dune:download("https://books.example/dune.epub")
+        halfArrived(true)
+        helper.tick()
+        assert.are.equal(Transfer.PAUSED, dune.state)
+        helper.tick()
+        assert.is_true(spawned[2].resume)
+        curlWrote(2000, 0)
+        helper.runScheduled()
+        assert.are.same({ { ok = true } }, results)
+
+        -- or fails, where that's all it sends
+        dune = transfer()
+        dune:download("https://books.example/dune.epub")
+        failEachTime(dune, function()
+            halfArrived(true)
+        end)
+        assert.are.equal("partial file transfer (download interrupted)", results[2].err)
+        assert.is_false(helper.exists(dune.part_path))
+    end)
+
+    it("doesn't take a book that stops partway for whole where it's as big as the site said", function()
+        local dune = transfer()
+        dune:download("https://books.example/dune.epub")
+        halfArrived()
+        helper.runScheduled()
+        assert.are.same({ { ok = false, err = "the file that downloaded stops partway, so it's damaged" } }, results)
+
+        -- unless it's just as the site lists it, as then there's no better one there
+        dune = transfer()
+        local listed = require("ffi/sha2").md5(fixtures.bookFile("epub", 2000):sub(1, 1000))
+        dune:download("https://books.example/dune.epub", { md5 = listed })
+        halfArrived()
+        helper.runScheduled()
+        assert.are.equal(Transfer.DONE, dune.state)
+    end)
+
     -- as when two downloads wrote to one file, which was said to have downloaded
     it("doesn't take more than was sent for the book", function()
         local dune = transfer()
