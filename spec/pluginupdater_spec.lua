@@ -331,6 +331,15 @@ for _, layout in ipairs(LAYOUTS) do
                 checkForUpdates()
                 assert.are.equal(0, #release_lookups)
                 assert.are.equal(0, #helper.state.popen_calls)
+                assert.is_nil(helper.lastNotification())
+            end)
+
+            -- which said it was checking, then nothing more
+            it("says it can't update itself on a computer, if the user asked", function()
+                helper.stubs.device.sdl = true
+                checkForUpdates(true)
+                assert.are.equal("Kindle Fetch can't update itself on a computer", helper.lastNotification())
+                assert.are.equal(0, #release_lookups)
             end)
 
             -- so that automatic checks can wait a day before the next one

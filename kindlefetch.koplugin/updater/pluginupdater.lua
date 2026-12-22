@@ -384,6 +384,9 @@ end
 function PluginUpdater.checkForUpdates(user_requested)
     if Device:isSDL() then
         LogUtil.debug("running in emulator, skipping plugin version check")
+        if user_requested then
+            NotifyUtil.info(_("Kindle Fetch can't update itself on a computer"))
+        end
         return
     end
     -- without a curl that can fetch, only when asked, as KOReader's own HTTP holds KOReader up (see fetchUpdateInfo)
