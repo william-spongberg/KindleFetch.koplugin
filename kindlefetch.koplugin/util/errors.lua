@@ -59,6 +59,8 @@ define(
 define("NO_FILE_TYPES", _("none of the file types chosen in the settings"))
 -- what was found is a recording of a book being read, which isn't in any file type
 define("AUDIOBOOK", _("it's an audiobook, which Kindle Fetch can't download"), "nothing")
+-- what was found holds several books, e.g. volumes, so which to download is asked (see BookChooser)
+define("SEVERAL_BOOKS", _("there are several books in this one, so choose which to download"))
 -- none of Z-Library's addresses' names could be looked up, though their list's could, as for Library Genesis below
 define(
     "ZLIB_UNFOUND",

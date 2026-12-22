@@ -20,6 +20,7 @@ local FileUtil = require("util.fileutil")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
 local BookMenu = require("ui.bookmenu")
+local BookChooser = require("ui.bookchooser")
 local WaitingMessage = require("ui.waitingmessage")
 local ZlibLogin = require("ui.zliblogin")
 local ErrorFixes = require("ui.errorfixes")
@@ -1274,6 +1275,10 @@ function KindleFetch:downloadBook(book)
         elseif err == Errors.CANCELLED then
             LogUtil.debug("download cancelled", book.title)
             NotifyUtil.info(_("Download cancelled"))
+        elseif err == Errors.SEVERAL_BOOKS then
+            BookChooser.show(book, function(chosen)
+                self:downloadBook(chosen)
+            end)
         else
             LogUtil.warn("download failed for", book.title, err)
             -- offering what fixes it, then downloading it again (see ErrorFixes)

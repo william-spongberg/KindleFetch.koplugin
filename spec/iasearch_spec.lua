@@ -476,7 +476,8 @@ describe("IaSearch", function()
             assert.are.equal("Internet Archive no longer has this book as EPUB", err)
         end)
 
-        it("links to the first file in the format, when there are several", function()
+        -- as Project Gutenberg's books there are
+        it("links to the first file in the format, when there are several versions of it", function()
             book.file_type = "epub"
             web.pages[FILES_URL] = fixtures.archiveFiles({
                 { name = "pg158-images.epub", format = "EPUB" },
@@ -487,6 +488,44 @@ describe("IaSearch", function()
                 "https://archive.org/download/emma00aust/pg158-images.epub",
                 IaSearch:findDownloadLink(book)
             )
+        end)
+
+        -- rather than only the first being there to download, saved under the name of them all
+        it("has each of several books in one to choose from, named as they are", function()
+            book.file_type = "epub"
+            book.authors = "Jane Austen"
+            web.pages[FILES_URL] = fixtures.archiveFiles({
+                { name = "Emma_Vol_1_(1816).epub", format = "EPUB", size = "900000" },
+                { name = "more/Emma Vol 2 [1816].epub", format = "EPUB", size = "2097152" },
+                { name = "Emma.pdf", format = "Text PDF" },
+            })
+            local url, err = IaSearch:findDownloadLink(book)
+            assert.is_nil(url)
+            assert.are.equal(require("util.errors").SEVERAL_BOOKS, err)
+
+            local books = IaSearch.booksIn(book)
+            assert.are.equal(2, #books)
+            assert.are.same({
+                source = "archive",
+                id = "archive_emma00aust_1",
+                identifier = "emma00aust",
+                file_name = "Emma_Vol_1_(1816).epub",
+                title = "Emma Vol 1 1816",
+                display_title = "Emma Vol 1 1816",
+                authors = "Jane Austen",
+                file_type = "epub",
+                file_size = "879 kB",
+            }, books[1])
+            assert.are.equal(
+                "https://archive.org/download/emma00aust/more/Emma%20Vol%202%20%5B1816%5D.epub",
+                IaSearch:findDownloadLink(books[2])
+            )
+
+            -- (which may have been taken down since)
+            web.pages[FILES_URL] = fixtures.archiveFiles({ { name = "Emma_Vol_1_(1816).epub", format = "EPUB" } })
+            url, err = IaSearch:findDownloadLink(books[2])
+            assert.is_nil(url)
+            assert.are.equal("Internet Archive no longer has this book as EPUB", err)
         end)
 
         it("escapes what's in the file's name and folder, keeping the folders apart", function()

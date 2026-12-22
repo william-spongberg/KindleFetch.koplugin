@@ -3529,6 +3529,25 @@ describe("KindleFetch", function()
             assert.are.equal(0, refreshes)
         end)
 
+        -- e.g. each volume of a set on Internet Archive
+        it("asks which of several books in one to download", function()
+            local set = book("Dune")
+            set.source = "archive"
+            local volumes = { book("Dune Vol 1"), book("Dune Vol 2") }
+            require("api.sites").archive.booksIn = function(found)
+                return found == set and volumes
+            end
+            plugin:downloadBook(set)
+            downloads[1].callback(false, require("util.errors").SEVERAL_BOOKS)
+
+            local menu = helper.lastShown()
+            assert.are.equal("Choose one of these 2 to download", menu.title)
+            assert.are.equal("Dune Vol 2", menu.item_table[2].text)
+            menu.item_table[2].callback()
+            assert.is_true(helper.wasClosed(menu))
+            assert.are.equal(volumes[2], downloads[2].book)
+        end)
+
         -- rather than its link being looked up, only for Z-Library to say so
         it("logs in to Z-Library first, to download a book found there once logged out", function()
             local zlib_book = book("1984")

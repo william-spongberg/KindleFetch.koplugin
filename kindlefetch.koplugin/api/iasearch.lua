@@ -349,9 +349,16 @@ local function encodePath(path)
     return table.concat(parts, "/")
 end
 
--- the book's file in its file type from those in its folder: the first in the best of its formats (see FORMATS)
-local function pickFile(files, file_type)
+-- a file's name without its folder and extension
+local function baseName(path)
+    return (path:gsub("^.*/", ""):gsub("%.[^.]*$", ""))
+end
+
+-- the files in a book's folder in the best of its file type's formats that there are any in (see FORMATS), leaving out
+-- another version of one before, as Project Gutenberg's have with and without images
+local function filesIn(files, file_type)
     for __, format in ipairs(FORMATS[file_type] or {}) do
+        local found, seen = {}, {}
         for __, file in ipairs(files) do
             if
                 type(file) == "table"
@@ -363,10 +370,50 @@ local function pickFile(files, file_type)
                 and file.private ~= "true"
                 and file.private ~= true
             then
-                return file
+                local name = baseName(file.name):gsub("[-_]images$", "")
+                if not seen[name] then
+                    seen[name] = true
+                    table.insert(found, file)
+                end
             end
         end
+        if #found > 0 then
+            return found
+        end
     end
+    return {}
+end
+
+-- a book for each of the files there are of book, named as they are, to choose from (see booksIn)
+local function booksOf(book, files)
+    local books = {}
+    for i, file in ipairs(files) do
+        local bytes = tonumber(file.size)
+        table.insert(
+            books,
+            Book.new(SOURCE, {
+                -- (as they can be downloaded at once)
+                id = book.id .. "_" .. i,
+                identifier = book.identifier,
+                file_name = file.name,
+                -- (without brackets, as what's in them would be left out, which may be all that tells them apart)
+                title = baseName(file.name):gsub("[_()%[%]]", " "),
+                authors = book.authors,
+                year = book.year,
+                language = book.language,
+                file_type = book.file_type,
+                file_size = Book.formatSize(bytes),
+                image_url = book.image_url,
+            }, book.identifier .. "_" .. i)
+        )
+    end
+    return books
+end
+
+-- the books found in one that has several, e.g. its volumes, by its identifier (see findDownloadLink)
+local books_in = {}
+function IaSearch.booksIn(book)
+    return books_in[book.identifier]
 end
 
 -- the book's download link from its folder's list of files, and what it lists it as (see Site), or nil and why not
@@ -395,7 +442,19 @@ function IaSearch:findDownloadLink(book)
     end
 
     -- none when it has been taken down since it was found, which leaves its folder empty
-    local file = pickFile(type(data.result) == "table" and data.result or {}, book.file_type)
+    local files = filesIn(type(data.result) == "table" and data.result or {}, book.file_type)
+    local file = files[1]
+    if book.file_name then
+        -- the one chosen
+        file = nil
+        for __, other in ipairs(files) do
+            file = other.name == book.file_name and other or file
+        end
+    elseif #files > 1 then
+        LogUtil.info(string.format("%s has %d %s files to choose from", book.identifier, #files, book.file_type))
+        books_in[book.identifier] = booksOf(book, files)
+        return nil, Errors.SEVERAL_BOOKS
+    end
     if not file then
         LogUtil.warn(string.format("found no %s file of %s", book.file_type, book.identifier))
         return nil, T(_("%1 no longer has this book as %2"), self.NAME, book.file_type:upper())
