@@ -1246,7 +1246,7 @@ function KindleFetch:downloadBook(book)
     end
 
     local filepath = buildDownloadPath(book)
-    Downloader:downloadBook(book, filepath, function(ok, err, saved_filepath, hidden)
+    Downloader:downloadBook(book, filepath, function(ok, err, saved_filepath, hidden, renamed)
         if ok then
             LogUtil.debug("downloaded book to", saved_filepath)
             Downloader:addFinished(book, saved_filepath)
@@ -1264,6 +1264,9 @@ function KindleFetch:downloadBook(book)
             end
             -- just saying so where its progress was hidden, as something else is being done, e.g. reading another book
             local title = book.display_title or book.title
+            if renamed then
+                title = saved_filepath:match("[^/]*$")
+            end
             if hidden then
                 NotifyUtil.info(T(_("Downloaded “%1”"), title))
                 return

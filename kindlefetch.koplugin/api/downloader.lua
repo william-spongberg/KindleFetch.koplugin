@@ -87,7 +87,7 @@ function Downloader:untrack(id)
 end
 
 -- the download of a book, not started yet, showing its progress unless hidden (see track, to follow it)
-function Downloader:_newTransfer(book, filepath, callback, hidden)
+function Downloader:_newTransfer(book, filepath, callback, hidden, overwrite)
     local transfer
     local progress_widget = DownloadProgress.new(book.display_title or book.title, function()
         if transfer.process then
@@ -98,6 +98,7 @@ function Downloader:_newTransfer(book, filepath, callback, hidden)
         book = book,
         site = Sites[book.source],
         filepath = filepath,
+        overwrite = overwrite,
         progress_widget = progress_widget,
         callback = callback,
         on_over = function()
@@ -114,8 +115,9 @@ function Downloader:_newTransfer(book, filepath, callback, hidden)
     return transfer
 end
 
--- failed_url is the link that failed, when asking for another (see Transfer.relink), and hidden keeps a retry hidden
-function Downloader:_startDownload(book, filepath, callback, retrying, failed_url, hidden)
+-- failed_url is the link that failed, when asking for another (see Transfer.relink), hidden keeps a retry hidden, and
+-- overwrite is whether to replace a book that's there
+function Downloader:_startDownload(book, filepath, callback, retrying, failed_url, hidden, overwrite)
     local site = Sites[book.source]
     LogUtil.info(
         string.format(
@@ -130,7 +132,7 @@ function Downloader:_startDownload(book, filepath, callback, retrying, failed_ur
     )
 
     -- create and show progress widget immediately
-    local transfer = self:_newTransfer(book, filepath, callback, hidden)
+    local transfer = self:_newTransfer(book, filepath, callback, hidden, overwrite)
     local progress_widget = transfer.progress_widget
     -- which can mean trying several of the site's mirrors
     progress_widget:update(0, _("Finding a download link..."))
@@ -166,7 +168,8 @@ function Downloader:_startDownload(book, filepath, callback, retrying, failed_ur
         LogUtil.warn("found no download link:", lookup_err)
         -- look the mirrors up again if any failed, in case they've moved, and try again
         if not retrying and mirror_failed then
-            return Downloader:_startDownload(book, filepath, callback, true, nil, not progress_widget.is_visible)
+            local still_hidden = not progress_widget.is_visible
+            return Downloader:_startDownload(book, filepath, callback, true, nil, still_hidden, overwrite)
         end
 
         callback(false, lookup_err)
@@ -176,19 +179,19 @@ function Downloader:_startDownload(book, filepath, callback, retrying, failed_ur
     -- the site's links each go to one of its servers, so ask for another link once rather than fail with that server
     if site.NEW_LINK_WHEN_SERVER_FAILS and not retrying then
         transfer.on_relink = function(link, still_hidden)
-            self:_startDownloadInBackground(book, filepath, callback, true, link, still_hidden)
+            self:_startDownloadInBackground(book, filepath, callback, true, link, still_hidden, overwrite)
         end
     end
     transfer:download(download_url, listed)
 end
 
 -- start the download without holding KOReader up while its link is looked up, saying so if it goes wrong (see Guard)
-function Downloader:_startDownloadInBackground(book, filepath, callback, retrying, failed_url, hidden)
+function Downloader:_startDownloadInBackground(book, filepath, callback, retrying, failed_url, hidden, overwrite)
     BackgroundTask.run(
         "starting the download of " .. tostring(book.title),
         nil,
         function()
-            self:_startDownload(book, filepath, callback, retrying, failed_url, hidden)
+            self:_startDownload(book, filepath, callback, retrying, failed_url, hidden, overwrite)
         end,
         nil,
         function(err)
@@ -203,13 +206,13 @@ function Downloader:_startDownloadInBackground(book, filepath, callback, retryin
 end
 
 -- wait for Wi-Fi with the book's progress saying so, then start its download
-function Downloader:_startOnceConnected(book, filepath, callback)
+function Downloader:_startOnceConnected(book, filepath, callback, overwrite)
     LogUtil.info(string.format("waiting for Wi-Fi to download %q, as KOReader is set not to turn it on", book.title))
     local transfer = self:_newTransfer(book, filepath, callback)
     transfer:awaitWifi()
     self:track(book.id, transfer)
     transfer:whenConnected(function(hidden)
-        self:_startDownloadInBackground(book, filepath, callback, false, nil, hidden)
+        self:_startDownloadInBackground(book, filepath, callback, false, nil, hidden, overwrite)
     end)
 end
 
@@ -267,26 +270,26 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
             end
             return not err
         end
-        local function start()
+        local function start(overwrite)
             if not canStart() then
                 return
             end
             -- when set to ignore Wi-Fi being off, KOReader waits without a word, and gives up after a while
             if not NetworkMgr:isConnected() and G_reader_settings:readSetting("wifi_enable_action") == "ignore" then
-                self:_startOnceConnected(book, confirmed_filepath, callback)
+                self:_startOnceConnected(book, confirmed_filepath, callback, overwrite)
                 return
             end
             -- turning on wifi first if need be, as KOReader is set up to (it says so itself if it can't connect)
             NetworkMgr:runWhenConnected(function()
                 -- (again, as the book may have been chosen again since, and both would write to one .part file)
                 if canStart() then
-                    self:_startDownloadInBackground(book, confirmed_filepath, callback, false)
+                    self:_startDownloadInBackground(book, confirmed_filepath, callback, false, nil, nil, overwrite)
                 end
             end)
         end
 
         if not FileUtil.isValidFile(confirmed_filepath) then
-            start()
+            start(false)
             return
         end
 
@@ -295,7 +298,9 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
         UIManager:show(ConfirmBox:new {
             text = T(_("%1 already exists."), confirmed_filepath),
             ok_text = _("Overwrite"),
-            ok_callback = start,
+            ok_callback = function()
+                start(true)
+            end,
         })
     end, open_existing)
 

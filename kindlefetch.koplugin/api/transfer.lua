@@ -52,8 +52,9 @@ local function expectedFile(listed)
 end
 
 -- the download of fields.book from fields.site to fields.filepath, shown by fields.progress_widget, then on_over (see
--- close) and callback(ok, err, filepath, hidden), hidden being whether its progress was; on_pause() is called when it
--- starts or stops waiting for Wi-Fi, on_link_failed(url), where given, when the site fails to send the book, and
+-- close) and callback(ok, err, filepath, hidden, renamed), hidden being whether its progress was, and renamed whether
+-- filepath had to be another, as there's a file there now, and overwrite isn't set; on_pause() is called when it starts
+-- or stops waiting for Wi-Fi, on_link_failed(url), where given, when the site fails to send the book, and
 -- on_relink(failed_url, hidden), where given, asks for another link
 function Transfer.new(fields)
     local transfer = setmetatable(fields, Transfer)
@@ -545,6 +546,12 @@ function Transfer:finish(ok, err)
     if self.process then
         self.process:collect()
     end
+    -- put there since the download started, e.g. by Syncthing, so it's not known to be the same book
+    local renamed = ok and not self.overwrite and FileUtil.isValidFile(self.filepath)
+    if renamed then
+        self.filepath = FileUtil.unusedPath(self.filepath)
+        LogUtil.info("saving the book as", self.filepath, "as there's a file with its name now")
+    end
     if ok and not os.rename(self.part_path, self.filepath) then
         LogUtil.warn("could not move the downloaded book from", self.part_path, "to", self.filepath)
         FileUtil.removeFile(self.part_path)
@@ -552,7 +559,7 @@ function Transfer:finish(ok, err)
         self.state = Transfer.FAILED
     end
     UIManager:forceRePaint()
-    self.callback(ok, err, self.filepath, not self.progress_widget.is_visible)
+    self.callback(ok, err, self.filepath, not self.progress_widget.is_visible, renamed)
 end
 
 -- after a mistake in Kindle Fetch while it's going (see Guard), stop it, cleaning up all that can be

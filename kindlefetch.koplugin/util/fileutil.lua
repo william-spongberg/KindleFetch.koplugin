@@ -79,6 +79,19 @@ function FileUtil.isValidFile(path)
     return lfs.attributes(path, "mode") == "file"
 end
 
+-- path with the first number after its name that no file has, from 2, e.g. "Dune (2).epub"
+function FileUtil.unusedPath(path)
+    local name, extension = path:match("^(.*[^/])(%.[^./]+)$")
+    name, extension = name or path, extension or ""
+    local number = 1
+    local unused
+    repeat
+        number = number + 1
+        unused = string.format("%s (%d)%s", name, number, extension)
+    until not lfs.attributes(unused, "mode")
+    return unused
+end
+
 -- check whether folder exists
 function FileUtil.isValidDirectory(path)
     if not StringUtil.assertValidString(path) then

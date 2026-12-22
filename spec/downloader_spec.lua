@@ -24,14 +24,14 @@ describe("Downloader", function()
         web.pages[adsUrl(mirror)] = fixtures.libgenAds(book.id)
     end
 
-    local saved_filepath, opened_existing, was_hidden
+    local saved_filepath, opened_existing, was_hidden, was_renamed
 
-    local function onResult(ok, err, path, hidden)
+    local function onResult(ok, err, path, hidden, renamed)
         table.insert(results, {
             ok = ok,
             err = err,
         })
-        saved_filepath, was_hidden = path, hidden
+        saved_filepath, was_hidden, was_renamed = path, hidden, renamed
     end
 
     local function onOpenExisting(path)
@@ -281,6 +281,7 @@ describe("Downloader", function()
                 helper.runScheduled()
                 assert.are.same({ { ok = true } }, results)
                 assert.are.equal(MB, #helper.readFile(filepath))
+                assert.is_false(was_renamed)
             end)
 
             it("keeps it when downloading over it fails", function()
@@ -644,6 +645,22 @@ describe("Downloader", function()
             helper.runScheduled()
             assert.are.equal(MB, #helper.readFile(filepath))
             assert.is_false(helper.exists(filepath .. ".part"))
+        end)
+
+        -- e.g. by Syncthing, which was replaced without asking
+        it("keeps a file put there while the book downloads, saving the book under another name", function()
+            helper.writeFile(data_dir .. "/Dune (2).epub", "another")
+            download()
+            helper.writeFile(filepath, "my notes")
+            curlWrote(MB, 0)
+            helper.runScheduled()
+
+            assert.are.same({ { ok = true } }, results)
+            assert.are.equal("my notes", helper.readFile(filepath))
+            assert.are.equal("another", helper.readFile(data_dir .. "/Dune (2).epub"))
+            assert.are.equal(data_dir .. "/Dune (3).epub", saved_filepath)
+            assert.are.equal(MB, #helper.readFile(saved_filepath))
+            assert.is_true(was_renamed)
         end)
 
         it("fails when the book can't be moved to where it's wanted", function()

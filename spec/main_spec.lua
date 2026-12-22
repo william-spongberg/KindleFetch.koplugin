@@ -3295,6 +3295,18 @@ describe("KindleFetch", function()
             assert.are.same({ { title = "Dune", filepath = "/mnt/us/books/Dune.epub" } }, finished_downloads)
         end)
 
+        -- as a file with its name was put there while it downloaded
+        it("says which file the book was saved as where it couldn't have its own name", function()
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune (2).epub", true, true)
+            helper.tick()
+            assert.are.equal("Downloaded “Dune (2).epub”", helper.lastNotification())
+
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune (2).epub", false, true)
+            helper.tick()
+            assert.matches("Dune (2).epub", helper.lastShown().title, 1, true)
+        end)
+
         -- chosen from the prompt
         it("opens a book that's already there, in place of downloading it again", function()
             selectBook("Dune")
