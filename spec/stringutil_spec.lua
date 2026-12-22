@@ -100,6 +100,20 @@ describe("StringUtil", function()
                 "Life and Character (Book 2)",
                 "Life and Character (1 of 3)",
                 "Battle Angel Alita (1–9)",
+                "ノルウェイの森 (上)",
+                "ノルウェイの森 (下巻)",
+                "ノルウェイの森 (講談社文庫 下)",
+                "三体 (下册)",
+                "토지 (하)",
+                "Война и мир (т. 2)",
+                "Война и мир (том второй)",
+                "Buddenbrooks (Zweiter Band)",
+                "Les Misérables (Tome deuxième)",
+                "Don Quijote (Segunda parte)",
+                "I promessi sposi (Volume secondo)",
+                "Emma (Volume the Second)",
+                "ألف ليلة وليلة (الجزء 2)",
+                "Suç ve Ceza (Cilt 2)",
             }) do
                 assert.are.equal(title, StringUtil.cleanTitle(title .. " [Penguin, 1990]"))
                 assert.are.equal(title, StringUtil.cleanFileName(title))
@@ -114,6 +128,8 @@ describe("StringUtil", function()
                 "(1646-1668)",
                 "(Part of the Dune Saga)",
                 "(Boxed Set)",
+                "(講談社文庫)",
+                "(The Penguin Classics)",
                 "[COMPLETE]",
                 "()",
             }) do

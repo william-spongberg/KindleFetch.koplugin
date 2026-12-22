@@ -112,15 +112,28 @@ end
 -- what's numbered in books with the same title: volumes, editions and school years, as they're called in small letters
 local VOLUME_WORDS = wordSet(
     "vol vols volume volumes v part parts pt band bd teil tome t partie tomo parte tom deel bind том часть 巻 卷 册 권 "
-        .. "edition editions ed édition edición auflage aufl ausgabe std class grade level"
+        .. "edition editions ed édition edición auflage aufl ausgabe std class grade level т ч "
+        .. "volumen volym del osa część díl kötet cilt τόμος μέρος jilid tập quyển เล่ม "
+        .. "الجزء جزء المجلد مجلد جلد כרך חלק"
 )
 -- and what else can be beside a number that's all there is in brackets, as in "(Book 1 of 3)"
-local COUNT_WORDS = wordSet("book books bk buch livre libro книга no nr number issue of and to")
+local COUNT_WORDS = wordSet("book books bk buch livre libro книга no nr number issue of and to the")
 -- numbers as words, and what follows ones like 2nd
 local NUMBER_WORDS = wordSet(
     "one two three four five six seven eight nine ten first second third fourth fifth sixth seventh eighth ninth tenth "
-        .. "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx"
+        .. "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx "
+        .. "premier première deuxième second seconde troisième erster zweiter dritter erstes zweites drittes "
+        .. "primero primera segundo segunda tercero tercera primo prima secondo seconda terzo terza "
+        .. "первый первая второй вторая третий третья"
 )
+-- the first, middle and last parts of a book in Chinese, Japanese and Korean, alone or with a word for part (e.g. 上巻)
+local EASTERN_PARTS = {}
+for which in ("上 中 下 前 後 后 상 중 하"):gmatch("%S+") do
+    EASTERN_PARTS[which] = true
+    for part in ("巻 卷 編 编 篇 册 冊 集 部 권 편"):gmatch("%S+") do
+        EASTERN_PARTS[which .. part] = true
+    end
+end
 local ORDINAL_ENDINGS = wordSet("st nd rd th er re e ème")
 
 -- whether what's in brackets tells books with the same title apart, e.g. "(Volume 2)", "(2nd Edition)" or "(1 of 3)",
@@ -136,6 +149,9 @@ local function tellsApart(bracket)
     end
     local numbered, named = false, false
     for i, word in ipairs(words) do
+        if EASTERN_PARTS[word] then
+            return true
+        end
         local beside_volume = VOLUME_WORDS[words[i - 1]] or VOLUME_WORDS[words[i + 1]]
         if NUMBER_WORDS[word] or word:find("^%d%d?%d?$") or word:find("^%d+$") and VOLUME_WORDS[words[i - 1]] then
             if beside_volume then
