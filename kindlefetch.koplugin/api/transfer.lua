@@ -30,6 +30,8 @@ local DOWNLOAD_POLL_INTERVAL = 0.5
 local DOWNLOAD_STALL_TIME = 30
 -- and once it hasn't for this many, the progress says it has stalled, as it may be a while before curl tries again
 local STALL_NOTICE_TIME = 10
+-- how long to wait for a busy site, as curl waits as long as it's asked to before it tries again, which can be hours
+local MAX_BUSY_WAIT = 30
 -- what curl gives up with when the book's server doesn't answer or stops sending, rather than e.g. storage being full
 local SERVER_FAILURES = { [6] = true, [7] = true, [28] = true, [52] = true, [56] = true }
 -- and when the connection drops partway, which it doesn't try again after itself, how many times to carry on from there
@@ -309,6 +311,13 @@ local function sizeText(bytes, total, bare)
     return string.format(bare and "%.1f" or "%.1f MB", bytes / (1024 * 1024))
 end
 
+-- whether the site has only answered with an error for a while, counted like a stall (see poll)
+function Transfer:isBusyForLong()
+    local status = self.quiet_polls > 0 and CurlUtil.getDownloadStatus(self.headers_file)
+    self.busy_polls = status and status >= 400 and (self.busy_polls or 0) + 1 or 0
+    return self.busy_polls * DOWNLOAD_POLL_INTERVAL >= MAX_BUSY_WAIT
+end
+
 -- check on the download until it's over, showing its progress, then finish with whether it worked
 function Transfer:poll()
     local book, part_path, progress_widget = self.book, self.part_path, self.progress_widget
@@ -382,6 +391,11 @@ function Transfer:poll()
     })
 
     local exit_code, running = self.process:poll()
+    if not exit_code and self:isBusyForLong() then
+        LogUtil.info(LogUtil.site(self.download_url), "is still too busy, so giving up on it")
+        self.process:stop()
+        exit_code = 22
+    end
     if exit_code then
         local final_size = FileUtil.getSize(part_path)
 
@@ -458,7 +472,7 @@ function Transfer:poll()
             err = Errors.LIBRARY_LOGIN
         elseif http_status then
             -- its servers failing, as they do while very busy, rather than e.g. the book not being there
-            err = http_status >= 500
+            err = (http_status >= 500 or http_status == 429)
                     and T(_("%1 is too busy to send books right now, try again in a few minutes"), self.site.NAME)
                 or T(_("%1 (HTTP %2)"), err, http_status)
         end

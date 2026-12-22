@@ -2,7 +2,7 @@ local helper = require("helper")
 local fixtures = require("fixtures")
 
 describe("Transfer", function()
-    local data_dir, spawned, results, over, pauses, widget
+    local data_dir, spawned, killed, results, over, pauses, widget
     local CurlUtil, Transfer
 
     -- a progress widget that remembers being closed, as DownloadProgress's would be
@@ -83,6 +83,10 @@ describe("Transfer", function()
         end
         require("util.backgroundprocess").isPidRunning = function()
             return true
+        end
+        killed = {}
+        require("util.backgroundprocess").killPid = function(pid)
+            table.insert(killed, pid)
         end
         Transfer = require("api.transfer")
     end)
@@ -248,6 +252,56 @@ describe("Transfer", function()
             helper.tick()
             assert.are.equal(2, #spawned)
             assert.are.equal(2, pauses)
+        end)
+    end)
+
+    describe("when the site is too busy, and asks curl to try again later", function()
+        local dune
+
+        local function siteAnswered(status)
+            helper.writeFile(spawned[1].headers_file, "HTTP/1.1 " .. status .. "\r\nretry-after: 3600\r\n\r\n")
+        end
+
+        local function ticks(count)
+            for _ = 1, count do
+                helper.tick()
+            end
+        end
+
+        local function start()
+            spawned, results, killed = {}, {}, {}
+            dune = transfer()
+            dune:download("https://books.example/dune.epub")
+        end
+
+        -- rather than for as long as it asks
+        it("waits half a minute, then says so", function()
+            for _, status in ipairs({ 503, 429 }) do
+                start()
+                siteAnswered(status)
+                ticks(60)
+                assert.are.same({}, results)
+                assert.are.same({}, killed)
+                ticks(1)
+                assert.are.same({
+                    { ok = false, err = "Test Site is too busy to send books right now, try again in a few minutes" },
+                }, results)
+                assert.are.same({ 1001 }, killed)
+                assert.is_false(helper.exists(dune.part_path))
+            end
+        end)
+
+        it("downloads the book where it isn't by then", function()
+            start()
+            siteAnswered(503)
+            ticks(50)
+            -- (still going)
+            curlWrote(500, "", 1000)
+            ticks(50)
+            assert.are.same({}, killed)
+            curlWrote(1000, 0)
+            helper.runScheduled()
+            assert.are.same({ { ok = true } }, results)
         end)
     end)
 
