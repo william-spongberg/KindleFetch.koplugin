@@ -676,9 +676,13 @@ end
 -- say why the site listed after the books as having failed did, with what fixes it, then searching it again
 function KindleFetch:explainFailed(source)
     local failed = self.session.failed[source]
-    ErrorFixes.show(siteFailure({ source = source, err = failed.err }), failed.err, function()
-        self:loadMoreBooks({ [source] = failed.page })
-    end)
+    ErrorFixes.show(
+        siteFailure({ source = source, err = failed.err }),
+        failed.err,
+        self:whileShown(self.session, function()
+            self:loadMoreBooks({ [source] = failed.page })
+        end)
+    )
 end
 
 -- add the books a site has found to the session's, showing them once they're the first
@@ -711,9 +715,14 @@ function KindleFetch:explainFailure(query, pages, failures)
     end
     local text =
         describeFailures(_("Search failed: %1"), _("Search failed:\n%1"), failures, #MultiSearch.sourcesOf(pages))
-    ErrorFixes.show(text, err, function()
-        self:searchOnline(query, pages)
-    end, { { self:chooseSitesButton() } })
+    ErrorFixes.show(
+        text,
+        err,
+        self:whileWanted(query, function()
+            self:searchOnline(query, pages)
+        end),
+        { { self:chooseSitesButton() } }
+    )
 end
 
 -- say sources found none, and why (results_read: all in other languages or file types; nil: none of those file types)
@@ -799,8 +808,24 @@ function KindleFetch:canSearchNow(query, pages, retry)
     if NetworkMgr:isConnected() or MultiSearch.isCached(query, pages, self.box.scope) then
         return true
     end
-    NetworkMgr:runWhenConnected(retry)
+    NetworkMgr:runWhenConnected(self:whileWanted(query, retry))
     return false
+end
+
+-- fn, for once Wi-Fi is on, doing nothing where query was given up on meanwhile: its box closed, or changed since
+function KindleFetch:whileWanted(query, fn)
+    local search_box = self.search_box
+    return function()
+        if
+            self.search_box == search_box
+            and UIManager:isWidgetShown(search_box)
+            and StringUtil.trim(search_box:getInputText()) == query
+        then
+            fn()
+        else
+            LogUtil.info(string.format("not searching for %q, as it was given up on before Wi-Fi was on", query))
+        end
+    end
 end
 
 -- search from the sites' pages of results (see searchFrom), turning on Wi-Fi first if need be (see canSearchNow)
@@ -912,6 +937,15 @@ function KindleFetch:closeResults()
     end
 end
 
+-- fn, for once Wi-Fi is on, doing nothing where the session's results were closed meanwhile
+function KindleFetch:whileShown(session, fn)
+    return function()
+        if self.results_view and self.results_view.session == session then
+            fn()
+        end
+    end
+end
+
 -- load pages, or the next ones (see SearchSession.pagesToLoad), adding books as they're found, turning to the first
 function KindleFetch:loadMoreBooks(pages)
     local session = self.session
@@ -922,9 +956,10 @@ function KindleFetch:loadMoreBooks(pages)
     end
 
     local query = session.query
-    if not self:canSearchNow(query, pages, function()
+    local loadAgain = self:whileShown(session, function()
         self:loadMoreBooks(pages)
-    end) then
+    end)
+    if not self:canSearchNow(query, pages, loadAgain) then
         return
     end
 
@@ -990,9 +1025,7 @@ function KindleFetch:loadMoreBooks(pages)
                             #MultiSearch.sourcesOf(pages)
                         ),
                         failures[1].err,
-                        function()
-                            self:loadMoreBooks(pages)
-                        end
+                        loadAgain
                     )
                 else
                     self:sayFailed(failures)

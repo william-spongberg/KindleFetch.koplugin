@@ -1225,6 +1225,34 @@ describe("KindleFetch", function()
             assert.are.same({ "Dune", "Load more" }, itemTexts(menus[1]))
         end)
 
+        -- whose results opened over whatever had been gone to since, or were for half of what was being typed
+        it("doesn't search once Wi-Fi is on for what was given up on meanwhile", function()
+            local plugin = openUI()
+            helper.stubs.network.connected = false
+            search(plugin, "dune")
+            local connected = helper.stubs.network.when_connected
+            plugin.search_box.input_text = "du"
+            andSearch(connected)
+            assert.are.equal(0, #searches)
+
+            plugin.search_box.input_text = " dune "
+            require("ui/uimanager"):close(plugin.search_box)
+            andSearch(connected)
+            assert.are.equal(0, #searches)
+
+            -- nor for one that failed as Wi-Fi had dropped
+            helper.stubs.network.connected = true
+            search_results[1] = { nil, "no internet connection" }
+            search(plugin, "emma")
+            helper.stubs.network.connected, helper.stubs.network.wifi_on = false, false
+            local again = helper.lastShown().other_buttons[1][1]
+            require("ui/uimanager"):close(plugin.search_box)
+            again.callback()
+            helper.stubs.network.connected = true
+            andSearch(helper.stubs.network.when_connected or function() end)
+            assert.are.equal(1, #searches)
+        end)
+
         it("shows the books found, with a way to load more", function()
             search_results[1] = { { book("Dune"), book("Dune Messiah") }, nil, 2 }
             search(openUI(), "  dune  ")
@@ -3074,6 +3102,16 @@ describe("KindleFetch", function()
             helper.stubs.network.connected = true
             andSearch(helper.stubs.network.when_connected)
             assert.are.same({ "dune", 2 }, searches[2])
+        end)
+
+        it("doesn't load them once connected where the results were closed meanwhile", function()
+            helper.stubs.network.connected = false
+            loadMore()
+            menus[1]:onCloseAllMenus()
+
+            helper.stubs.network.connected = true
+            andSearch(helper.stubs.network.when_connected)
+            assert.are.equal(1, #searches)
         end)
 
         it("loads the next books without wifi when they're saved from an earlier search", function()
