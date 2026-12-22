@@ -100,6 +100,19 @@ describe("KindleFetch", function()
         error("no button " .. text)
     end
 
+    -- what the buttons in each row say
+    local function rowsOf(rows)
+        local texts = {}
+        for _, row in ipairs(rows) do
+            local row_texts = {}
+            for _, b in ipairs(row) do
+                table.insert(row_texts, b.text)
+            end
+            table.insert(texts, row_texts)
+        end
+        return texts
+    end
+
     -- the button in a dialog with the given id, e.g. the search box's Sites button
     local function buttonWithId(dialog, id)
         for _, row in ipairs(dialog.buttons) do
@@ -1424,13 +1437,13 @@ describe("KindleFetch", function()
                 search_results[1] = { nil, require("util.errors").UNFOUND }
                 can_use_encrypted_dns = false
                 search(openUI(), "dune")
-                -- just the other sites
-                assert.are.equal("Search Z-Library", helper.lastShown().other_buttons[1][1].text)
+                -- just trying again, or other sites
+                assert.are.equal("Try again", helper.lastShown().other_buttons[1][1].text)
 
                 can_use_encrypted_dns = true
                 settings.encrypted_dns = true
                 search(openUI(), "dune")
-                assert.are.equal("Search Z-Library", helper.lastShown().other_buttons[1][1].text)
+                assert.are.equal("Try again", helper.lastShown().other_buttons[1][1].text)
             end)
 
             it("logs in again, then searches again, once Z-Library has logged Kindle Fetch out", function()
@@ -1445,80 +1458,106 @@ describe("KindleFetch", function()
             end)
         end)
 
-        describe("offering the other sites", function()
-            local function texts(row)
-                local result = {}
-                for _, b in ipairs(row) do
-                    table.insert(result, b.text)
-                end
-                return result
+        describe("choosing the sites to search", function()
+            -- the button for it in the message showing, and what it opens
+            local function chooseSites()
+                button({ buttons = helper.lastShown().other_buttons }, "Choose sites…").callback()
+                return helper.lastShown()
             end
 
-            it("searches another site for the same thing when nothing was found", function()
+            it("searches those ticked for the same thing when nothing was found", function()
                 local plugin = openUI()
                 search(plugin, "dune")
-                local first_box = plugin.search_box
-                local explanation = helper.lastShown()
-                assert.are.same(
-                    { "Search Z-Library", "Search Internet Archive", "Search Project Gutenberg" },
-                    texts(explanation.other_buttons[1])
-                )
+                assert.are.same({ { "Choose sites…" } }, rowsOf(helper.lastShown().other_buttons))
 
-                explanation.other_buttons[1][2].callback()
-                -- once the message has closed
+                local dialog = chooseSites()
+                assert.are.equal("Search on", dialog.title)
+                assert.are.same({
+                    { "Z-Library" },
+                    { "✓ Library Genesis" },
+                    { "Internet Archive" },
+                    { "Project Gutenberg" },
+                    { "Cancel", "Search" },
+                }, rowsOf(dialog.buttons))
+                button(dialog, "Internet Archive").callback()
+                button(dialog, "✓ Library Genesis").callback()
                 assert.are.same({}, archive_searches)
-                helper.tick()
-                helper.tick()
-                assert.is_true(helper.wasClosed(first_box))
-                assert.are.equal("Sites: Internet Archive", buttonWithId(plugin.search_box, "sites").text)
-                assert.are.equal("dune", plugin.search_box.input)
+
+                andSearch(button(dialog, "Search").callback)
+                assert.is_true(helper.wasClosed(dialog))
                 assert.are.same({ { "dune", 1 } }, archive_searches)
+                assert.are.equal(1, #searches)
+                assert.are.equal("Sites: Internet Archive", buttonWithId(plugin.search_box, "sites").text)
+                -- and offers it again, however many have been searched
+                assert.are.same({ { "Choose sites…" } }, rowsOf(helper.lastShown().other_buttons))
             end)
 
-            -- as it can only be searched with an account
-            it("only offers Z-Library once logged in", function()
+            it("doesn't search when it's cancelled", function()
+                search(openUI(), "dune")
+                local dialog = chooseSites()
+                button(dialog, "Cancel").callback()
+                assert.is_true(helper.wasClosed(dialog))
+                assert.are.equal(1, #searches)
+            end)
+
+            it("goes back to choosing them once logged in to Z-Library", function()
                 zlib_logged_in = false
                 search(openUI(), "dune")
-                assert.are.same(
-                    { "Search Internet Archive", "Search Project Gutenberg" },
-                    texts(helper.lastShown().other_buttons[1])
-                )
+                local dialog = chooseSites()
+                button(dialog, "Z-Library (log in)").callback()
+                assert.is_true(helper.wasClosed(dialog))
+                zlib_logged_in = true
+                zlib_logins[1]()
+
+                dialog = helper.lastShown()
+                assert.are.equal("✓ Z-Library", dialog.buttons[1][1].text)
+                andSearch(button(dialog, "Search").callback)
+                assert.are.same({ { "dune", 1 } }, zlib_searches)
             end)
 
-            it("offers them when a search fails", function()
+            -- as Kindle Fetch may have been logged out of it since
+            it("asks for one when none of those ticked can be searched", function()
+                search(openUI(), "dune", "zlib")
+                local dialog = chooseSites()
+                zlib_logged_in = false
+                button(dialog, "Search").callback()
+                assert.are.equal("Choose at least one site to search", helper.lastNotification())
+                assert.is_false(helper.wasClosed(dialog))
+            end)
+
+            it("is offered when a search fails", function()
                 search_results[1] = { nil, "all Library Genesis mirrors failed" }
                 search(openUI(), "dune")
 
                 local failure = helper.lastShown()
                 assert.are.equal("Search failed: all Library Genesis mirrors failed", failure.text)
                 assert.are.equal("notice-warning", failure.icon)
-                assert.are.same(
-                    { "Search Z-Library", "Search Internet Archive", "Search Project Gutenberg" },
-                    texts(failure.other_buttons[1])
-                )
+                assert.are.same({
+                    -- as what went wrong may have passed
+                    { "Try again" },
+                    { "Choose sites…" },
+                }, rowsOf(failure.other_buttons))
+                andSearch(failure.other_buttons[1][1].callback)
+                assert.are.equal(2, #searches)
             end)
 
-            -- which they'd fail for too
-            it("doesn't offer them when the device isn't connected", function()
+            -- as a library on the same network may still be reached
+            it("is offered when the device isn't connected", function()
                 search_results[1] = { nil, "no internet connection" }
                 search(openUI(), "dune")
 
                 assert.are.equal("Search failed: no internet connection", helper.lastError())
-                -- just trying again (see the fixes errors offer)
-                assert.are.same({ "Try again" }, texts(helper.lastShown().other_buttons[1]))
-                assert.are.equal(1, #helper.lastShown().other_buttons)
+                assert.are.same({ { "Try again" }, { "Choose sites…" } }, rowsOf(helper.lastShown().other_buttons))
             end)
 
-            it("offers them when the site listed results, but none in the languages and file types chosen", function()
+            it("is offered when the site listed results, but none in the languages and file types chosen", function()
                 search_results[1] = { {}, nil, 2, 37 }
                 search(openUI(), "emma", "archive")
 
-                local other_buttons = helper.lastShown().other_buttons
-                assert.are.same({ "Keep searching" }, texts(other_buttons[1]))
-                assert.are.same(
-                    { "Search Z-Library", "Search Library Genesis", "Search Project Gutenberg" },
-                    texts(other_buttons[2])
-                )
+                assert.are.same({
+                    { "Keep searching" },
+                    { "Choose sites…" },
+                }, rowsOf(helper.lastShown().other_buttons))
             end)
         end)
 
@@ -1552,9 +1591,8 @@ describe("KindleFetch", function()
                 )
                 assert.are.equal("Settings", explanation.ok_text)
                 assert.are.equal("Close", explanation.cancel_text)
-                -- there are no more results to look through, just the other sites
-                assert.are.equal(1, #explanation.other_buttons)
-                assert.are.equal("Search Z-Library", explanation.other_buttons[1][1].text)
+                -- there are no more results to look through, just other sites to choose
+                assert.are.equal("Choose sites…", explanation.other_buttons[1][1].text)
                 assert.are.equal(0, #menus)
 
                 explanation.ok_callback()
@@ -1616,14 +1654,6 @@ describe("KindleFetch", function()
             plugin:setupUI()
             plugin.search_box.input_text = query
             andSearch(button(plugin.search_box, "Search").callback)
-        end
-
-        local function texts(row)
-            local result = {}
-            for _, b in ipairs(row) do
-                table.insert(result, b.text)
-            end
-            return result
         end
 
         it("searches every site ticked, saying which it's searching", function()
@@ -1703,17 +1733,21 @@ describe("KindleFetch", function()
             assert.are.equal("Searching Library Genesis failed: request timed out", helper.lastError())
         end)
 
-        it("says why each site failed, when none found books, offering the sites that weren't searched", function()
+        it("says why each site failed, when none found books", function()
             search_results[1] = { nil, "request timed out" }
-            site_results.archive = { { nil, "no response" } }
+            -- (after its name, unless it says that)
+            site_results.archive = { { nil, "Internet Archive answered with HTTP 500" } }
             searchSites("x")
 
             local failure = helper.lastShown()
             assert.are.equal(
-                "Search failed:\nLibrary Genesis: request timed out\nInternet Archive: no response",
+                "Search failed:\nLibrary Genesis: request timed out\nInternet Archive answered with HTTP 500",
                 failure.text
             )
-            assert.are.same({ "Search Z-Library", "Search Project Gutenberg" }, texts(failure.other_buttons[1]))
+            assert.are.same({
+                { "Try again" },
+                { "Choose sites…" },
+            }, rowsOf(failure.other_buttons))
             assert.are.equal(0, #menus)
         end)
 
@@ -1721,7 +1755,7 @@ describe("KindleFetch", function()
             searchSites("x")
             local explanation = helper.lastShown()
             assert.are.equal("Library Genesis and Internet Archive found no books for “x”.", explanation.text)
-            assert.are.same({ "Search Z-Library", "Search Project Gutenberg" }, texts(explanation.other_buttons[1]))
+            assert.are.same({ { "Choose sites…" } }, rowsOf(explanation.other_buttons))
         end)
 
         it(
@@ -2053,14 +2087,13 @@ describe("KindleFetch", function()
             assert.are.same({ { "1984", 1 } }, zlib_searches)
         end)
 
-        it("searches the other sites narrowed down as this one was, where they can be", function()
+        it("searches the sites chosen next narrowed down as these were, where they can be", function()
             local plugin = openUI()
             andSearch(plugin.setupUI, plugin, "herbert", "author", { "libgen" }, true)
-            local explanation = helper.lastShown()
-            -- Internet Archive, after Z-Library
-            explanation.other_buttons[1][2].callback()
-            helper.tick()
-            helper.tick()
+            button({ buttons = helper.lastShown().other_buttons }, "Choose sites…").callback()
+            local dialog = helper.lastShown()
+            button(dialog, "Internet Archive").callback()
+            andSearch(button(dialog, "Search").callback)
             assert.are.same({ { "herbert", 1, "author" } }, archive_searches)
             assert.are.equal("Search in: Author", button(plugin.search_box, "Search in: Author").text)
         end)
@@ -2238,11 +2271,11 @@ describe("KindleFetch", function()
     describe("changing what the books found can be in, from the results", function()
         local plugin
 
-        -- the results' menu's Change languages or file types, offering what can be changed, from the menu that's open
+        -- what the results' menu's Change sites, languages or file types offers, from the menu that's open
         local function searchAgain(menu)
             menu:onLeftButtonTap()
             local results_menu = helper.lastShown()
-            button(results_menu, "Change languages or file types…").callback()
+            button(results_menu, "Change sites, languages or file types…").callback()
             assert.is_true(helper.wasClosed(results_menu))
             return helper.lastShown()
         end
@@ -2274,6 +2307,18 @@ describe("KindleFetch", function()
             assert.is_true(helper.wasClosed(menus[1]))
             assert.are.same({ { "orwell", 1 }, { "orwell", 1 } }, searches)
             assert.are.same({ "Nineteen Eighty-Four" }, itemTexts(menus[2]))
+        end)
+
+        it("searches the sites chosen, in place of the results", function()
+            button(searchAgain(menus[1]), "Choose sites…").callback()
+            local dialog = helper.lastShown()
+            button(dialog, "Internet Archive").callback()
+            search_results[1] = { { book("1984") } }
+            site_results.archive = { { { book("Homage to Catalonia") } } }
+            andSearch(button(dialog, "Search").callback)
+
+            assert.is_true(helper.wasClosed(menus[1]))
+            assert.are.same({ "1984", "Homage to Catalonia" }, itemTexts(menus[2]))
         end)
 
         it("leaves the results as they are when nothing has changed", function()
@@ -2483,7 +2528,7 @@ describe("KindleFetch", function()
                 "Languages: All",
                 "File types: All",
                 "Downloaded: All",
-                "Change languages or file types…",
+                "Change sites, languages or file types…",
             }, (resultsMenu()))
 
             filterButton("Sites:").callback()
@@ -2562,7 +2607,7 @@ describe("KindleFetch", function()
                 "Look through the books found…",
                 -- which takes looking in the download folder to know
                 "Downloaded: All",
-                "Change languages or file types…",
+                "Change sites, languages or file types…",
             }, (resultsMenu()))
         end)
 
@@ -2579,7 +2624,7 @@ describe("KindleFetch", function()
                 "Years: All",
                 "Sizes: All",
                 "Downloaded: All",
-                "Change languages or file types…",
+                "Change sites, languages or file types…",
             }, (resultsMenu()))
 
             show("Years:", { "2000" })

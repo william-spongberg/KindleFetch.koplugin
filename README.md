@@ -26,7 +26,7 @@ KindleFetch then appears under **Search → Kindle Fetch**. You can also bind it
 - **Search from a book**: find more by its author, or search for highlighted text
 - **Background downloads** that survive the device sleeping or Wi-Fi dropping out, and are checked so a broken file or web page is never saved as the book
 - **Read now**: open a book as soon as it has downloaded
-- **Helpful errors** that offer the fix: log in, turn on Wi-Fi, use encrypted DNS, update curl or try another site
+- **Helpful errors** that offer the fix: log in, turn on Wi-Fi, use encrypted DNS, update curl or choose other sites
 - **Works around blocked sites** with mirror lookup, encrypted DNS and proxy support
 - **Offline results**: recent searches are cached
 - **Self-updating**, with a one-tap rollback, and offers a newer curl on Kindles
@@ -52,7 +52,7 @@ The menu at the top left of the results hides books without searching again:
 - **Downloaded**: hide books you already have, or show only those.
 - **Look through the books found**: show only books whose title, author or file type contains some text. Tapping the page number does the same.
 - **Show all**: undo every filter.
-- **Change languages or file types**: change what you prefer and search again.
+- **Change sites, languages or file types**: change them and search again.
 - **Search for something else**: go back to the search box to change your words.
 
 Books that arrive later, from a slower site or from **Load more**, follow the same filters. A filter that would hide every book is ignored.
@@ -120,7 +120,7 @@ Books that arrive later, from a slower site or from **Load more**, follow the sa
 
 <img width="350" alt="Choosing the download folder" src="docs/screenshots/18-settings-download-folder.png" /> <img width="350" alt="Preferred languages" src="docs/screenshots/19-settings-languages.png" /> <img width="350" alt="Preferred file types" src="docs/screenshots/20-settings-file-types.png" /> <img width="350" alt="Preferred book types" src="docs/screenshots/21-settings-book-types.png" /> <img width="350" alt="How long searches are kept" src="docs/screenshots/23-settings-cache.png" /> <img width="350" alt="Search results without covers" src="docs/screenshots/17-search-results-without-covers.png" />
 
-If a site has books but none match your languages and file types, KindleFetch says so and offers to open the settings or keep searching. If the site doesn't carry any of your file types at all (Internet Archive only has EPUB, MOBI, PDF, DJVU, TXT, CBZ and CBR), it offers the other sites instead.
+If a site has books but none match your languages and file types, KindleFetch says so and offers to change them, keep searching or choose other sites. Internet Archive only has EPUB, MOBI, PDF, DJVU, TXT, CBZ and CBR.
 
 <img width="350" alt="Being told that Internet Archive has none of the file types chosen" src="docs/screenshots/22-search-none-chosen.png" />
 

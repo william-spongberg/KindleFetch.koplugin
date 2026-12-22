@@ -257,6 +257,6 @@ A library's login is only sent to its own host, and never logged or placed in a 
 
 ### Errors
 
-- Errors with a known fix offer it as a button (Log in, Update curl, Use encrypted DNS, Turn on Wi-Fi, Try again), and offer other sites when a search fails or finds nothing.
+- Errors with a known fix offer it as a button (Log in, Update curl, Use encrypted DNS, Turn on Wi-Fi, Try again), and a search that fails or finds nothing offers **Choose sites…**, to search again on others.
 - curl exit codes are translated into readable messages, which stay on screen until dismissed.
 - `guard.lua` wraps callbacks KOReader runs later, so a bug logs its location to `crash.log` and cleans up instead of crashing KOReader.

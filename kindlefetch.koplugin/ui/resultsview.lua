@@ -337,7 +337,7 @@ function ResultsView:showMenu()
     end
     table.insert(buttons, {
         {
-            text = _("Change languages or file types…"),
+            text = _("Change sites, languages or file types…"),
             callback = function()
                 UIManager:close(dialog)
                 view:searchAgain()
@@ -350,7 +350,7 @@ function ResultsView:showMenu()
     UIManager:show(dialog)
 end
 
--- change the languages, file types or book types chosen, from the results, then search again (see changeChoices)
+-- change the sites, languages, file types or book types chosen, from the results, then search again (see changeChoices)
 function ResultsView:searchAgain()
     local view = self
     local dialog
@@ -377,7 +377,18 @@ function ResultsView:searchAgain()
     end
     dialog = ButtonDialog:new {
         title = _("Change the settings, and search again:"),
-        buttons = { row },
+        buttons = {
+            {
+                {
+                    text = _("Choose sites…"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        view.plugin:changeSites()
+                    end,
+                },
+            },
+            row,
+        },
     }
     UIManager:show(dialog)
 end

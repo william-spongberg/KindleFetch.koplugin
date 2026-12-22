@@ -193,7 +193,8 @@ function SearchBox:showList(dialog)
 end
 
 -- tick the sites searched from now on (Z-Library only once logged into, logging in on ticking), keeping at least one
-function SearchBox:chooseSites()
+-- on_search, if given, is called by a Search button beneath them, where there's a search to do again
+function SearchBox:chooseSites(on_search)
     local box = self
     local dialog
     local function shownTicked(source)
@@ -243,6 +244,9 @@ function SearchBox:chooseSites()
                         not ticked
                         and box.plugin:needsLogin(source, function()
                             tick(source, true)
+                            if on_search then
+                                box:chooseSites(on_search)
+                            end
                         end)
                     then
                         UIManager:close(dialog)
@@ -252,6 +256,29 @@ function SearchBox:chooseSites()
                     local button = dialog.buttontable:getButtonById(source)
                     button:setText(label(source), button.width)
                     UIManager:setDirty(dialog, "ui")
+                end,
+            },
+        })
+    end
+    if on_search then
+        table.insert(rows, {
+            {
+                text = _("Cancel"),
+                id = "close",
+                callback = function()
+                    UIManager:close(dialog)
+                end,
+            },
+            {
+                text = _("Search"),
+                callback = function()
+                    -- as when Z-Library, the only one ticked, has been logged out of
+                    if #box:sitesToSearch() == 0 then
+                        NotifyUtil.info(_("Choose at least one site to search"))
+                        return
+                    end
+                    UIManager:close(dialog)
+                    on_search()
                 end,
             },
         })

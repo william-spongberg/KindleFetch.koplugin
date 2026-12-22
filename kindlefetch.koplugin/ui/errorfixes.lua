@@ -80,10 +80,15 @@ ErrorFixes.FIXES = {
     end,
 }
 
--- a row of buttons for what fixes err, empty where nothing does
-function ErrorFixes.buttons(err, retry)
+-- the button for what fixes err, or nil where nothing does here and now
+function ErrorFixes.fix(err, retry)
     local fix = ErrorFixes.FIXES[Errors.fixOf(err)]
-    local button = fix and fix(retry)
+    return fix and fix(retry)
+end
+
+-- a row of buttons for what fixes err, or for trying again, where it can be, as what went wrong may have passed
+function ErrorFixes.buttons(err, retry)
+    local button = ErrorFixes.fix(err, retry) or ErrorFixes.FIXES.try_again(retry)
     return button and { button } or {}
 end
 
@@ -109,6 +114,8 @@ function ErrorFixes.show(text, err, retry, other_rows)
         no_ok_button = true,
         cancel_text = _("Close"),
         other_buttons = rows,
+        -- (what can be done about it, before closing it)
+        other_buttons_first = true,
     })
 end
 

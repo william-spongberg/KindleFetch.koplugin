@@ -393,6 +393,12 @@ function KindleFetch:needsLogin(source, on_logged_in)
     return true
 end
 
+-- what went wrong searching a site, after its name, unless that says it
+local function siteFailure(failure)
+    local name = Sites[failure.source].NAME
+    return failure.err:find(name, 1, true) and failure.err or T(_("%1: %2"), name, failure.err)
+end
+
 -- say what failed in one (the error alone) where only one site was searched, else in several, a line for each site
 local function describeFailures(one, several, failures, sites_searched)
     if sites_searched == 1 then
@@ -400,7 +406,7 @@ local function describeFailures(one, several, failures, sites_searched)
     end
     local lines = {}
     for __, failure in ipairs(failures) do
-        table.insert(lines, T(_("%1: %2"), Sites[failure.source].NAME, failure.err))
+        table.insert(lines, siteFailure(failure))
     end
     return T(several, table.concat(lines, "\n"))
 end
@@ -456,31 +462,23 @@ function KindleFetch:searchFor(query, scope)
     self:setupUI(query, scope)
 end
 
--- buttons to search the other sites for query, Z-Library only once logged in, each closing the search box and results
-function KindleFetch:otherSites(query)
-    local buttons = {}
-    local searched = {}
-    for __, source in ipairs(self:sitesToSearch()) do
-        searched[source] = true
-    end
-    for __, source in ipairs(MultiSearch.sources()) do
-        if not searched[source] and MultiSearch.canSearch(source) then
-            table.insert(buttons, {
-                text = T(_("Search %1"), Sites[source].NAME),
-                callback = function()
-                    -- once what it's in has closed
-                    Guard.nextTick("searching another site", function()
-                        LogUtil.info(string.format("searching %s for %q instead", Sites[source].NAME, query))
-                        local scope = self.box.scope
-                        self:closeSearch()
-                        -- narrowed down as these were, where it can be
-                        self:setupUI(query, scope, { source }, true)
-                    end)
-                end,
-            })
-        end
-    end
-    return buttons
+-- the button to choose the sites to search, then search them for the same again, in every message about a search
+function KindleFetch:chooseSitesButton()
+    return {
+        text = _("Choose sites…"),
+        callback = function()
+            self:changeSites()
+        end,
+    }
+end
+
+-- change the sites searched (see SearchBox.chooseSites), searching again in place of any results
+function KindleFetch:changeSites()
+    self:changeChoices(function(__, on_closed)
+        self.box:chooseSites(function()
+            on_closed(true)
+        end)
+    end)
 end
 
 function KindleFetch:performSearch()
@@ -650,11 +648,11 @@ function KindleFetch:rememberSearch(query)
     end
 end
 
--- say why the sites failed, with the first fix any has (the same for each), and other sites unless not connected
+-- say why the sites failed, with the first fix any has (the same for each), and choosing which to search
 function KindleFetch:explainFailure(query, pages, failures)
     local err = failures[1].err
     for __, failure in ipairs(failures) do
-        if #ErrorFixes.buttons(failure.err, function() end) > 0 then
+        if ErrorFixes.fix(failure.err, function() end) then
             err = failure.err
             break
         end
@@ -663,7 +661,7 @@ function KindleFetch:explainFailure(query, pages, failures)
         describeFailures(_("Search failed: %1"), _("Search failed:\n%1"), failures, #MultiSearch.sourcesOf(pages))
     ErrorFixes.show(text, err, function()
         self:searchOnline(query, pages)
-    end, { err ~= Errors.NO_CONNECTION and self:otherSites(query) or {} })
+    end, { { self:chooseSitesButton() } })
 end
 
 -- say sources found none, and why (results_read: all in other languages or file types; nil: none of those file types)
@@ -675,7 +673,8 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
             icon = "notice-info",
             no_ok_button = true,
             cancel_text = _("Close"),
-            other_buttons = { self:otherSites(query) },
+            other_buttons = { { self:chooseSitesButton() } },
+            other_buttons_first = true,
         })
         return
     end
@@ -695,7 +694,7 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
             ),
             name
         )
-    local other_buttons = { self:otherSites(query) }
+    local other_buttons = { { self:chooseSitesButton() } }
     -- there are more results to look through
     if next(next_pages) then
         local pages = {}
@@ -804,7 +803,7 @@ function KindleFetch:closeWaitingMessage()
     end
 end
 
--- change languages, file types or book types with change, searching again in place of the results once changed
+-- change sites, languages, file types or book types with change, searching again in place of the results once changed
 function KindleFetch:changeChoices(change)
     local query = self.session.query
     change(SettingsPage, function(changed)
