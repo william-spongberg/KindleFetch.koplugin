@@ -134,6 +134,11 @@ function KindleFetch:onCloseWidget()
     end
 end
 
+-- save the searches waiting to be when KOReader saves its settings, as on exit, sleep and opening a book
+function KindleFetch:onFlushSettings()
+    SearchCache:saveNow()
+end
+
 -- downloads wait while the device sleeps or Wi-Fi is off, carrying on once it's back (again without returning true)
 function KindleFetch:onSuspend()
     Downloader:onSuspend()

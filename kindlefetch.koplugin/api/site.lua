@@ -83,10 +83,11 @@ function Site:search(query, page, scope)
     })
     -- unless none were found, as the page may have been an error
     if self.SAVES_SEARCHES and books and #books > 0 then
-        SearchCache:set({
+        SearchCache:put({
             books = books,
             next_page = next_page,
         }, self.SOURCE, query, page, languages, file_types, book_types, scope)
+        SearchCache:saveSoon()
     end
     return books, err, next_page, results_read
 end

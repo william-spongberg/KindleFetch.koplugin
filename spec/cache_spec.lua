@@ -50,6 +50,42 @@ describe("KindleFetchCache", function()
         assert.are.same({ key = { timestamp = 1000000, seq = 1, value = "value" } }, cacheFile())
     end)
 
+    -- as the whole file is written each time, which held KOReader up for each site of a search
+    describe("saving soon", function()
+        local cache, saved
+
+        before_each(function()
+            cache = newCache()
+            saved = 0
+            local save = cache.save
+            cache.save = function(...)
+                saved = saved + 1
+                return save(...)
+            end
+            for _, key in ipairs({ "libgen", "archive", "gutenberg" }) do
+                cache:put("books", key)
+                cache:saveSoon()
+            end
+        end)
+
+        it("saves once for all that's stored until then", function()
+            assert.are.equal("books", cache:get("libgen"))
+            assert.are.equal(0, saved)
+            helper.runScheduled()
+            assert.are.equal(1, saved)
+            assert.are.equal("books", cacheFile().libgen.value)
+            assert.are.equal("books", cacheFile().gutenberg.value)
+        end)
+
+        it("can be done now instead, and isn't then done again", function()
+            cache:saveNow()
+            assert.are.equal("books", cacheFile().gutenberg.value)
+            cache:saveNow()
+            helper.runScheduled()
+            assert.are.equal(1, saved)
+        end)
+    end)
+
     it("loads entries saved by an earlier session", function()
         newCache():set("value", "key")
         assert.are.equal("value", newCache():get("key"))

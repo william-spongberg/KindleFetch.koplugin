@@ -530,6 +530,16 @@ describe("KindleFetch", function()
             assert.are.equal(1, cancelled_downloads)
         end)
 
+        -- which are otherwise saved a while after the last site of a search answered
+        it("saves the searches waiting to be when KOReader saves its settings, as it does on exit", function()
+            local searches_saved = 0
+            require("cache.searchcache").saveNow = function()
+                searches_saved = searches_saved + 1
+            end
+            assert.is_nil(openUI():onFlushSettings())
+            assert.are.equal(1, searches_saved)
+        end)
+
         -- so downloads wait for the device to wake up and Wi-Fi to come back, rather than failing
         it("tells the downloader when the device sleeps and wakes, and Wi-Fi goes off and comes back", function()
             local told = {}

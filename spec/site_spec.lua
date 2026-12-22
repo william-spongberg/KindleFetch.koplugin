@@ -97,6 +97,22 @@ describe("Site", function()
         assert.is_nil(results_read)
     end)
 
+    it("saves the searches of all a search's sites together, a while after the last answered", function()
+        local SearchCache = require("cache.searchcache")
+        local saved = 0
+        SearchCache.save = function()
+            saved = saved + 1
+        end
+        for page = 1, 3 do
+            web.pages["https://books.example/?q=austen&page=" .. page] = results({ "Emma" })
+            testSite():search("austen", page)
+        end
+        assert.are.equal(0, saved)
+        assert.is_true(testSite():isCached("austen", 3))
+        helper.runScheduled()
+        assert.are.equal(1, saved)
+    end)
+
     -- as the page may have been an error
     it("doesn't save a page that found nothing", function()
         local site = testSite()
