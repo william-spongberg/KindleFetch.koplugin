@@ -94,8 +94,9 @@ function SearchBox.new(plugin, query, scope, sources)
         -- what the search is narrowed down to, on the sites that can be (see chooseScope)
         {
             {
-                text = T(_("Search in: %1"), scopeName(box.scope)),
+                text = box:scopeButtonText(),
                 id = "scope",
+                enabled = box:canNarrow(),
                 callback = function()
                     box:chooseScope()
                 end,
@@ -180,11 +181,30 @@ function SearchBox:sitesButtonText()
     return sitesText(#sources > 0 and sources or self.sources)
 end
 
--- have the Sites button say which are searched now
+-- whether any of the sites the Sites button says can be narrowed down (see SCOPES in Site), as Z-Library can't
+function SearchBox:canNarrow()
+    local sources = self:sitesToSearch()
+    for __, source in ipairs(#sources > 0 and sources or self.sources) do
+        if Sites[source].SCOPES then
+            return true
+        end
+    end
+    return false
+end
+
+-- what the Search in button says: what's chosen, which is kept for when a site that can be narrowed down is ticked
+function SearchBox:scopeButtonText()
+    return T(_("Search in: %1"), scopeName(self:canNarrow() and self.scope or nil))
+end
+
+-- have the Sites button say which are searched now, and the one below it what they're searched for
 function SearchBox:updateSitesButton()
     local sites_button = self.dialog.button_table and self.dialog.button_table:getButtonById("sites")
     if sites_button then
         sites_button:setText(self:sitesButtonText(), sites_button.width)
+        local scope_button = self.dialog.button_table:getButtonById("scope")
+        scope_button:setText(self:scopeButtonText(), scope_button.width)
+        scope_button:enableDisable(self:canNarrow())
         UIManager:setDirty(self.dialog, "ui")
     end
 end
@@ -322,7 +342,7 @@ function SearchBox:chooseScope()
                 box.scope = scope
                 LogUtil.info("searching", scope and "by " .. scope or "all", "from now on")
                 local scope_button = box.dialog.button_table:getButtonById("scope")
-                scope_button:setText(T(_("Search in: %1"), scopeName(scope)), scope_button.width)
+                scope_button:setText(box:scopeButtonText(), scope_button.width)
                 UIManager:setDirty(box.dialog, "ui")
             end,
         })
