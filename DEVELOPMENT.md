@@ -66,7 +66,7 @@ Copy `kindlefetch.koplugin` into KOReader's `plugins` folder (e.g. `/mnt/us/kore
 The tests in `spec/` run with [busted](https://lunarmodules.github.io/busted/) on LuaJIT. KOReader's modules are stubbed in `spec/helper.lua`, so you don't need KOReader installed. A few tests use `zip`, `unzip`, `sha256sum` and `md5sum`.
 
 ```bash
-busted                                        # every test but the live ones
+busted --exclude-tags=live                    # every test but the live ones
 busted --coverage && luacov                   # with a coverage report in luacov.report.out
 busted --tags=live                            # only the live ones
 ```
