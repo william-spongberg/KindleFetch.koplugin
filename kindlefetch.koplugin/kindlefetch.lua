@@ -4,7 +4,6 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local ConfirmBox = require("ui/widget/confirmbox")
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local Device = require("device")
-local Screen = Device.screen
 local UIManager = require("ui/uimanager")
 local KindleFetchSettings = require("settings.settings")
 local SettingsPage = require("settings.settingspage")
@@ -211,11 +210,6 @@ function KindleFetch:init()
         clearCachesAfterUpdate()
         -- tidy up after the last session, which may have closed with downloads still running
         CurlUtil.removeLeftovers()
-    end
-
-    -- get screen size
-    if self.dimen == nil then
-        self.dimen = Screen:getSize()
     end
 
     -- register to main menu

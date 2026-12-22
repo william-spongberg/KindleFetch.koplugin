@@ -1285,6 +1285,19 @@ describe("KindleFetch", function()
             assert.is_false(menus[1].is_popout)
         end)
 
+        it("fills the screen once it's been turned", function()
+            search_results[1] = { { book("Dune") } }
+            local plugin = openUI()
+            search(plugin, "dune")
+            assert.are.same({ 600, 800 }, { menus[1].width, menus[1].height })
+
+            helper.stubs.device.screen.getSize = function()
+                return { w = 800, h = 600 }
+            end
+            search(plugin, "dune")
+            assert.are.same({ 800, 600 }, { menus[2].width, menus[2].height })
+        end)
+
         it("loads covers for each page shown", function()
             search_results[1] = { { book("Dune") } }
             search(openUI(), "dune")

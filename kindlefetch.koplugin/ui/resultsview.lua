@@ -2,6 +2,7 @@ local InputDialog = require("ui/widget/inputdialog")
 local ButtonDialog = require("ui/widget/buttondialog")
 local Menu = require("ui/widget/menu")
 local UIManager = require("ui/uimanager")
+local Screen = require("device").screen
 local KindleFetchSettings = require("settings.settings")
 local SettingsPage = require("settings.settingspage")
 local Sites = require("api.sites")
@@ -94,6 +95,8 @@ end
 -- show the books, returning the menu
 function ResultsView:show()
     local view, session = self, self.session
+    -- (as it is now, since the screen may have been turned)
+    local screen_size = Screen:getSize()
 
     -- or as KOReader's own menu lists things, where its menu can't lay them out with their covers
     local MenuClass = BookMenu.isSupported() and BookMenu or Menu
@@ -116,8 +119,8 @@ function ResultsView:show()
         is_borderless = true,
         -- with square corners: rounded ones aren't painted, and show what was on screen before
         is_popout = false,
-        width = self.plugin.dimen.w,
-        height = self.plugin.dimen.h,
+        width = screen_size.w,
+        height = screen_size.h,
         items_max_lines = true,
         -- so books that have been downloaded already are marked as such
         is_downloaded = function(book)
