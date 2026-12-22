@@ -163,6 +163,15 @@ describe("GutenbergSearch", function()
             assert.are.same({ 1342, 42671 }, { books[1].gutenberg_id, books[2].gutenberg_id })
         end)
 
+        it("doesn't take how many times a book has been downloaded, said where it has no author, as one", function()
+            local books = GutenbergSearch.parseResults(
+                feed({ entry(16328, "Beowulf", "10843 downloads"), entry(3, "A Book", "1 download") }),
+                { "en" },
+                { "epub" }
+            )
+            assert.are.same({ "Unknown author", "Unknown author" }, { books[1].authors, books[2].authors })
+        end)
+
         it("reads what's escaped in the feed", function()
             local books = GutenbergSearch.parseResults(
                 feed({ entry(2, "Sense &amp; Sensibility", "Jane Austen") }),

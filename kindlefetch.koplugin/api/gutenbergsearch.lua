@@ -84,6 +84,12 @@ local function text(value)
     return value and StringUtil.trim(StringUtil.convertHtmlToText(value)) or ""
 end
 
+-- a book's authors, or "" where it only says how many times it's been downloaded there, as it does for one without any
+local function authorsOf(entry)
+    local said = text(entry:match("<content[^>]*>(.-)</content>"))
+    return said:find("^%d+ downloads?$") and "" or said
+end
+
 -- the books in the languages and file type chosen, how many books (not authors or recordings) it lists, and if there
 -- are more
 function GutenbergSearch.parseResults(body, languages, file_types)
@@ -112,7 +118,7 @@ function GutenbergSearch.parseResults(body, languages, file_types)
                         id = book_id,
                         gutenberg_id = id,
                         title = name,
-                        authors = text(entry:match("<content[^>]*>(.-)</content>")),
+                        authors = authorsOf(entry),
                         language = language.text,
                         file_type = file_type,
                         image_url = string.format("%s/cache/epub/%d/pg%d.cover.medium.jpg", SITE, id, id),
