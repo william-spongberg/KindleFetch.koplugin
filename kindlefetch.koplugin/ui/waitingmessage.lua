@@ -27,10 +27,14 @@ local function addStatus(message, text, field, rebuild)
         if not status or self.closed or self.cancelled then
             return
         end
+        local before = self.movable and self.movable.dimen and self.movable.dimen:copy()
         self[field] = text .. "\n\n" .. status
         rebuild(self)
-        -- (as it may have grown, the whole screen)
-        UIManager:setDirty("all", "ui")
+        -- where it was and where it is now, as it may have grown, rather than the whole screen
+        UIManager:setDirty("all", function()
+            local now = self.movable and self.movable.dimen
+            return "ui", now and before and now:combine(before) or now
+        end)
         UIManager:forceRePaint()
     end
     return message

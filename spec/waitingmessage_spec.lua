@@ -24,6 +24,28 @@ describe("WaitingMessage", function()
             assert.are.equal("Searching Library Genesis...\n\nTrying libgen.li (mirror 1 of 2)...", message.title)
         end)
 
+        -- rather than the whole screen, which flashed on e-ink each time
+        it("refreshing only where the message was and is", function()
+            CurlVersion.canFetch = function()
+                return true
+            end
+            local message = WaitingMessage.new("Searching Library Genesis...")
+            local Geom = require("ui/geometry")
+            message.movable = { dimen = Geom:new { x = 30, y = 300, w = 540, h = 200 } }
+            local combined
+            function message:reinit()
+                self.movable = { dimen = Geom:new { x = 30, y = 280, w = 540, h = 240 } }
+                self.movable.dimen.combine = function(_, other)
+                    combined = other.h
+                    return "both"
+                end
+            end
+
+            message:setStatus("Trying libgen.li (mirror 1 of 2)...")
+            assert.are.same({ "ui", "both" }, helper.state.refresh)
+            assert.are.equal(200, combined)
+        end)
+
         -- whose dialogs have no reinit, which failed the search
         it("before KOReader v2025.08 too", function()
             CurlVersion.canFetch = function()
