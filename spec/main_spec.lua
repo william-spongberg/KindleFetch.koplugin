@@ -1914,6 +1914,20 @@ describe("KindleFetch", function()
             assert.are.same({ { "emma", 1 } }, searches)
         end)
 
+        -- from the settings, opened over the search box
+        it("ticks a site added while the search box is open, keeping it ticked as others are", function()
+            local plugin = openUI()
+            plugin:setupUI()
+            local library_searches = addLibrary()
+            settings.search_sources = { "libgen", "library_1" }
+            sitesMenu(plugin).buttons[5][1].callback()
+            assert.are.same({ "library_1", "libgen", "gutenberg" }, settings.search_sources)
+
+            plugin.search_box.input_text = "emma"
+            andSearch(button(plugin.search_box, "Search").callback)
+            assert.are.same({ { "emma", 1 } }, library_searches)
+        end)
+
         it("offers the libraries in the settings once KOReader has started", function()
             settings.libraries = {
                 {

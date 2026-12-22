@@ -34,6 +34,9 @@ local function sitesText(sources)
     if #sources == #offered then
         return _("Sites: All")
     end
+    if #sources == 0 then
+        return _("Sites: None")
+    end
     if #sources == #offered - 1 and #sources > 1 then
         for __, source in ipairs(offered) do
             if not isTicked(sources, source) then
@@ -67,6 +70,7 @@ function SearchBox.new(plugin, query, scope, sources)
     local box = setmetatable({ plugin = plugin, scope = scope, sources = {} }, SearchBox)
     local chosen = sources or KindleFetchSettings:getSearchSources()
     local offered = MultiSearch.sources()
+    box.offered = offered
     for __, source in ipairs(offered) do
         if isTicked(chosen, source) then
             table.insert(box.sources, source)
@@ -144,8 +148,20 @@ function SearchBox:show()
     UIManager:show(self.dialog)
 end
 
+-- have the sites added (ticked where they're searched) and removed since the box opened, as in the settings over it
+function SearchBox:updateSites()
+    local offered, ticked, sources = MultiSearch.sources(), KindleFetchSettings:getSearchSources(), {}
+    for __, source in ipairs(offered) do
+        if isTicked(self.sources, source) or isTicked(ticked, source) and not isTicked(self.offered, source) then
+            table.insert(sources, source)
+        end
+    end
+    self.sources, self.offered = sources, offered
+end
+
 -- the sites ticked that can be searched now (see MultiSearch.canSearch), in the order they're offered
 function SearchBox:sitesToSearch()
+    self:updateSites()
     local sources = {}
     for __, source in ipairs(self.sources) do
         if MultiSearch.canSearch(source) then
@@ -210,8 +226,9 @@ function SearchBox:chooseSites()
         end
     end
 
+    self:updateSites()
     local rows = {}
-    for __, source in ipairs(MultiSearch.sources()) do
+    for __, source in ipairs(self.offered) do
         table.insert(rows, {
             {
                 text = label(source),
