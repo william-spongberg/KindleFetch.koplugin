@@ -119,7 +119,8 @@ function MultiSearch.isCached(query, pages, scope)
     return next(select(2, MultiSearch.savedPages(query, pages, scope))) == nil
 end
 
--- search each site in pages from its page; handlers.on_result as each finishes, then on_done; returns it, to cancel
+-- search each site in pages from its page; handlers.on_start as each starts where it holds KOReader up, on_result as
+-- each finishes, then on_done; returns it, to cancel
 function MultiSearch.start(query, pages, scope, handlers)
     local search = setmetatable({
         query = query,
@@ -179,6 +180,9 @@ function MultiSearch:searchSite(source)
     self.traps[source] = trap
     local what = string.format("search of %s for %q", site.NAME, self.query)
     local scope = narrowedTo(source, self.query, self.scope)
+    if handlers.on_start and not HttpUtil.canCancel() then
+        handlers.on_start(source)
+    end
     BackgroundTask.run(what, trap, function()
         return Guard.pcall(what, site.search, site, self.query, self.pages[source], scope)
     end, function(ok, books, err, next_page, results_read)

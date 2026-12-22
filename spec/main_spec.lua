@@ -1936,6 +1936,25 @@ describe("KindleFetch", function()
             assert.are.same({ "Dune", "Emma", "Dune Messiah", "Persuasion" }, itemTexts(menus[2]))
         end)
 
+        -- when the first site's books looked ready, and a tap made meanwhile opened one found since
+        it("says which site it's searching over the books found, where that holds KOReader up", function()
+            can_cancel = false
+            local shown_meanwhile
+            search_results[1] = { { book("Dune") } }
+            site_results.archive = {
+                function()
+                    shown_meanwhile = helper.lastShown()
+                    helper.state.input_inhibited = nil
+                    return { book("Emma") }
+                end,
+            }
+            searchSites("x")
+
+            assert.are.equal("Searching Internet Archive...", shown_meanwhile.text)
+            assert.is_true(helper.wasClosed(shown_meanwhile))
+            assert.are.equal(0.3, helper.state.input_inhibited)
+        end)
+
         it("calls off the sites not searched yet once the message is closed, without a Cancel", function()
             can_cancel = false
             search_results[1] = function()

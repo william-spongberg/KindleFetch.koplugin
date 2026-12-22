@@ -909,7 +909,8 @@ function KindleFetch:startSearch(query, pages, waiting_text, handlers)
     self:closeWaitingMessage()
 
     local message
-    if not MultiSearch.isCached(query, pages, self.box.scope) then
+    local scope = self.box.scope
+    if not MultiSearch.isCached(query, pages, scope) then
         message = WaitingMessage.new(waiting_text)
         UIManager:show(message)
         -- so that a second tap on what started the search doesn't land on the message
@@ -918,8 +919,18 @@ function KindleFetch:startSearch(query, pages, waiting_text, handlers)
         self.waiting_message = message
     end
 
+    -- where searching holds KOReader up, the books found so far look ready to choose from, so it's said over them
+    local holding_up
     local search
-    search = MultiSearch.start(query, pages, self.box.scope, {
+    search = MultiSearch.start(query, pages, scope, {
+        on_start = function(source)
+            if message and not message.closed or MultiSearch.isCached(query, { [source] = pages[source] }, scope) then
+                return
+            end
+            holding_up = WaitingMessage.new(T(_("Searching %1..."), Sites[source].NAME))
+            UIManager:show(holding_up)
+            UIManager:forceRePaint()
+        end,
         -- e.g. which of Library Genesis' mirrors it's trying, beneath what's being searched for
         on_status = function(status)
             if message and not message.closed and not message.cancelled then
@@ -927,12 +938,17 @@ function KindleFetch:startSearch(query, pages, waiting_text, handlers)
             end
         end,
         on_result = function(...)
+            WaitingMessage.close(holding_up)
             if self.search == search then
                 -- what goes wrong showing what was found says the search failed, as it would have before
                 Guard.call(string.format("showing what was found for %q", query), handlers.on_result, function(err)
                     self:closeWaitingMessage()
                     NotifyUtil.error(T(_("Search failed: %1"), err))
                 end, ...)
+            end
+            -- taps meanwhile were meant for what was shown then, not for a book found since
+            if not HttpUtil.canCancel() then
+                SecondTap.ignore()
             end
         end,
         on_done = function()
