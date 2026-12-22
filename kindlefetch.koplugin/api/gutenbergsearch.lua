@@ -26,6 +26,9 @@ local FILES = {
     mobi = { "%.kindle%.images$", "%.kindle%.noimages$" },
     txt = { "%.txt%.utf%-8$", "%.txt$" },
 }
+-- part of the picture (a loudspeaker) its search gives its recordings, e.g. audiobooks, which nothing else there tells
+-- apart from books
+local RECORDING_ICON = "eNq1lUtsXFcZx3/n3HMfc+dhz9gZ221tx00ndjMp"
 
 -- whether Project Gutenberg has books in any of the file types, which it doesn't for most (e.g. PDF)
 function GutenbergSearch.hasFileTypes(file_types)
@@ -80,7 +83,8 @@ local function text(value)
     return value and StringUtil.trim(StringUtil.convertHtmlToText(value)) or ""
 end
 
--- the books in the languages and file type chosen, how many books (not authors) it lists, and if there are more
+-- the books in the languages and file type chosen, how many books (not authors or recordings) it lists, and if there
+-- are more
 function GutenbergSearch.parseResults(body, languages, file_types)
     if not body:find("<feed", 1, true) then
         return nil
@@ -95,7 +99,7 @@ function GutenbergSearch.parseResults(body, languages, file_types)
     for entry in body:gmatch("<entry>(.-)</entry>") do
         local id = tonumber(entry:match("<id>https?://www%.gutenberg%.org/ebooks/(%d+)%.opds</id>"))
         local title = text(entry:match("<title>(.-)</title>"))
-        if id and title ~= "" then
+        if id and title ~= "" and not entry:find(RECORDING_ICON, 1, true) then
             results = results + 1
             local language, name = titleLanguage(title)
             if language and wanted[language.code] and file_type then
@@ -154,7 +158,7 @@ function GutenbergSearch.findFile(body, file_type)
     end
 end
 
--- the book's download link and listed size (see Site), or nil and why not, e.g. audiobooks aren't in any file type
+-- the book's download link and listed size (see Site), or nil and why not
 function GutenbergSearch:findDownloadLink(book)
     local body, err, status = HttpUtil.getBody(string.format("%s/ebooks/%d.opds", SITE, book.gutenberg_id))
     if err == HttpUtil.CANCELLED then
@@ -162,6 +166,11 @@ function GutenbergSearch:findDownloadLink(book)
     end
     if not body or (status and status >= 400) then
         return nil, self:explainFailure(body, err, status)
+    end
+    -- (one its search didn't tell apart from books, see RECORDING_ICON)
+    if body:find('<category [^>]*term="Sound"') then
+        LogUtil.warn(self.NAME, "says", book.gutenberg_id, "is a recording")
+        return nil, Errors.AUDIOBOOK
     end
     local url, bytes = GutenbergSearch.findFile(body, book.file_type)
     if not url then

@@ -369,6 +369,14 @@ fixtures.ARCHIVE_EMMA = {
     format = { "Abbyy GZ", "DjVuTXT", "Djvu XML", "EPUB", "Item Tile", "Metadata", "Text PDF" },
 }
 
+-- the start of the picture Project Gutenberg's search gives recordings, and of the one it gives books
+fixtures.GUTENBERG_RECORDING_ICON = "iVBORw0KGgoAAAANSUhEUgAAABYAAAAWCAYAAADEtGw7AAAABGdBTUEAAK/INwWK6QAAAA"
+    .. "ZiS0dEAP8A/wD/oL2nkwAAAAlwSFlzAAAASAAAAEgARslrPgAABNtJREFUeNq1lUtsXFcZx3/n3HMfc+dhz9gZ221tx00ndjMpad"
+    .. "00pkJASUBJhITaRm0WrYooRQJVapUNRSKqWFRiw2vRIIEEEhISDwkFdQGqgkhoQlqJGpOkSWgaT1rnMZ5x/Zj33Ln3nsPCuCBV1G"
+fixtures.GUTENBERG_BOOK_ICON = "iVBORw0KGgoAAAANSUhEUgAAABYAAAAWCAYAAADEtGw7AAAABGdBTUEAAK/INwWK6QAAAB"
+    .. "l0RVh0U29mdHdhcmUAQWRvYmUgSW1hZ2VSZWFkeXHJZTwAAATbSURBVHjaYvz//z8DDDBZzGVg/POP4R8LKwMrEyMDI8M/BmZODg"
+    .. "ZGRkaG/x+/Mvzj4tBW15YvenNz14dn+5rrGVi4v4A1/vkKNwNmHkAAMTHgAoxA/Pcfw+9ffxl+ffttpGmpPLe8zPHQ3Ik2SY6WCs"
+
 -- Z-Library's answer to logging in, with the user id and key that log in as the account from then on
 function fixtures.zlibLogin(user_id, user_key)
     return require("dkjson").encode({

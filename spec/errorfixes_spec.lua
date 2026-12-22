@@ -45,6 +45,10 @@ describe("ErrorFixes", function()
         assert.are.same({}, ErrorFixes.buttons(Errors.LIBRARY_UNREACHABLE))
     end)
 
+    it("doesn't offer trying again for what that can't change", function()
+        assert.are.same({}, ErrorFixes.buttons(Errors.AUDIOBOOK, function() end))
+    end)
+
     it("turns Wi-Fi on before trying again, where it's off", function()
         local retry = function() end
         assert.are.equal("Try again", ErrorFixes.buttons(Errors.NO_CONNECTION, retry)[1].text)

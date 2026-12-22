@@ -64,6 +64,8 @@ ErrorFixes.FIXES = {
     try_again = function(retry)
         return retry and { text = _("Try again"), callback = retry }
     end,
+    -- not even trying again (see buttons)
+    nothing = function() end,
     -- with Wi-Fi on, trying again, as the internet may only have dropped
     connect = function(retry)
         if not retry then
@@ -89,6 +91,9 @@ end
 
 -- a row of buttons for what fixes err, or for trying again, where it can be, as what went wrong may have passed
 function ErrorFixes.buttons(err, retry)
+    if Errors.fixOf(err) == "nothing" then
+        return {}
+    end
     local button = ErrorFixes.fix(err, retry) or ErrorFixes.FIXES.try_again(retry)
     return button and { button } or {}
 end

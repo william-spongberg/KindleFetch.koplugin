@@ -5,16 +5,17 @@ describe("GutenbergSearch", function()
     local web, GutenbergSearch, Settings
 
     -- a book in the catalogue's search feed, as it lists them
-    local function entry(id, title, author)
+    local function entry(id, title, author, icon)
         return string.format(
             "<entry>\n<updated>2026-10-15T12:46:19Z</updated>\n<id>https://www.gutenberg.org/ebooks/%d.opds</id>\n"
                 .. '<title>%s</title>\n<content type="text">%s</content>\n<link type="application/atom+xml;'
                 .. 'profile=opds-catalog" rel="subsection" href="/ebooks/%d.opds"/>\n<link type="image/png" '
-                .. 'rel="http://opds-spec.org/image/thumbnail" href="data:image/png;base64,iVBORw0KGgo="/>\n</entry>\n',
+                .. 'rel="http://opds-spec.org/image/thumbnail" href="data:image/png;base64,%s"/>\n</entry>\n',
             id,
             title,
             author,
-            id
+            id,
+            icon or fixtures.GUTENBERG_BOOK_ICON
         )
     end
 
@@ -148,6 +149,21 @@ describe("GutenbergSearch", function()
             assert.are.equal(1, results)
         end)
 
+        -- which are only told apart by their pictures there, and listed under the same titles
+        it("leaves out audiobooks, but not what has a picture it doesn't know", function()
+            local books, results = GutenbergSearch.parseResults(
+                feed({
+                    entry(1342, "Pride and Prejudice", "Jane Austen"),
+                    entry(20687, "Pride and Prejudice", "Jane Austen", fixtures.GUTENBERG_RECORDING_ICON),
+                    entry(42671, "Pride and Prejudice", "Jane Austen", "iVBORw0KGgo="),
+                }),
+                { "en" },
+                { "epub" }
+            )
+            assert.are.equal(2, results)
+            assert.are.same({ 1342, 42671 }, { books[1].gutenberg_id, books[2].gutenberg_id })
+        end)
+
         it("reads what's escaped in the feed", function()
             local books = GutenbergSearch.parseResults(
                 feed({ entry(2, "Sense &amp; Sensibility", "Jane Austen") }),
@@ -241,7 +257,16 @@ describe("GutenbergSearch", function()
             )
         end)
 
-        -- as its audiobooks aren't in any
+        it("says when it's an audiobook, which isn't in any file type", function()
+            web.pages["https://www.gutenberg.org/ebooks/1342.opds"] = catalogueEntry({}):gsub(
+                "</entry>",
+                '<category scheme="http://purl.org/dc/terms/DCMIType" term="Sound"/>\n%0'
+            )
+            local url, err = GutenbergSearch:findDownloadLink(book("epub"))
+            assert.is_nil(url)
+            assert.are.equal(require("util.errors").AUDIOBOOK, err)
+        end)
+
         it("says when the book isn't in its file type", function()
             web.pages["https://www.gutenberg.org/ebooks/1342.opds"] = catalogueEntry({})
             local url, err = GutenbergSearch:findDownloadLink(book("epub"))
