@@ -116,10 +116,10 @@ luacheck .
 Run the **Release** workflow from the Actions tab, or:
 
 ```bash
-gh workflow run release.yml -f bump=minor   # or major / patch
+gh workflow run release.yml -f bump=minor -f summary="What's new, in a few plain lines"   # or major / patch
 ```
 
-It runs the tests, bumps `version.txt`, tags the release, and publishes `kindlefetch.koplugin.zip` with the commits since the last release.
+It runs the tests, bumps `version.txt`, tags the release, and publishes `kindlefetch.koplugin.zip`. The update prompt shows the release's notes, so they're only the summary and a link to the commits since the last release.
 
 ## Code layout
 
@@ -265,7 +265,7 @@ A library's login is only sent to its own host and the one its catalogue names f
 ### Updates
 
 - At most once a day while connected (or from **Check for updates**), the latest release is fetched from GitHub in the background. Without a usable curl, this only happens on a manual check, as KOReader's HTTP would block it.
-- Plugin updates show release notes, download in the background with a **Cancel**, and unzip next to the plugin. They're written out to storage before replacing the installed version, which is put back if that fails. A zip with links in it is refused. The offer to restart afterwards says how many downloads that would stop, and is repeated on a manual check until KOReader has restarted.
+- Plugin updates show the release's summary (older releases listed every commit after theirs, which is left out), download in the background with a **Cancel**, and unzip next to the plugin. They're written out to storage before replacing the installed version, which is put back if that fails. A zip with links in it is refused. The offer to restart afterwards says how many downloads that would stop, and is repeated on a manual check until KOReader has restarted.
 - **Choose Version** lists the releases on GitHub, without prereleases, those missing the zip, or versions that aren't just numbers. Installing one turns automatic checks off, so it isn't offered an update. Versions before v0.4 aren't listed: v0.3 offers updates regardless, and v0.1 and v0.2 can't update. If Kindle Fetch can't start, safe mode offers the same list. If the updater can't load either, safe mode offers to install the latest release, checking GitHub's certificate at each redirect.
 - On Kindles with curl older than 8.21.0, KindleFetch offers a static build. It downloads it with KOReader's HTTP (without checking the certificate, as the file's hash is known), verifies it is the released build and that it runs, then replaces the old one.
 - **Skip this version** only offers it again on a manual check. Closing the offer to update leaves it for the next day.

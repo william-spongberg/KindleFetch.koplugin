@@ -155,7 +155,7 @@ for _, layout in ipairs(LAYOUTS) do
                 release_response = require("dkjson").encode({
                     tag_name = "v0.4",
                     body = "## What's changed\r\n\r\n"
-                        .. "- Read `PROXY_URL` and __index once (#88) (7bf88ad)\r\n"
+                        .. "- Read `PROXY_URL` and __index once (#88)\r\n"
                         .. "* **Search** [several sites](https://example.com/a_b) at once - or one\r\n\r\n"
                         .. "**Full Changelog**: https://example.com/compare/v0.3...v0.4\r\n",
                 })
@@ -165,11 +165,26 @@ for _, layout in ipairs(LAYOUTS) do
                     "v0.4\n\nWhat's changed\n\n"
                         .. "• Read PROXY_URL and __index once (#88)\n"
                         .. "• Search several sites at once - or one\n\n"
-                        .. "Full Changelog: https://example.com/compare/v0.3...v0.4\n\nUpdate Kindle Fetch now?",
+                        .. "Full Changelog: https://example.com/compare/v0.3...v0.4",
                     helper.state.shown[1].input,
                     1,
                     true
                 )
+            end)
+
+            -- of which there were hundreds
+            it("leaves out the commits listed after what's new", function()
+                local head = "Kindle Fetch v0.3 is installed.\nNew version available: v0.4"
+                local commits = "- Fix null value (10b4389)\r\n- Update TODO.md (cf591de)\r\n"
+                for body, shown in pairs({
+                    ["It's faster.\r\n\r\nChanges since v0.3:\r\n\r\n" .. commits] = head .. "\n\nIt's faster.",
+                    ["Changes since v0.3:\r\n\r\n" .. commits] = head,
+                    [commits] = head,
+                }) do
+                    release_response = require("dkjson").encode({ tag_name = "v0.4", body = body })
+                    checkForUpdates()
+                    assert.are.equal(shown, helper.lastShown().input)
+                end
             end)
 
             -- KOReader is in use while it checks, e.g. just after starting

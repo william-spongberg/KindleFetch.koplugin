@@ -425,15 +425,24 @@ local function installPluginRelease(plugin_path, zip_path, version_str)
     return ok, err
 end
 
--- release notes as they're read, without the Markdown GitHub shows them from, or the commit after each change
+-- release notes as they're read, without the Markdown GitHub shows them from, or the commits older ones end with
 local function plainNotes(notes)
     local lines = {}
     for line in (StringUtil.trim(StringUtil.replaceCarriageReturns(notes)) .. "\n"):gmatch("(.-)\n") do
-        line = line:gsub("^%s*#+%s+", ""):gsub("^(%s*)[*-]%s+", "%1• "):gsub("%s+%(%x%x%x%x%x%x%x+%)%s*$", "")
+        if line:find("^Changes since v[%d.]+:%s*$") or line:find("^%s*[*-]%s.*%(%x%x%x%x%x%x%x+%)%s*$") then
+            break
+        end
+        line = line:gsub("^%s*#+%s+", ""):gsub("^(%s*)[*-]%s+", "%1• ")
         line = line:gsub("%*%*(.-)%*%*", "%1"):gsub("`([^`]+)`", "%1"):gsub("!?%[([^%]]+)%]%([^)]*%)", "%1")
         table.insert(lines, line)
     end
-    return table.concat(lines, "\n")
+    return StringUtil.trim(table.concat(lines, "\n"))
+end
+
+-- the notes set apart from what's before them, where there are any
+local function withNotes(text, notes)
+    notes = plainNotes(notes)
+    return notes ~= "" and text .. "\n\n" .. notes or text
 end
 
 -- download and install version_str, then call on_installed, or say failed (with why as %1) if that goes wrong, neither
@@ -519,11 +528,9 @@ local function promptPluginUpdate(installed_version, available_update)
     local version_str = available_update.version.str
     askToInstall(
         _("Update Kindle Fetch?"),
-        T(
-            _("Kindle Fetch v%1 is installed.\nNew version available: v%2\n\n%3\n\nUpdate Kindle Fetch now?"),
-            installed_version,
-            version_str,
-            plainNotes(available_update.notes)
+        withNotes(
+            T(_("Kindle Fetch v%1 is installed.\nNew version available: v%2"), installed_version, version_str),
+            available_update.notes
         ),
         _("Skip this version"),
         function()
@@ -649,7 +656,7 @@ local function promptChosen(release, installed_version, on_installed)
     end
     askToInstall(
         T(is_installed and _("Install Kindle Fetch v%1 again?") or _("Install Kindle Fetch v%1?"), version_str),
-        text .. "\n\n" .. plainNotes(release.notes),
+        withNotes(text, release.notes),
         _("Cancel"),
         function() end,
         _("Install"),
