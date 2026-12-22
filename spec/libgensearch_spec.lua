@@ -682,6 +682,17 @@ describe("LibgenSearch", function()
             assert.are.same(mirrors, require("api.urlapi"):getLibgenUrls())
         end)
 
+        -- which was taken for the mirrors failing, asking each and looking them up again before saying so
+        it("says when a search is only words too short or common to search for, asking just one mirror", function()
+            web.pages[searchUrl(mirrors[1], 1, "the")] = fixtures.libgenTooShort()
+
+            local books, err = LibgenSearch:search("the", 1)
+            assert.is_nil(books)
+            assert.are.equal(require("util.errors").QUERY_TOO_SHORT, err)
+            assert.are.equal(1, #searches())
+            assert.are.same(mirrors, require("api.urlapi"):getLibgenUrls())
+        end)
+
         -- rather than forgetting it, as it may only not have for a moment
         it("tries the next mirror, and the one that didn't answer after the others from then on", function()
             results(mirrors[2], { fixtures.DUNE })

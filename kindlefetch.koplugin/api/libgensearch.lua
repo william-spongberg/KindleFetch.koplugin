@@ -300,6 +300,12 @@ local function isResultsPage(html)
     return html:find('id="tablelibgen"', 1, true) ~= nil or html:find(">%s*Files%s*<span[^>]*>%s*%d+%s*</span>") ~= nil
 end
 
+-- whether the page says the search is too short, as every mirror does once words as short as "a" or as common as "the"
+-- are left out of it
+local function isTooShort(html)
+    return html:find("The length of the search string must be greater than or equal to", 1, true) ~= nil
+end
+
 -- fetch a page of results from the first mirror that works, returning its html and the mirror
 local function fetchResults(params)
     local last_err
@@ -341,11 +347,15 @@ local function fetchResults(params)
             end
             answered = answered or html ~= nil or status ~= nil
 
-            if html and isResultsPage(html) then
+            local has_results = html and isResultsPage(html)
+            if has_results or html and isTooShort(html) then
                 for __, unanswered_url in ipairs(unanswered) do
                     UrlApi:restLibgenUrl(unanswered_url)
                 end
                 UrlApi:preferLibgenUrl(url)
+                if not has_results then
+                    return nil, Errors.QUERY_TOO_SHORT
+                end
                 return html, nil, url
             end
             before = mirrorFailure(url, html, err, status, _("%1 sent a page that isn't Library Genesis' results."))

@@ -299,6 +299,13 @@ function fixtures.libgenNoResults(files)
         .. "</span></a> </li></ul></body></html>"
 end
 
+-- Library Genesis' page for a search of only words too short or common, e.g. "a" or "the", with no tab counting files
+function fixtures.libgenTooShort()
+    return "<html><head><title>Library Genesis</title><style>#tablelibgen td { margin: 0; }</style></head><body>"
+        .. '<ul class="nav nav-tabs "><div class="alert alert-danger" role="alert">The length of the search string '
+        .. "must be greater than or equal to 1 characters</div> </ul></body></html>"
+end
+
 -- what Library Genesis' mirrors send in place of results (with HTTP 500) while very busy, word for word
 fixtures.LIBGEN_BUSY = "\u{FEFF} Could not connect to the database 3306. User 'libgen_read' has exceeded the "
     .. "'max_user_connections' resource (current value: 300) <a href=''>Report an error</a>."

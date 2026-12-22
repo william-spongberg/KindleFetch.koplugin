@@ -37,6 +37,14 @@ define("BLOCKED", _("Library Genesis is blocking automated searches right now, t
 define("BUSY", _("Library Genesis is too busy to send books right now, try again in a few minutes"))
 define("BUSY_SEARCH", _("Library Genesis is too busy to search right now, try again in a few minutes"))
 define("BLOCKED_DOWNLOAD", _("Library Genesis is blocking automated downloads right now, try again later"))
+-- Library Genesis leaves out words that are very short or common, and there were no others
+define(
+    "QUERY_TOO_SHORT",
+    _(
+        "Library Genesis can't search for words this short or common on their own, so add a longer one, e.g. the "
+            .. "author's surname"
+    )
+)
 -- nothing on a site's page of results could be read, as when it has changed how its pages are laid out
 define(
     "UNREADABLE",
