@@ -364,6 +364,22 @@ describe("BookMenu", function()
             assert.are.equal(2, #helper.state.refreshes)
         end)
 
+        -- which wasn't shown, so what the arrow keys were on couldn't be told
+        it("keeps the border around the row the arrow keys are on", function()
+            local menu = newMenu(11)
+            menu:updateItems()
+            local row = menu.item_group[2]
+            row:onFocus()
+            assert.is_true(row[1].inner_bordersize > 0)
+
+            cacheCover("book-2")
+            menu:onKindleFetchCoversDownloaded()
+            assert.is_true(row[1].inner_bordersize > 0)
+
+            row:onUnfocus()
+            assert.are.equal(0, row[1].inner_bordersize)
+        end)
+
         -- KOReader doesn't catch errors in it, and covers arrive several times a page
         it("only logs what goes wrong redrawing", function()
             local menu = newMenu(11)

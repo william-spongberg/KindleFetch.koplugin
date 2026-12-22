@@ -68,6 +68,16 @@ function BookMenuItem:onTapSelect(arg, ges)
     return true
 end
 
+-- a border around the row the arrow keys are on, as KOReader draws a line under it in its own menus (see FocusManager)
+function BookMenuItem:onFocus()
+    self[1].inner_bordersize = Size.border.window
+    return true
+end
+function BookMenuItem:onUnfocus()
+    self[1].inner_bordersize = 0
+    return true
+end
+
 -- optional is_downloaded says if a book's downloaded already, and source_name its site, where books are from several
 local BookMenu = Menu:extend {}
 
@@ -384,8 +394,10 @@ BookMenu.onKindleFetchCoversDownloaded = Guard.wrap("showing the covers that arr
     local redrawn
     for __, row in ipairs(self.item_group) do
         if row.cover_awaited and not CoverCache:isComing(row.entry.book) then
+            local focus_border = row[1].inner_bordersize
             row[1]:free()
             row[1], row.cover_awaited = self:createBookItemWidget(row.entry.book, row.entry.height)
+            row[1].inner_bordersize = focus_border
             redrawn = redrawn and redrawn:combine(row.dimen) or row.dimen
         end
     end
