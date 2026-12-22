@@ -180,6 +180,18 @@ describe("ZlibAccount", function()
             assert.is_false(logged_in)
             assert.are.equal(require("util.httputil").CANCELLED, err)
         end)
+
+        -- which none of its other addresses would change
+        it("passes on that the login couldn't be sent safely, so wasn't", function()
+            local Errors = require("util.errors")
+            web.pages[LOGIN_URL] = function()
+                return nil, Errors.UNCHECKED
+            end
+
+            local logged_in, err = ZlibAccount:login("reader@example.com", "p4ssword")
+            assert.is_false(logged_in)
+            assert.are.equal(Errors.UNCHECKED, err)
+        end)
     end)
 
     describe("request", function()

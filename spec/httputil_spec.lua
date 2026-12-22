@@ -8,6 +8,13 @@ describe("HttpUtil", function()
         responses = { ... }
     end
 
+    -- as if KOReader, which has none before 2026.07, and the system had nothing to check certificates with
+    local function noAuthorities()
+        for _, path in ipairs(require("util.koreaderhttp").AUTHORITIES) do
+            helper.state.fs[path] = false
+        end
+    end
+
     before_each(function()
         helper.reset()
         data_dir = helper.tmpdir("data")
@@ -359,21 +366,44 @@ describe("HttpUtil", function()
                     assert.are.equal(0, #requests)
                 end)
 
-                it("still sends it with curl once pages without one are fetched with KOReader's own HTTP", function()
+                -- nor an update, which is run
+                it("doesn't ask GitHub with KOReader's own HTTP instead", function()
                     curlAnswers(function()
                         return nil, nil, 60
                     end)
+                    local body, err = HttpUtil.getBody("https://api.github.com/releases")
+                    assert.is_nil(body)
+                    assert.are.equal("TLS certificate verification failed", err)
+                    assert.are.equal(0, #requests)
+                end)
+            end)
+
+            describe("until KOReader's own HTTP fetches pages from then on", function()
+                local LOGIN = { form = { { "email", "a@b.c" }, { "password", "secret" } } }
+
+                before_each(function()
                     for i = 1, 3 do
                         respond({ "<html>page " .. i .. "</html>", 1, 200 })
-                        assert.is_truthy(HttpUtil.getBody("https://libgen.example/" .. i))
+                        HttpUtil.getBody("https://libgen.example/" .. i)
                     end
-                    assert.is_false(require("util.curlversion").canFetch())
-                    assert.is_nil(HttpUtil.getBody("https://z-lib.example/eapi/user/login", LOGIN))
-                    assert.are.equal(3, #requests)
-                    assert.are.equal(4, #fetches)
+                    requests, fetches = {}, {}
+                end)
 
-                    require("util.librarysites").add("https://nas/opds", { username = "will", password = "secret" })
-                    local request = require("util.request").new("https://nas/get/epub/2")
+                it("sends a login with that, checking the site's certificate", function()
+                    respond({ '{"success":1}', 1, 200 })
+                    assert.is_truthy(HttpUtil.getBody("https://z-lib.example/eapi/user/login", LOGIN))
+                    assert.are.equal(0, #fetches)
+                    assert.is_function(requests[1].create)
+                end)
+
+                it("still sends one with curl where KOReader's own HTTP can't check who answers", function()
+                    noAuthorities()
+                    HttpUtil.getBody("https://z-lib.example/eapi/user/login", LOGIN)
+                    assert.are.equal(1, #fetches)
+                    assert.are.equal(0, #requests)
+
+                    require("util.librarysites").add("https://nas.example/opds", { username = "w", password = "s" })
+                    local request = require("util.request").new("https://nas.example/get/epub/2")
                     assert.are.equal(require("util.curltransport"), HttpUtil.transport(request))
                 end)
             end)
@@ -728,6 +758,25 @@ describe("HttpUtil", function()
             assert.are.equal("https://github.example/releases/curl-armhf", requests[1].url)
             assert.are.equal("Mozilla/5.0", requests[1].headers["User-Agent"])
             assert.is_true(requests[1].redirect)
+        end)
+
+        -- as an update is run, while curl's build is checked against the hash it's known to have
+        it("checks it's GitHub that sends it, unless its hash is known", function()
+            respond({ "zip", 1, 200 }, { "curl", 1, 200 })
+            HttpUtil.downloadFile("https://github.com/releases/kindlefetch.koplugin.zip", path)
+            HttpUtil.downloadFile("https://github.com/releases/curl-armhf", path, true)
+
+            assert.is_function(requests[1].create)
+            assert.is_nil(requests[2].create)
+        end)
+
+        it("says when who sends it can't be checked, leaving nothing behind", function()
+            noAuthorities()
+            local ok, err = HttpUtil.downloadFile("https://github.com/releases/kindlefetch.koplugin.zip", path)
+            assert.is_nil(ok)
+            assert.are.equal(require("util.errors").UNCHECKED, err)
+            assert.are.equal(0, #requests)
+            assert.is_false(helper.exists(path))
         end)
 
         -- e.g. a cover, in place of what it says when asked without the login

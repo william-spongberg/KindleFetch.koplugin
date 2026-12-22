@@ -36,6 +36,20 @@ define(
     ),
     "update_curl"
 )
+-- an update or a login that wasn't sent, as KOReader's HTTP can't check the site is the one it says (see KoreaderHttp)
+define(
+    "UNCHECKED",
+    _("this KOReader is too old to check that the site is the real one. Update KOReader, then try again")
+)
+-- or on a Kindle, whose curl can be updated instead
+define(
+    "UNCHECKED_CURL",
+    _(
+        "this KOReader is too old to check that the site is the real one. Update curl from "
+            .. "Search → Kindle Fetch → Check for updates, or update KOReader"
+    ),
+    "update_curl"
+)
 -- Library Genesis' DDoS protection answered in place of its mirrors
 define("BLOCKED", _("Library Genesis is blocking automated searches right now, try again later"))
 -- Library Genesis' database is refusing connections, as it does while it's very busy
@@ -114,6 +128,11 @@ define(
 -- the kind of fix for err (see ErrorFixes), or nil where nothing fixes it
 function Errors.fixOf(err)
     return fixes[err]
+end
+
+-- whether err is that something wasn't sent, as it couldn't be sent safely
+function Errors.isRefusal(err)
+    return err == Errors.UNCHECKED or err == Errors.UNCHECKED_CURL
 end
 
 return Errors

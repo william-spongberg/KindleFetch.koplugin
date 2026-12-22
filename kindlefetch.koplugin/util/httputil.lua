@@ -2,6 +2,7 @@ local CurlUtil = require("util.curlutil")
 local CurlVersion = require("util.curlversion")
 local CurlTransport = require("util.curltransport")
 local KoreaderTransport = require("util.koreadertransport")
+local KoreaderHttp = require("util.koreaderhttp")
 local LogUtil = require("util.logutil")
 local Request = require("util.request")
 local Errors = require("util.errors")
@@ -41,23 +42,16 @@ function HttpUtil.sayStatus(text)
     end
 end
 
--- whether curl has turned a site's certificate down, so logins aren't sent with KOReader's HTTP, which may not check it
-local certificate_rejected = false
-
--- whether the request sends a login, or a form or cookies, which can be one
-local function sendsLogin(request)
-    return (request.form or request.cookies or request.login) ~= nil
-end
-
--- the transport request goes by: curl, or KOReader's own HTTP where curl can't (see CurlVersion.canFetch)
+-- the transport request goes by: curl, or KOReader's own HTTP where curl can't (see CurlVersion.canFetch), unless that
+-- can't send it safely, where there's a curl that was only given up on, as that can
 function HttpUtil.transport(request)
-    if CurlVersion.canFetch() or certificate_rejected and sendsLogin(request) then
+    if CurlVersion.canFetch() or CurlVersion.hasStopped() and KoreaderHttp.refusal(request) then
         return CurlTransport
     end
     return KoreaderTransport
 end
 
--- pages in a row only KOReader's HTTP could fetch securely before it takes over, not one: it may not check certificates
+-- pages in a row only KOReader's HTTP could fetch securely before it takes over, not one, as it doesn't check them all
 local TLS_FALLBACKS = 3
 local tls_fallbacks = 0
 
@@ -69,10 +63,10 @@ function HttpUtil.requestBody(request_url, opts)
     end
 
     local body, err, status, final_url = CurlTransport.fetchPage(request, HttpUtil.getTrapWidget())
-    local rejected = CurlUtil.isCertificateFailure(err)
-    certificate_rejected = certificate_rejected or rejected
-    -- (not on a library's site, whose certificate KOReader's HTTP may not check, nor to stop curl for every site)
-    if body or not CurlUtil.isTlsFailure(err) or request.library or rejected and sendsLogin(request) then
+    -- (not on a library's site, whose certificate KOReader's HTTP may not check, nor to stop curl for every site; nor
+    -- where someone else answered in place of a site that has to be the real one)
+    local rejected = CurlUtil.isCertificateFailure(err) and request.check_certificate
+    if body or not CurlUtil.isTlsFailure(err) or request.library or rejected then
         if body then
             tls_fallbacks = 0
         end
@@ -87,7 +81,7 @@ function HttpUtil.requestBody(request_url, opts)
     )
     local fetched, fetch_err, fetch_status = KoreaderTransport.fetchPage(request)
     if not fetched then
-        return nil, err, status
+        return nil, Errors.isRefusal(fetch_err) and fetch_err or err, status
     end
     tls_fallbacks = tls_fallbacks + 1
     if tls_fallbacks >= TLS_FALLBACKS then
@@ -125,9 +119,11 @@ function HttpUtil.getBody(url, opts)
 end
 
 -- download to path with curl, or KOReader's HTTP where it can't, with time limits, as a stall froze KOReader mid-update
-function HttpUtil.downloadFile(url, path)
+-- (hash_known: what arrives is checked against its hash afterwards, so it doesn't matter who sends it)
+function HttpUtil.downloadFile(url, path, hash_known)
     LogUtil.debug("downloading from", LogUtil.site(url), "to", path)
     local request = Request.new(url)
+    request.check_certificate = request.check_certificate and not hash_known
     local ok, err = HttpUtil.transport(request).download(request, path, {
         max_time = Request.FILE_TIMEOUT,
         stall_time = Request.FILE_STALL_TIME,

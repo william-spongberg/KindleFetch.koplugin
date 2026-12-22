@@ -124,7 +124,7 @@ local function updateCurl()
     }
     UIManager:show(message)
     UIManager:forceRePaint()
-    local success, err = HttpUtil.downloadFile(download_url, curl_path)
+    local success, err = HttpUtil.downloadFile(download_url, curl_path, true)
     -- it's run as root once installed, so only the build that was released, not anything sent in its place
     if success and sha256(curl_path) ~= CurlUpdater.SHA256 then
         success, err = nil, T(_("what downloaded isn't the curl %1 that was released"), MIN_VERSION)

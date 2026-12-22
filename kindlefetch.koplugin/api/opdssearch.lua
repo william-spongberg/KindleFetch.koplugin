@@ -339,7 +339,9 @@ end
 
 -- what went wrong when the library answered with body, or didn't answer (err)
 local function explainFailure(name, body, err, status)
-    if status == 401 then
+    if Errors.isRefusal(err) then
+        return err
+    elseif status == 401 then
         return Errors.LIBRARY_LOGIN
     elseif status == 403 and body and body:find("Too many login attempts", 1, true) then
         -- as Calibre's content server says, once it's set up to

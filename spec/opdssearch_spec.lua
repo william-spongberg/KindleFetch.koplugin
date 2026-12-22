@@ -529,6 +529,13 @@ describe("OpdsSearch", function()
             assert.are.same({ nil, Errors.LIBRARY_UNREACHABLE }, { site:search("dune", 1) })
         end)
 
+        it("says why its login wasn't sent, where it couldn't be sent safely", function()
+            web.pages[url] = function()
+                return nil, Errors.UNCHECKED
+            end
+            assert.are.same({ nil, Errors.UNCHECKED }, { site:search("dune", 1) })
+        end)
+
         it("says what it answered with, where it isn't a catalogue", function()
             web.pages[url] = "<html>Login</html>"
             assert.are.same({ nil, "unexpected response from Will's Books" }, { site:search("dune", 1) })

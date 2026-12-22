@@ -2,7 +2,7 @@ local helper = require("helper")
 
 -- logging in to a library's site with KOReader's own HTTP, where curl can't
 describe("HttpLogin", function()
-    local requests, responses, HttpLogin, LibrarySites
+    local requests, responses, HttpLogin, LibrarySites, Request
 
     local CALIBRE_CHALLENGE = 'Digest realm="calibre", nonce="5f2a:9c1e", algorithm="MD5", qop="auth"'
 
@@ -15,7 +15,7 @@ describe("HttpLogin", function()
     local function ask(url)
         local arrived
         local ok, code, headers, status, final_url = HttpLogin.request(
-            url,
+            Request.new(url),
             { ["User-Agent"] = "Mozilla/5.0" },
             function()
                 arrived = {}
@@ -58,6 +58,7 @@ describe("HttpLogin", function()
         end
         HttpLogin = require("util.httplogin")
         LibrarySites = require("util.librarysites")
+        Request = require("util.request")
         LibrarySites.add("http://nas:8080/opds", { username = "will", password = "Circle Of Life" })
     end)
 
@@ -206,6 +207,22 @@ describe("HttpLogin", function()
             assert.are.equal("https://cdn.example/book.epub", requests[4].url)
             assert.is_nil(requests[4].user)
             assert.is_nil(requests[4].headers.Authorization)
+        end)
+
+        -- as an update is run, so whoever sends its file in the end has to be who they say they are too
+        it("checks the certificates of each site it's sent on to from one whose was, and not on to http", function()
+            respond(
+                { 302, { location = "https://files.example/kindlefetch.koplugin.zip" } },
+                { 302, { location = "http://files.example/kindlefetch.koplugin.zip" } },
+                { 200, {}, "zip" }
+            )
+            local _, code, _, _, arrived = ask("https://github.com/releases/kindlefetch.koplugin.zip")
+
+            assert.are.equal(302, code)
+            assert.are.equal("", arrived)
+            assert.are.equal(2, #requests)
+            assert.is_function(requests[1].create)
+            assert.is_function(requests[2].create)
         end)
 
         it("gives up on a site that sends the request on too many times", function()

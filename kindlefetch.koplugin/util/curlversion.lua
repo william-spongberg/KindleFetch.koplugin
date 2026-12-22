@@ -69,13 +69,20 @@ local function checkCurl()
     )
 end
 
+local stopped = false
+
 -- fetch pages with KOReader's own HTTP for the rest of the session, as curl has been found not to connect where it can
 function CurlVersion.stopFetching(why)
     checkCurl()
     if can_fetch then
         LogUtil.warn("fetching pages with KOReader from now on, as", why)
-        can_fetch = false
+        can_fetch, stopped = false, true
     end
+end
+
+-- whether curl fetched pages until it was given up on (see stopFetching)
+function CurlVersion.hasStopped()
+    return stopped
 end
 
 function CurlVersion.canFetch()
@@ -93,6 +100,7 @@ end
 function CurlVersion.forgetVersion()
     curl_description = nil
     can_fetch, can_decompress = nil, nil
+    stopped = false
 end
 
 -- whether this is a Kindle whose curl is older than the oldest known to connect to Library Genesis

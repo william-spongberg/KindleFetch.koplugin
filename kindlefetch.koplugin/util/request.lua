@@ -19,21 +19,35 @@ Request.FILE_STALL_TIME = 30
 -- how long a site on the local network can take to connect, in seconds: not long, as one that's there connects at once
 Request.LOCAL_CONNECT_TIMEOUT = 5
 
+local function isHttps(url)
+    return (StringUtil.siteOf(url) or ""):find("^https:") ~= nil
+end
+
+-- whether url is on GitHub, where updates come from, or where it keeps their files, which it redirects to
+local function isGitHub(url)
+    local host = (StringUtil.siteOf(url) or ""):match("^%a+://(.*):%d+$") or ""
+    return host == "github.com" or host:find("%.github%.com$") ~= nil or host:find("%.githubusercontent%.com$") ~= nil
+end
+
 -- asking for url, posting opts.form and sending opts.cookies; on the local network without the proxy or encrypted DNS
 function Request.new(url, opts)
     opts = opts or {}
     local is_local = StringUtil.isLocalUrl(url)
+    local login = LibrarySites.loginFor(url)
     return setmetatable({
         url = url,
         is_local = is_local,
         -- a library's site, logged in to where it needs one (see LibrarySites)
         library = LibrarySites.isLibrary(url),
-        login = LibrarySites.loginFor(url),
+        login = login,
         proxy = ProxyUtil.forUrl(url),
         -- where it's turned on, as the network's DNS may block sites (#55), but not for what only that DNS knows
         encrypted_dns = not is_local and KindleFetchSettings:getEncryptedDns() == true,
         form = opts.form,
         cookies = opts.cookies,
+        -- whether only the site itself is to answer, going by its certificate: with updates, as they're run, or when
+        -- sent a login, or a form or cookies, which can be one (but http has none, as on a home network)
+        check_certificate = isHttps(url) and (isGitHub(url) or (login or opts.form or opts.cookies) ~= nil),
         -- addresses on the sites those can follow redirects to, as well as url's own (see canGoTo)
         trusted = opts.trusted or {},
     }, Request)
@@ -58,6 +72,7 @@ function Request.batch(urls)
         urls = urls,
         is_local = all_local,
         login = login,
+        check_certificate = login ~= nil and isHttps(urls[1]),
         proxy = not all_local and ProxyUtil.get() or nil,
         encrypted_dns = not all_local and KindleFetchSettings:getEncryptedDns() == true,
     }, Request)

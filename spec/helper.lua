@@ -631,6 +631,28 @@ local function createStubs(state)
             error("unstubbed http request", 2)
         end,
     }
+    -- LuaSec, which connects luasocket to https sites, here to one that shows the certificate in state.certificate
+    stubs.https = {
+        tcp = function(params)
+            table.insert(state.secure_connections, params)
+            return function()
+                return {
+                    sock = {
+                        getpeercertificate = function()
+                            return {
+                                extensions = function()
+                                    return { ["2.5.29.17"] = state.certificate }
+                                end,
+                            }
+                        end,
+                    },
+                    connect = function()
+                        return 1
+                    end,
+                }
+            end
+        end,
+    }
     stubs.ltn12 = {
         -- what's sent, which here is kept as it is, so specs can read it
         source = {
@@ -808,6 +830,7 @@ local MODULE_STUBS = {
     ["ui/event"] = "event",
     ["ui/widget/container/widgetcontainer"] = "widgetcontainer",
     ["socket.http"] = "http",
+    ["ssl.https"] = "https",
     ["ltn12"] = "ltn12",
     ["socketutil"] = "socketutil",
     ["ffi/sha2"] = "sha2",
@@ -888,7 +911,10 @@ function helper.reset()
         data_dir = nil,
         time = nil, -- fixed os.time() when set
         env = {}, -- os.getenv overrides, false to unset
-        fs = {}, -- path -> "directory" | "file" | false, overrides the real filesystem
+        -- path -> "directory" | "file" | false, overrides the real filesystem (as here for KOReader's certificates)
+        fs = { ["data/ca-bundle.crt"] = "file" },
+        certificate = {}, -- the names in the certificate of the site connected to
+        secure_connections = {}, -- how LuaSec was asked to connect to each
         settings_files = {},
         reader_settings = {},
         -- curl isn't there unless a spec says it is, so pages are fetched with luasocket

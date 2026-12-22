@@ -109,6 +109,18 @@ describe("HttpDownload", function()
         assert.are.equal(23, require("util.backgroundprocess").getExitCode(exit_file))
     end)
 
+    -- as over https, a library's site may not be who answers
+    it("doesn't ask with a library's login where KOReader can't check its certificate, saying so", function()
+        for _, authorities in ipairs(require("util.koreaderhttp").AUTHORITIES) do
+            helper.state.fs[authorities] = false
+        end
+        require("util.librarysites").add("https://books.example/opds", { username = "will", password = "secret" })
+        local pid, err = HttpDownload.start("https://books.example/get/epub/1", path)
+        assert.is_nil(pid)
+        assert.are.equal(require("util.errors").UNCHECKED, err)
+        assert.are.equal(0, #helper.state.subprocesses)
+    end)
+
     it("says when its process couldn't be started", function()
         helper.state.fork_fails = true
         local pid, err = HttpDownload.start("https://libgen.example/get.php", path)
