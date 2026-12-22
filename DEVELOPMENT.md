@@ -180,7 +180,7 @@ kindlefetch.koplugin/
     ├── request.lua           # Per-host request options: proxy, DNS, login, timeouts
     ├── httpdownload.lua      # Downloads with KOReader's HTTP in a child process
     ├── httplogin.lua         # Basic and Digest login for KOReader's HTTP
-    ├── librarysites.lua      # Library logins, sent only to their own host and never logged
+    ├── librarysites.lua      # Library logins, sent only to their site and the one it's searched at
     ├── opdsfeed.lua          # OPDS feed parsing
     ├── curlutil.lua          # Builds curl commands and explains exit codes
     ├── curlversion.lua       # Detects curl's version and features
@@ -246,7 +246,7 @@ Downloads are cancelled when KOReader closes, including when USB storage is shar
 
 ### Library logins
 
-A library's login is only sent to its own host, and never logged or placed in a URL. A library added at an `http://` address that redirects to HTTPS on the same host is saved at its HTTPS address. Where several libraries share a host, the one whose address shares the most folders with the URL gives the login. curl handles Basic and Digest authentication itself. KOReader's HTTP only supports Basic, so `httplogin.lua` implements Digest (as Calibre uses without HTTPS) and follows redirects manually so the login isn't forwarded elsewhere. A library whose HTTPS certificate curl rejects isn't retried with KOReader's HTTP.
+A library's login is only sent to its own host and the one its catalogue names for searching (usually the same), and never logged or placed in a URL. A library added at an `http://` address that redirects to HTTPS on the same host is saved at its HTTPS address. Where several libraries share a host, the one whose address shares the most folders with the URL gives the login. curl handles Basic and Digest authentication itself. KOReader's HTTP only supports Basic, so `httplogin.lua` implements Digest (as Calibre uses without HTTPS) and follows redirects manually so the login isn't forwarded elsewhere. A library whose HTTPS certificate curl rejects isn't retried with KOReader's HTTP.
 
 ### Updates
 
