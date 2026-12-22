@@ -15,9 +15,10 @@ function ProxyUtil.forUrl(url)
     return ProxyUtil.get()
 end
 
--- the proxy's address without who it's logged into as, for saying which it is
+-- the proxy's address without who it's logged into as, up to the last @, as the password can have an @ or / in it too
 function ProxyUtil.describe(url)
-    return (url:gsub("^(%a[%w+.-]*://)[^@/]*@", "%1"))
+    local scheme, rest = url:match("^(%a[%w+.-]*://)(.*)$")
+    return (scheme or "") .. (rest or url):gsub("^.*@", "")
 end
 
 return ProxyUtil
