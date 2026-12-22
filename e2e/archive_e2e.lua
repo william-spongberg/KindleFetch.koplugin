@@ -45,33 +45,41 @@ describe("Internet Archive", function()
         H.shot("archive-search-results")
     end)
 
-    -- rather than once Library Genesis has answered, which can take a minute or more, as when its mirrors never answer
-    it("is searched at once with Library Genesis, its books shown as soon as they're found", function()
+    -- rather than once both have answered, as Library Genesis can take a minute or more when its mirrors never answer
+    it("is searched at once with Library Genesis, each one's books shown as soon as they're found", function()
+        local MultiSearch = require("api.multisearch")
         local plugin = H.startSearch(H.BOOK_QUERY, { "Library Genesis", "Internet Archive" })
-        local menu = H.waitFor("Internet Archive's books", 60, function()
+        local function booksFrom(menu, source)
+            local count = 0
+            for _, book in ipairs(H.books(menu)) do
+                count = count + (book.source == source and 1 or 0)
+            end
+            return count
+        end
+        local menu = H.waitFor("the first site's books", 240, function()
             assert(not H.errorShown(), H.errorShown())
             return plugin.books_menu and H.isShown(plugin.books_menu) and plugin.books_menu
         end)
-        local from_archive = 0
-        for _, book in ipairs(H.books(menu)) do
-            from_archive = from_archive + (book.source == "archive" and 1 or 0)
-        end
-        assert(from_archive > 0, "none of the books are from Internet Archive")
         -- each with the site it was found on, as several were searched
         assert(menu.source_name, "the books don't say which site they're from")
-        if not plugin.search:isDone() then
+        -- whichever site was first, the end of the list says the other is still being searched
+        local pending = plugin.search:pendingSources()
+        if #pending > 0 then
             local last = menu.item_table[#menu.item_table]
-            H.eq("Still searching Library Genesis…", last.text, "the end of the list")
+            H.eq("Still searching " .. MultiSearch.sitesName(pending) .. "…", last.text, "the end of the list")
+            H.eq(0, booksFrom(menu, pending[1]), "books from a site still being searched")
             H.shot("archive-searched-with-libgen")
         end
 
-        -- then Library Genesis' books are added, or it says why it couldn't be searched, over the books found
-        H.waitFor("Library Genesis' search to finish", 240, function()
+        -- then the other's books are added, or it says why it couldn't be searched, over the books found
+        H.waitFor("both searches to finish", 240, function()
             return plugin.search:isDone()
         end)
         H.pump()
+        menu = plugin.books_menu
         local last = menu.item_table[#menu.item_table]
         assert(not last.still_searching, "still says it's searching once it has finished")
+        assert(booksFrom(menu, "archive") > 0, "none of the books are from Internet Archive")
     end)
 
     it("downloads a book and opens it", function()
