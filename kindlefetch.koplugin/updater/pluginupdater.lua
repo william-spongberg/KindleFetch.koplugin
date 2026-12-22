@@ -40,6 +40,10 @@ local CHECK_MAX_TIME = 15
 -- it can be changed for another
 local OLDEST_VERSION = VersionUtil.parseVersion("0.4")
 
+-- what's said once GitHub has been asked too often (60 times in an hour, by everyone sharing an internet address)
+local RATE_LIMITED =
+    _("GitHub isn't answering, as it may have been asked too often from this network. Try again in an hour")
+
 local PluginUpdater = {}
 
 -- the check for updates going on, if there is one, so another isn't started meanwhile (they wrote the same file)
@@ -53,9 +57,11 @@ local function decodeAnswer(output)
     if ok and type(answer) == "table" and (answer.tag_name or answer[1]) then
         return answer
     end
-    -- e.g. GitHub's rate limit, which says so
     LogUtil.warn("could not read the releases from GitHub:", output:gsub("%s+", " "):sub(1, 300))
     local message = ok and type(answer) == "table" and type(answer.message) == "string" and answer.message
+    if message and message:lower():find("rate limit", 1, true) then
+        return nil, RATE_LIMITED
+    end
     return nil, message and T(_("GitHub says: %1"), message) or _("GitHub didn't answer with the releases")
 end
 
@@ -86,6 +92,18 @@ local function parseUpdateInfo(output)
     return parseRelease(release)
 end
 
+-- what went wrong when a download gave up with exit_code: for an error GitHub answered with, by its HTTP status in the
+-- headers noted, as curl only says that there was one
+local function explainFailure(exit_code, headers_file)
+    local status = exit_code == 22 and CurlUtil.getDownloadStatus(headers_file)
+    if status == 403 or status == 429 then
+        return RATE_LIMITED
+    elseif status then
+        return T(_("GitHub answered with HTTP error %1"), status)
+    end
+    return exit_code and CurlUtil.explainExitCode(exit_code) or _("GitHub didn't answer")
+end
+
 -- download url to path in the background, as KOReader is in use, for at most max_time seconds, then call on_done with
 -- true, or nil and why not, leaving nothing there; returns its process, which on_done is also called for once stopped
 local function download(what, url, path, max_time, on_done)
@@ -93,9 +111,11 @@ local function download(what, url, path, max_time, on_done)
     FileUtil.removeFile(path)
     -- (with KOReader's own HTTP where curl can't fetch, in a process of its own)
     local request = Request.new(url)
+    local headers_file = CurlUtil.createHeadersFile()
     local pid, exit_file = HttpUtil.transport(request).startDownload(request, path, {
         max_time = max_time,
         stall_time = Request.FILE_STALL_TIME,
+        headers_file = headers_file,
     })
     if not pid then
         -- (which is then why not)
@@ -113,6 +133,7 @@ local function download(what, url, path, max_time, on_done)
             over = true
             UIManager:allowStandby()
             process:stop()
+            FileUtil.removeFile(headers_file)
         end
         if not ok then
             FileUtil.removeFile(path)
@@ -130,13 +151,9 @@ local function download(what, url, path, max_time, on_done)
             return
         end
         if exit_code ~= 0 then
-            LogUtil.warn(
-                what,
-                "failed: curl exit code",
-                tostring(exit_code),
-                "(" .. CurlUtil.getErrorMeaning(exit_code) .. ")"
-            )
-            finish(nil, exit_code and CurlUtil.explainExitCode(exit_code) or _("GitHub didn't answer"))
+            local err = explainFailure(exit_code, headers_file)
+            LogUtil.warn(what, "failed: curl exit code", tostring(exit_code), "(" .. err .. ")")
+            finish(nil, err)
         elseif FileUtil.getSize(path) == 0 then
             LogUtil.warn(what, "left no file, or an empty one")
             finish(nil, _("nothing downloaded"))

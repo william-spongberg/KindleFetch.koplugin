@@ -245,18 +245,42 @@ for _, layout in ipairs(LAYOUTS) do
                 assert.are.equal("Checking for updates failed: could not start curl", helper.lastError())
             end)
 
-            -- e.g. when github limits how often it can be asked
             it("gives up when the answer isn't a release", function()
-                release_response = '{"message": "API rate limit exceeded for 203.0.113.7."}'
+                release_response = '{"message": "Repository access blocked"}'
                 checkForUpdates(true)
 
                 -- and nothing else, such as an offer to update
                 assert.are.equal(1, #helper.state.shown)
                 assert.are.equal(
-                    "Checking for updates failed: GitHub says: API rate limit exceeded for 203.0.113.7.",
+                    "Checking for updates failed: GitHub says: Repository access blocked",
                     helper.lastError()
                 )
-                assert.matches("API rate limit exceeded", helper.logged("warn", "^could not read the releases"))
+                assert.matches("Repository access blocked", helper.logged("warn", "^could not read the releases"))
+            end)
+
+            -- which was only said to be an HTTP error, as curl leaves out what GitHub says about it
+            it("says so when GitHub limits how often it can be asked, and when to try again", function()
+                local status
+                CurlUtil.startDownload = function(_, _, _, opts)
+                    helper.writeFile(opts.headers_file, "HTTP/2 " .. status .. "\r\nx-ratelimit-remaining: 0\r\n\r\n")
+                    local exit_file = CurlUtil.createExitFile()
+                    helper.writeFile(exit_file, "22")
+                    return 4000, exit_file
+                end
+                for _, limited in ipairs({ 403, 429 }) do
+                    status = limited
+                    checkForUpdates(true)
+                    assert.are.equal(
+                        "Checking for updates failed: GitHub isn't answering, as it may have been asked too often from "
+                            .. "this network. Try again in an hour",
+                        helper.lastError()
+                    )
+                end
+
+                status = 502
+                checkForUpdates(true)
+                assert.are.equal("Checking for updates failed: GitHub answered with HTTP error 502", helper.lastError())
+                assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp"))
             end)
 
             it("gives up when the answer can't be read at all", function()
@@ -390,6 +414,13 @@ for _, layout in ipairs(LAYOUTS) do
                     )
                     assert.are.same({}, release_lookups)
                     assert.are.equal("Update Kindle Fetch?", helper.lastShown().title)
+                end)
+
+                -- (its answer isn't left out then)
+                it("says so when GitHub limits how often it can be asked", function()
+                    release_response = '{"message": "API rate limit exceeded for 203.0.113.7."}'
+                    checkForUpdates(true)
+                    assert.matches("asked too often from this network. Try again in an hour$", helper.lastError())
                 end)
 
                 it("reports when it cannot be looked up", function()
@@ -1055,7 +1086,8 @@ for _, layout in ipairs(LAYOUTS) do
                 releases_answer, releases_err = '{"message": "API rate limit exceeded"}', nil
                 choose()
                 assert.are.equal(
-                    "Looking up Kindle Fetch's versions failed: GitHub says: API rate limit exceeded",
+                    "Looking up Kindle Fetch's versions failed: GitHub isn't answering, as it may have been asked too "
+                        .. "often from this network. Try again in an hour",
                     helper.lastError()
                 )
             end)
