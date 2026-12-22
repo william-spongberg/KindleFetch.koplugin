@@ -600,8 +600,8 @@ function KindleFetch:searchFrom(query, pages)
                 table.insert(failures, { source = source, err = err })
                 -- listed after the others' books
                 session:setFailed(source, err, pages[source])
-                if self.view then
-                    self.view:refresh()
+                if self.results_view then
+                    self.results_view:refresh()
                     self:sayFailed(failures)
                 end
                 return
@@ -624,8 +624,8 @@ function KindleFetch:searchFrom(query, pages)
         end,
         on_done = function()
             if session.books then
-                if self.view then
-                    self.view:finish()
+                if self.results_view then
+                    self.results_view:finish()
                 end
                 return
             end
@@ -678,8 +678,8 @@ function KindleFetch:addBooks(session, books)
         self:closeWaitingMessage()
         self:rememberSearch(session.query)
         self:showBooks(session)
-    elseif self.view then
-        self.view:refresh()
+    elseif self.results_view then
+        self.results_view:refresh()
     end
 end
 
@@ -874,17 +874,17 @@ end
 -- show the session's books (see ResultsView), calling off the sites still searching once they're closed
 function KindleFetch:showBooks(session)
     local view = ResultsView.new(self, session, function(closed)
-        if self.view == closed then
-            self.view = nil
+        if self.results_view == closed then
+            self.results_view = nil
             self.books_menu = nil
         end
         if self.search then
             self.search:cancel()
         end
     end)
-    -- its menu, as KOReader shows it, and the view, once that's shown
+    -- its menu, as KOReader shows it, and the view, once that's shown (not as view, which is KOReader's page in a book)
     self.books_menu = view:show()
-    self.view = view
+    self.results_view = view
 end
 
 -- load pages, or the next ones (see SearchSession.pagesToLoad), adding books as they're found, turning to the first
@@ -937,8 +937,8 @@ function KindleFetch:loadMoreBooks(pages)
             -- turning to the page the first new books shown are on, not the first, and staying there as more arrive
             local was_shown = shown
             shown = session:countShown(first_new_book)
-            if self.view then
-                self.view:refresh(was_shown == 0 and shown > 0 and session:countShown() - shown + 1 or nil)
+            if self.results_view then
+                self.results_view:refresh(was_shown == 0 and shown > 0 and session:countShown() - shown + 1 or nil)
             end
             found = found + #books
         end,
@@ -949,8 +949,8 @@ function KindleFetch:loadMoreBooks(pages)
                     session:setFailed(failure.source, failure.err, pages[failure.source])
                 end
             end
-            if self.view then
-                self.view:finish()
+            if self.results_view then
+                self.results_view:finish()
             end
             if called_off then
                 return

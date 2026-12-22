@@ -2423,6 +2423,50 @@ describe("KindleFetch", function()
         end)
     end)
 
+    -- where KOReader gives plugins the page it shows as their view
+    describe("searching from inside a book", function()
+        local plugin
+
+        before_each(function()
+            settings.search_sources = { "libgen", "archive" }
+            plugin = KindleFetch:new {
+                view = { name = "ReaderView" },
+                ui = {
+                    document = {},
+                    menu = {
+                        registerToMainMenu = function() end,
+                    },
+                },
+            }
+            plugin:setupUI()
+            plugin.search_box.input_text = "x"
+        end)
+
+        it("says a site that failed did once books are found, carrying on meanwhile", function()
+            search_results[1] = { nil, "request timed out" }
+            site_results.archive = { { { book("Emma") } } }
+            andSearch(button(plugin.search_box, "Search").callback)
+
+            assert.is_nil(helper.lastError())
+            assert.are.equal("Library Genesis couldn't be searched", helper.lastNotification())
+            assert.are.same({ "Emma", "Library Genesis couldn't be searched" }, itemTexts(menus[1]))
+        end)
+
+        it("says once why each site failed, when none found books", function()
+            search_results[1] = { nil, "request timed out" }
+            site_results.archive = { { nil, "no response" } }
+            local shown = #helper.state.shown
+            andSearch(button(plugin.search_box, "Search").callback)
+
+            -- after the message saying it's searching
+            assert.are.equal(shown + 2, #helper.state.shown)
+            assert.are.equal(
+                "Search failed:\nLibrary Genesis: request timed out\nInternet Archive: no response",
+                helper.lastShown().text
+            )
+        end)
+    end)
+
     describe("changing what the books found can be in, from the results", function()
         local plugin
 
