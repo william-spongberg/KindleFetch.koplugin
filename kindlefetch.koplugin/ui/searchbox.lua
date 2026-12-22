@@ -312,7 +312,7 @@ function SearchBox:chooseSites(on_search)
         })
     end
     dialog = ButtonDialog:new {
-        title = _("Search on"),
+        title = _("Sites"),
         title_align = "center",
         buttons = rows,
     }

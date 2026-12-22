@@ -77,7 +77,7 @@ describe("Diagnostics", function()
         it("says which versions, device and settings are in use", function()
             local report = Diagnostics.report()
 
-            assert.matches("^KindleFetch 0.8 on KOReader .*, curl 8.21.0\n", report)
+            assert.matches("^Kindle Fetch 0.8 on KOReader .*, curl 8.21.0\n", report)
             assert.matches("\nTime: %d%d%d%d%-%d%d%-%d%d %d%d:%d%d", report)
             assert.matches("\nFetching with: curl\n", report)
             assert.matches("\nDownload folder: [^\n]+\n", report)

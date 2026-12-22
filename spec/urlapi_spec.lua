@@ -223,7 +223,7 @@ describe("UrlApi", function()
                 assert.is_truthy(
                     helper.logged(
                         "warn",
-                        "^using the mirrors known when KindleFetch was written, as no page could be reached: "
+                        "^using the mirrors known when Kindle Fetch was written, as no page could be reached: "
                             .. "could not resolve host$"
                     )
                 )
@@ -296,7 +296,7 @@ describe("UrlApi", function()
 
                 assert.are.equal("https://libgen.vg", urls[1])
                 assert.are.equal(5, #urls)
-                assert.is_truthy(helper.logged("warn", "^using the mirrors known when KindleFetch was written"))
+                assert.is_truthy(helper.logged("warn", "^using the mirrors known when Kindle Fetch was written"))
                 -- saying what each answered with, for crash.log
                 assert.matches("Page not found", helper.logged("warn", "^found no mirrors on .* %(HTTP 404, "))
             end)
@@ -423,7 +423,7 @@ describe("UrlApi", function()
             })
 
             assert.are.same({ "https://z-lib.sk" }, UrlApi:getZlibUrls())
-            assert.is_truthy(helper.logged("warn", "^using the mirrors known when KindleFetch was written"))
+            assert.is_truthy(helper.logged("warn", "^using the mirrors known when Kindle Fetch was written"))
         end)
 
         it("can have the one that answered tried first, and those that failed removed", function()

@@ -259,7 +259,7 @@ function UrlApi:getSiteUrls(key, pages, fallback, refresh, name)
         if looked_up then
             LogUtil.warn("using the mirrors looked up before, as no page they're listed on could be reached:", err)
         else
-            LogUtil.warn("using the mirrors known when KindleFetch was written, as no page could be reached:", err)
+            LogUtil.warn("using the mirrors known when Kindle Fetch was written, as no page could be reached:", err)
         end
         -- kept for as long as any others would be, as they're looked up again as soon as they fail
         UrlCache:set(known, key)
@@ -267,7 +267,7 @@ function UrlApi:getSiteUrls(key, pages, fallback, refresh, name)
     end
 
     -- no page listed any: these are kept like any others, rather than asking again for every page searched
-    LogUtil.warn("using the mirrors known when KindleFetch was written, as no page listed any:", err)
+    LogUtil.warn("using the mirrors known when Kindle Fetch was written, as no page listed any:", err)
     local fallback_urls = {}
     for __, fallback_url in ipairs(fallback) do
         table.insert(fallback_urls, fallback_url)

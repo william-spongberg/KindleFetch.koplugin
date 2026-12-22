@@ -83,7 +83,7 @@ local function clearCachesAfterUpdate()
     end
 
     LogUtil.info(
-        "KindleFetch was",
+        "Kindle Fetch was",
         KindleFetchSettings:getLastVersion() or "not installed",
         "before, so clearing its caches"
     )
@@ -555,9 +555,9 @@ function KindleFetch:performSearch()
     if turned_off then
         LogUtil.warn("every", turned_off, "is turned off, so there's nothing to search for")
         NotifyUtil.info(({
-            ["language"] = _("Turn on at least one language in Kindle Fetch's settings first"),
-            ["file type"] = _("Turn on at least one file type in Kindle Fetch's settings first"),
-            ["book type"] = _("Turn on at least one book type in Kindle Fetch's settings first"),
+            ["language"] = _("Choose at least one language in Kindle Fetch's settings first"),
+            ["file type"] = _("Choose at least one file type in Kindle Fetch's settings first"),
+            ["book type"] = _("Choose at least one book type in Kindle Fetch's settings first"),
         })[turned_off])
         return
     end

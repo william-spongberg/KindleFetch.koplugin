@@ -600,12 +600,12 @@ describe("KindleFetch", function()
 
         local summaries = {}
         for _, log in ipairs(helper.state.logs) do
-            if log[1] == "info" and tostring(log[3]):find("^KindleFetch %S+ on KOReader") then
+            if log[1] == "info" and tostring(log[3]):find("^Kindle Fetch %S+ on KOReader") then
                 table.insert(summaries, log[3])
             end
         end
         assert.are.equal(1, #summaries)
-        assert.matches("KindleFetch 0.4 on KOReader .*, curl 8.17.0", summaries[1])
+        assert.matches("Kindle Fetch 0.4 on KOReader .*, curl 8.17.0", summaries[1])
     end)
 
     -- KOReader may have closed while they were running
@@ -1205,7 +1205,7 @@ describe("KindleFetch", function()
                 assert.are.equal(0, #searches)
                 -- as the search box says when there's no search term
                 assert.are.equal(
-                    "Turn on at least one " .. preference[2] .. " in Kindle Fetch's settings first",
+                    "Choose at least one " .. preference[2] .. " in Kindle Fetch's settings first",
                     helper.lastShown().text
                 )
             end)
@@ -1653,7 +1653,7 @@ describe("KindleFetch", function()
                 assert.are.same({ { "Choose sites…" } }, rowsOf(helper.lastShown().other_buttons))
 
                 local dialog = chooseSites()
-                assert.are.equal("Search on", dialog.title)
+                assert.are.equal("Sites", dialog.title)
                 assert.are.same({
                     { "Z-Library" },
                     { "✓ Library Genesis" },
@@ -2158,7 +2158,7 @@ describe("KindleFetch", function()
             local plugin = openUI()
             plugin:setupUI()
             local menu = sitesMenu(plugin)
-            assert.are.equal("Search on", menu.title)
+            assert.are.equal("Sites", menu.title)
             assert.are.same(
                 { "Z-Library", "✓ Library Genesis", "Internet Archive", "Project Gutenberg" },
                 rowTexts(menu)

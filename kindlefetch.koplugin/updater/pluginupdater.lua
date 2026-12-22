@@ -353,7 +353,7 @@ end
 
 -- install the zip in place of the plugin, putting the old one back if that fails
 local function installPluginRelease(plugin_path, zip_path, version_str)
-    LogUtil.info("installing KindleFetch from", zip_path, "to", plugin_path)
+    LogUtil.info("installing Kindle Fetch from", zip_path, "to", plugin_path)
 
     -- next to the plugin, to rename into place (only within a file system), removing any left by an unfinished install
     local staging = plugin_path .. ".new"
@@ -498,7 +498,7 @@ local function promptPluginUpdate(installed_version, available_update)
         ),
         _("Skip this version"),
         function()
-            LogUtil.info("KindleFetch update declined")
+            LogUtil.info("Kindle Fetch update declined")
             -- so this release isn't offered again every day, only when asked to check
             KindleFetchSettings:setSkippedVersion(version_str)
         end,
@@ -549,7 +549,7 @@ function PluginUpdater.checkForUpdates(user_requested)
         checking = nil
         user_requested = check.user_requested
         if not repo_update then
-            LogUtil.warn("could not check for KindleFetch updates")
+            LogUtil.warn("could not check for Kindle Fetch updates")
             if user_requested then
                 NotifyUtil.error(T(_("Checking for updates failed: %1"), err or _("GitHub didn't answer")))
             end
@@ -586,7 +586,7 @@ function PluginUpdater.checkForUpdates(user_requested)
             return
         end
 
-        LogUtil.info("offering to update KindleFetch to", repo_update.version.str)
+        LogUtil.info("offering to update Kindle Fetch to", repo_update.version.str)
         promptPluginUpdate(installed_version.str, repo_update)
     end)
 end

@@ -462,7 +462,7 @@ function SettingsPage:changeDownloadFolder()
     local this = self
 
     DownloadMgr:new {
-        title = _("Choose download directory"),
+        title = _("Choose download folder"),
         onConfirm = function(dir)
             local ok, err = KindleFetchSettings:setDownloadDir(dir)
             if ok then
@@ -608,7 +608,7 @@ function SettingsPage:changeLanguages(on_closed)
         function(languages)
             saved(KindleFetchSettings:setPreferredLanguages(languages))
         end,
-        _("Select at least one language"),
+        _("Choose at least one language"),
         on_closed,
         -- rather than on any of eight pages of them
         true
@@ -626,7 +626,7 @@ function SettingsPage:changeFileTypes(on_closed)
         function(file_types)
             saved(KindleFetchSettings:setPreferredFileTypes(file_types))
         end,
-        _("Select at least one file type"),
+        _("Choose at least one file type"),
         on_closed
     )
 end
@@ -640,7 +640,7 @@ function SettingsPage:changeBookTypes(on_closed)
         function(book_types)
             saved(KindleFetchSettings:setPreferredBookTypes(book_types))
         end,
-        _("Select at least one book type"),
+        _("Choose at least one book type"),
         on_closed
     )
 end

@@ -491,7 +491,7 @@ end
 
 function DownloadPrompt:choosePath()
     DownloadMgr:new {
-        title = _("Choose download directory"),
+        title = _("Choose download folder"),
         onConfirm = function(dir)
             -- (keeping the folder it was, which can be)
             local ok, err = FileUtil.checkWritableDir(dir)

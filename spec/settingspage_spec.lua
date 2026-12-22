@@ -444,6 +444,7 @@ describe("SettingsPage", function()
             local books = helper.tmpdir("books")
             SettingsPage:showSettings()
             tap("Download Folder")
+            assert.are.equal("Choose download folder", helper.state.dir_choosers[1].title)
             helper.state.dir_choosers[1].onConfirm(books)
 
             assert.are.equal(books, Settings:getDownloadDir())
@@ -627,7 +628,7 @@ describe("SettingsPage", function()
             lastMenu().onClose()
 
             assert.are.same({ "en" }, Settings:getPreferredLanguages())
-            assert.are.equal("Select at least one language", helper.lastNotification())
+            assert.are.equal("Choose at least one language", helper.lastNotification())
         end)
     end)
 
@@ -723,7 +724,7 @@ describe("SettingsPage", function()
             local menu = lastMenu()
             -- saying why that can't be left like that
             assert.are.equal("Tick all", menu.item_table[1].text)
-            assert.are.equal("Select at least one file type", menu.item_table[1].mandatory)
+            assert.are.equal("Choose at least one file type", menu.item_table[1].mandatory)
             menu.onClose()
             assert.is_false(helper.wasClosed(menu))
 
@@ -782,7 +783,7 @@ describe("SettingsPage", function()
             lastMenu().onClose()
 
             assert.are.same(all, Settings:getPreferredFileTypes())
-            assert.are.equal("Select at least one file type", helper.lastNotification())
+            assert.are.equal("Choose at least one file type", helper.lastNotification())
         end)
     end)
 
@@ -819,7 +820,7 @@ describe("SettingsPage", function()
                 { "fiction", "nonfiction", "comics", "magazines", "articles", "standards" },
                 Settings:getPreferredBookTypes()
             )
-            assert.are.equal("Select at least one book type", helper.lastNotification())
+            assert.are.equal("Choose at least one book type", helper.lastNotification())
         end)
     end)
 
