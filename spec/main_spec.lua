@@ -1723,6 +1723,15 @@ describe("KindleFetch", function()
                 assert.are.same({ "Dune" }, itemTexts(menus[1]))
             end)
 
+            it("says so of only one", function()
+                search_results[1] = { {}, nil, nil, 1 }
+                search(openUI(), "dune")
+                assert.are.equal(
+                    "Library Genesis listed 1 result, but it isn't in the languages and file types you've chosen.",
+                    helper.lastShown().text
+                )
+            end)
+
             it("says which site listed them", function()
                 search_results[1] = { {}, nil, nil, 37 }
                 search(openUI(), "emma", "archive")

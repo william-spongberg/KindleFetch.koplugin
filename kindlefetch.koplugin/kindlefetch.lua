@@ -731,7 +731,15 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
                 and T(_("%1 found no books for “%2” in the languages and file types you've chosen."), name, query)
             or T(_("%1 found no books for “%2”."), name, query)
     elseif results_read then
-        text = T(_("%1 listed %2 results, but none in the languages and file types you've chosen."), name, results_read)
+        text = T(
+            N_(
+                "%1 listed 1 result, but it isn't in the languages and file types you've chosen.",
+                "%1 listed %2 results, but none in the languages and file types you've chosen.",
+                results_read
+            ),
+            name,
+            results_read
+        )
     else
         -- (none at all for a site that has none of the file types chosen)
         text = T(
@@ -1011,9 +1019,11 @@ function KindleFetch:loadMoreBooks(pages)
                 -- there are more results to look through
                 NotifyUtil.message(
                     T(
-                        _(
+                        N_(
+                            "The next result isn't in the languages and file types chosen. Load more to keep looking.",
                             "None of the next %1 results are in the languages and file types chosen. Load more to "
-                                .. "keep looking."
+                                .. "keep looking.",
+                            results_read
                         ),
                         results_read
                     )
