@@ -93,4 +93,19 @@ describe("NotifyUtil", function()
         assert.are.equal(text, helper.lastShown().text)
         assert.are.equal(8, helper.lastShown().timeout)
     end)
+
+    -- as the message took the next tap, such as one to turn a page
+    it("cuts a title short where there isn't room for it", function()
+        local NotifyUtil = require("util.notifyutil")
+        NotifyUtil.info("Downloaded “%1”", "Dune")
+        NotifyUtil.info("Downloaded “%1”", "Frankenstein; or, The Modern Prometheus, the Revised Edition")
+        NotifyUtil.info("Downloaded “%1”", ("é"):rep(100))
+        assert.are.same({}, helper.state.shown)
+        -- (each byte being 10 wide, on a screen of 600)
+        assert.are.same({
+            "Downloaded “Dune”",
+            "Downloaded “Frankenstein; or, The Modern Prometheu…”",
+            "Downloaded “" .. ("é"):rep(19) .. "…”",
+        }, helper.state.notifications)
+    end)
 end)

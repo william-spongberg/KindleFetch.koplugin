@@ -3,6 +3,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local TextWidget = require("ui/widget/textwidget")
 local UIManager = require("ui/uimanager")
 local Screen = require("device").screen
+local T = require("ffi/util").template
 
 local NotifyUtil = {}
 
@@ -20,7 +21,38 @@ local function fitsNotification(text)
     return width <= Screen:getWidth() - 2 * (Notification.margin + Notification.padding)
 end
 
-function NotifyUtil.info(text)
+-- text with title in place of its %1, cut short where a notification hasn't room for all of it
+local function withTitle(text, title)
+    local whole = T(text, title)
+    if fitsNotification(whole) then
+        return whole
+    end
+    -- the most of its characters there's room for
+    local chars = {}
+    for char in title:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        table.insert(chars, char)
+    end
+    local function cutTo(count)
+        return T(text, table.concat(chars, "", 1, count):gsub("%s+$", "") .. "…")
+    end
+    local fits, too_long = 0, #chars
+    while too_long - fits > 1 do
+        local count = math.floor((fits + too_long) / 2)
+        if fitsNotification(cutTo(count)) then
+            fits = count
+        else
+            too_long = count
+        end
+    end
+    return cutTo(fits)
+end
+
+-- say something briefly; title, where given, goes in place of text's %1, as much of it as there's room for, as a longer
+-- message takes the next tap, e.g. to turn a page
+function NotifyUtil.info(text, title)
+    if title then
+        text = withTitle(text, title)
+    end
     if fitsNotification(text) then
         Notification:notify(text, Notification.SOURCE_ALWAYS_SHOW, true)
     else

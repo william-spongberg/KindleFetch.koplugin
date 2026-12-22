@@ -1268,7 +1268,7 @@ function KindleFetch:downloadBook(book)
                 title = saved_filepath:match("[^/]*$")
             end
             if hidden then
-                NotifyUtil.info(T(_("Downloaded “%1”"), title))
+                NotifyUtil.info(_("Downloaded “%1”"), title)
                 return
             end
             -- ask on the next tick, once the download progress has closed
