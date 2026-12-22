@@ -348,9 +348,10 @@ local function explainFailure(name, body, err, status)
     elseif status == 403 and body and body:find("Too many login attempts", 1, true) then
         -- as Calibre's content server says, once it's set up to
         return Errors.LIBRARY_LOCKED_OUT
-    elseif body and status and status >= 400 then
+    elseif status and status >= 400 then
         return T(_("%1 answered with an error (HTTP %2)"), name, status)
-    elseif body then
+    elseif body or status then
+        -- (or an empty one)
         return T(_("unexpected response from %1"), name)
     elseif isUnreachable(err) then
         return Errors.LIBRARY_UNREACHABLE
@@ -411,7 +412,20 @@ local function secureUrl(url, final_url)
     end
 end
 
--- the feed at url, or nil and why not where known (a login needed, or no answer), then its address, maybe https's now
+-- whether what's at an http address may only answer over https, as it's there but didn't answer, or said so
+local function mayNeedHttps(url, body, err, status)
+    if not url:find("^http://") then
+        return false
+    end
+    if not (body or status) then
+        return not isUnreachable(err)
+    end
+    local said = status == 400 and body and body:upper() or ""
+    return (said:find("HTTPS", 1, true) or said:find("SSL", 1, true) or said:find("TLS", 1, true)) ~= nil
+end
+
+-- the feed at url, or nil and why not where known, then its address, maybe https's now, but where nothing else at its
+-- site would answer either, as it turned the login down or didn't answer
 local function fetchFeed(url)
     local body, err, status, final_url = HttpUtil.getBody(url)
     local secure_url = secureUrl(url, final_url)
@@ -432,18 +446,19 @@ local function fetchFeed(url)
                 "it needs a username and password"
             )
     end
-    if status == 403 then
-        return nil, explainFailure(_("The library"), body, err, status)
+    local feed = body and not (status and status >= 400) and OpdsFeed.parse(body)
+    if feed then
+        return feed, nil, url
     end
-    if not body then
-        return nil, explainFailure(LogUtil.site(url), body, err, status)
+    local why = explainFailure((body or status) and _("The library") or LogUtil.site(url), body, err, status)
+    if mayNeedHttps(url, body, err, status) then
+        why = T(_("%1. Try its address with https:// in front"), why)
     end
-    local feed = not (status and status >= 400) and OpdsFeed.parse(body)
-    if not feed then
-        LogUtil.info(LogUtil.site(url), "answered with something other than an OPDS catalogue: HTTP", status)
-        return nil, nil, url
+    if not (body or status) or why == Errors.LIBRARY_LOCKED_OUT then
+        return nil, why
     end
-    return feed, nil, url
+    LogUtil.info(LogUtil.site(url), "answered with something other than an OPDS catalogue: HTTP", status)
+    return nil, status and status >= 400 and status ~= 404 and why or nil, url
 end
 
 -- the catalogue's search address: the template its feed gives, or failing that, its OpenSearch description's, or nil
@@ -472,8 +487,9 @@ end
 -- the catalogue at url (or its /opds) as it's searched, or nil and why not, logging in as LibrarySites says
 function OpdsSearch.discover(url)
     local feed, err, feed_url = fetchFeed(url)
-    if not feed and not err and not url:find("/opds", 1, true) then
-        feed, err, feed_url = fetchFeed(feed_url:gsub("/*$", "") .. "/opds")
+    if not feed and feed_url and not url:find("/opds", 1, true) then
+        local path, asked = feed_url:match("^([^?]*)(.*)$")
+        feed, err, feed_url = fetchFeed(path:gsub("/*$", "") .. "/opds" .. asked)
     end
     if not feed then
         return nil, err or _("there's no OPDS catalogue at that address")

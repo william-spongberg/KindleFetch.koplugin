@@ -575,6 +575,69 @@ describe("OpdsSearch", function()
             }, found)
         end)
 
+        it("looks at /opds whatever its front page answers with, but where it turns the login down", function()
+            web.pages["http://nas:8083/opds"] = CALIBRE_WEB_ROOT
+            for _, front in ipairs({
+                { nil, "empty response (HTTP 200)", 200 },
+                { nil, "empty response (HTTP 404)", 404 },
+                { "Forbidden", nil, 403 },
+                { "Oops", nil, 500 },
+            }) do
+                web.pages["http://nas:8083"] = function()
+                    return front[1], front[2], front[3]
+                end
+                assert.are.equal("http://nas:8083/opds", OpdsSearch.discover("http://nas:8083").url)
+            end
+            web.pages["http://nas:8083/opds?library_id=2"] = CALIBRE_WEB_ROOT
+            web.pages["http://nas:8083?library_id=2"] = "<html>Welcome</html>"
+            local found = OpdsSearch.discover("http://nas:8083?library_id=2")
+            assert.are.equal("http://nas:8083/opds?library_id=2", found.url)
+
+            for body, status in pairs({ Unauthorized = 401, ["Too many login attempts"] = 403 }) do
+                web.pages["http://nas:8083"] = function()
+                    return body, nil, status
+                end
+                web.fetched = {}
+                assert.is_nil(OpdsSearch.discover("http://nas:8083"))
+                assert.are.equal(1, #web.fetched)
+            end
+        end)
+
+        it("says what it answered with there, where that was an error", function()
+            web.pages["http://nas:8083/opds"] = function()
+                return nil, "empty response (HTTP 500)", 500
+            end
+            assert.are.same(
+                { nil, "The library answered with an error (HTTP 500)" },
+                { OpdsSearch.discover("http://nas:8083/opds") }
+            )
+        end)
+
+        it("says to try https where it may only answer over that", function()
+            web.pages["http://nas:8443/opds"] = function()
+                return nil, "failed receiving network data"
+            end
+            local _, err = OpdsSearch.discover("http://nas:8443/opds")
+            assert.are.equal(
+                "nas:8443 didn't answer (failed receiving network data). Try its address with https:// in front",
+                err
+            )
+            web.pages["http://nas:8443/opds"] = function()
+                return "<html>The plain HTTP request was sent to HTTPS port</html>", nil, 400
+            end
+            assert.are.same(
+                { nil, "The library answered with an error (HTTP 400). Try its address with https:// in front" },
+                { OpdsSearch.discover("http://nas:8443/opds") }
+            )
+            web.pages["https://nas:8443/opds"] = function()
+                return nil, "TLS certificate verification failed"
+            end
+            assert.are.same(
+                { nil, "nas:8443 didn't answer (TLS certificate verification failed)" },
+                { OpdsSearch.discover("https://nas:8443/opds") }
+            )
+        end)
+
         it("names Calibre's after its one library, where it has one", function()
             web.pages["http://127.0.0.1:8089/opds"] =
                 CALIBRE_ROOT:gsub("<entry>%s*<title>Library: Comics.-</entry>", "")

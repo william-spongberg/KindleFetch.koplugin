@@ -86,6 +86,15 @@ describe("LibrarySettings", function()
             )
         end)
 
+        it("can start with a capital, and be of Calibre's own page", function()
+            assert.are.equal("http://nas:8080/Books", LibrarySettings.normalise("Http://Nas:8080/Books"))
+            assert.are.equal("https://nas", LibrarySettings.normalise("HTTPS://NAS/"))
+            assert.are.equal(
+                "http://nas:8080",
+                LibrarySettings.normalise("http://nas:8080/#library_id=Books&panel=book_list")
+            )
+        end)
+
         -- so it's never logged, nor on curl's command line
         it("gives who it logs in as as the username and password instead", function()
             assert.are.same(

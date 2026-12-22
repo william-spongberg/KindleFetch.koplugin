@@ -27,7 +27,8 @@ local function unescape(text)
     end))
 end
 
--- the address asked at: http:// if it has none, no end slashes, no login (kept out of logs and curl's command line)
+-- the address asked at: http:// if it has none, no end slashes or #... (as the address of Calibre's own page ends in),
+-- and no login (kept out of logs and curl's command line)
 function LibrarySettings.normalise(address)
     address = StringUtil.trim(address)
     if address == "" then
@@ -43,7 +44,8 @@ function LibrarySettings.normalise(address)
         username, password = unescape(username), unescape(password)
         address = scheme .. rest
     end
-    address = address:gsub("/+$", "")
+    -- (its site in small letters, as keyboards start with a capital)
+    address = address:gsub("#.*$", ""):gsub("/+$", ""):gsub("^[^/]*//[^/?]*", string.lower)
     if not (StringUtil.isSafeUrl(address) and StringUtil.siteOf(address)) then
         return nil
     end
