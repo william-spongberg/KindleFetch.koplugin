@@ -86,6 +86,34 @@ function Downloader:untrack(id)
     self:updateAwake()
 end
 
+-- the download of a book, not started yet, showing its progress unless hidden (see track, to follow it)
+function Downloader:_newTransfer(book, filepath, callback, hidden)
+    local transfer
+    local progress_widget = DownloadProgress.new(book.display_title or book.title, function()
+        if transfer.process then
+            transfer.process:kill()
+        end
+    end, hidden)
+    transfer = Transfer.new {
+        book = book,
+        site = Sites[book.source],
+        filepath = filepath,
+        progress_widget = progress_widget,
+        callback = callback,
+        on_over = function()
+            self:untrack(book.id)
+        end,
+        on_pause = function()
+            self:updateAwake()
+        end,
+        on_link_failed = function(link)
+            Sites[book.source]:linkFailed(link)
+        end,
+    }
+    progress_widget:show()
+    return transfer
+end
+
 -- failed_url is the link that failed, when asking for another (see Transfer.relink), and hidden keeps a retry hidden
 function Downloader:_startDownload(book, filepath, callback, retrying, failed_url, hidden)
     local site = Sites[book.source]
@@ -102,30 +130,8 @@ function Downloader:_startDownload(book, filepath, callback, retrying, failed_ur
     )
 
     -- create and show progress widget immediately
-    local transfer
-    local progress_widget = DownloadProgress.new(book.display_title or book.title, function()
-        if transfer.process then
-            transfer.process:kill()
-        end
-    end, hidden)
-    transfer = Transfer.new {
-        book = book,
-        site = site,
-        filepath = filepath,
-        progress_widget = progress_widget,
-        callback = callback,
-        on_over = function()
-            Downloader:untrack(book.id)
-        end,
-        on_pause = function()
-            Downloader:updateAwake()
-        end,
-        on_link_failed = function(link)
-            site:linkFailed(link)
-        end,
-    }
-
-    progress_widget:show()
+    local transfer = self:_newTransfer(book, filepath, callback, hidden)
+    local progress_widget = transfer.progress_widget
     -- which can mean trying several of the site's mirrors
     progress_widget:update(0, _("Finding a download link..."))
     UIManager:forceRePaint()
@@ -196,6 +202,17 @@ function Downloader:_startDownloadInBackground(book, filepath, callback, retryin
     )
 end
 
+-- wait for Wi-Fi with the book's progress saying so, then start its download
+function Downloader:_startOnceConnected(book, filepath, callback)
+    LogUtil.info(string.format("waiting for Wi-Fi to download %q, as KOReader is set not to turn it on", book.title))
+    local transfer = self:_newTransfer(book, filepath, callback)
+    transfer:awaitWifi()
+    self:track(book.id, transfer)
+    transfer:whenConnected(function(hidden)
+        self:_startDownloadInBackground(book, filepath, callback, false, nil, hidden)
+    end)
+end
+
 -- why a book can't download to filepath, or nil: its folder is gone or read-only, or another shares its .part file
 function Downloader:cantDownloadTo(filepath)
     local folder, name = filepath:match("^(.*)/([^/]*)$")
@@ -239,16 +256,32 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
 
     -- show download prompt to let user choose folder and confirm
     local prompt = DownloadPrompt.new(book, filepath, function(confirmed_filepath)
-        local function start()
-            -- before the link is looked up, which can count as one of the few downloads Z-Library allows a day
+        -- before the link is looked up, which can count as one of the few downloads Z-Library allows a day
+        local function canStart()
+            if self:showDownload(book.id) then
+                return false
+            end
             local err = self:cantDownloadTo(confirmed_filepath)
             if err then
                 callback(false, err)
+            end
+            return not err
+        end
+        local function start()
+            if not canStart() then
+                return
+            end
+            -- when set to ignore Wi-Fi being off, KOReader waits without a word, and gives up after a while
+            if not NetworkMgr:isConnected() and G_reader_settings:readSetting("wifi_enable_action") == "ignore" then
+                self:_startOnceConnected(book, confirmed_filepath, callback)
                 return
             end
             -- turning on wifi first if need be, as KOReader is set up to (it says so itself if it can't connect)
             NetworkMgr:runWhenConnected(function()
-                self:_startDownloadInBackground(book, confirmed_filepath, callback, false)
+                -- (again, as the book may have been chosen again since, and both would write to one .part file)
+                if canStart() then
+                    self:_startDownloadInBackground(book, confirmed_filepath, callback, false)
+                end
             end)
         end
 

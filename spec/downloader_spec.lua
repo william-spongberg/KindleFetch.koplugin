@@ -1203,6 +1203,89 @@ describe("Downloader", function()
             assert.are.equal(getUrl(mirrors[1]), spawned[1].url)
         end)
 
+        -- each download wrote to the same .part file, leaving a damaged book
+        it("only downloads a book once when it's chosen again before wifi is on", function()
+            helper.stubs.network.connected = false
+            download()
+            local first = helper.stubs.network.when_connected
+            download()
+            assert.are.equal(2, #prompts)
+
+            helper.stubs.network.connected = true
+            first()
+            progress():toggleVisibility()
+            helper.stubs.network.when_connected()
+            assert.are.equal(1, #spawned)
+            assert.are.same({}, results)
+            -- (showing the one that's going)
+            assert.is_true(progress().is_visible)
+        end)
+
+        it("doesn't download another book to the same name once wifi is on", function()
+            helper.stubs.network.connected = false
+            download()
+            local first = helper.stubs.network.when_connected
+            local other_edition = { source = "libgen", id = fixtures.MESSIAH.md5, title = "Dune", file_type = "epub" }
+            Downloader:downloadBook(other_edition, filepath, onResult)
+            prompts[2].on_download(filepath)
+
+            helper.stubs.network.connected = true
+            first()
+            helper.stubs.network.when_connected()
+            assert.are.equal(1, #spawned)
+            assert.matches("^another book is already downloading as Dune%.epub", results[1].err)
+        end)
+
+        -- which KOReader says nothing about, so that Download seemed to do nothing
+        describe("when KOReader is set to ignore Wi-Fi being off", function()
+            before_each(function()
+                helper.state.reader_settings.wifi_enable_action = "ignore"
+                helper.stubs.network.connected = false
+                download()
+            end)
+
+            it("says it's waiting for Wi-Fi, then downloads the book once it's on", function()
+                assert.are.equal("Waiting for Wi-Fi...", progress().status_text)
+                assert.is_nil(helper.stubs.network.when_connected)
+                assert.are.equal(1, #Downloader:getActiveDownloads())
+                -- (letting the device sleep until then)
+                assert.is_nil(require("pluginshare").pause_auto_suspend)
+
+                -- however long that takes, and shown again rather than started again if the book is chosen again
+                for _ = 1, 200 do
+                    helper.tick()
+                end
+                progress():toggleVisibility()
+                download()
+                assert.is_true(progress().is_visible)
+                assert.are.equal(1, #prompts)
+                assert.are.same({}, spawned)
+
+                helper.stubs.network.connected = true
+                helper.tick()
+                assert.are.equal(1, #spawned)
+                curlWrote(MB, 0)
+                helper.runScheduled()
+                assert.are.same({ { ok = true } }, results)
+            end)
+
+            it("keeps its progress hidden where it was", function()
+                progress():toggleVisibility()
+                helper.stubs.network.connected = true
+                helper.tick()
+                assert.are.equal(1, #spawned)
+                assert.is_false(progress().is_visible)
+            end)
+
+            it("can be cancelled", function()
+                progress():cancel()
+                helper.runScheduled()
+                assert.are.same({ { ok = false, err = "request cancelled" } }, results)
+                assert.are.same({}, spawned)
+                assert.are.same({}, Downloader:getActiveDownloads())
+            end)
+        end)
+
         it("fails when curl cannot be started", function()
             CurlUtil.startDownload = function()
                 return nil, "could not start curl"

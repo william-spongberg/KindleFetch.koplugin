@@ -157,6 +157,24 @@ function Transfer:awaitWifi()
     self.on_pause()
 end
 
+-- before it has a link, call start(hidden) in its place once connected, hidden being whether its progress is by then
+function Transfer:whenConnected(start)
+    if self.progress_widget.cancelled then
+        self:close(Transfer.FAILED)
+        self.callback(false, Errors.CANCELLED)
+        return
+    elseif NetworkMgr:isConnected() then
+        self:close(Transfer.FAILED)
+        start(not self.progress_widget.is_visible)
+        return
+    end
+    Guard.scheduleIn(RECONNECT_POLL_INTERVAL, "waiting for Wi-Fi to download a book", function()
+        self:whenConnected(start)
+    end, function(err)
+        self:abandon(err)
+    end)
+end
+
 -- resume a paused one from what arrived, with the same link (a new one can count as another Z-Library download)
 function Transfer:resume()
     if self.state ~= Transfer.PAUSED then
