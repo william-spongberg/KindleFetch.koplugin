@@ -26,6 +26,21 @@ describe("ZlibAccount", function()
         return helper.state.settings_files[helper.state.data_dir .. "/settings/kindlefetch_settings.lua"] or {}
     end
 
+    -- none of secrets are in anything logged, nor in the lines kept for the diagnostics
+    local function assertNotLogged(...)
+        local lines = require("util.logutil").recent()
+        for _, log in ipairs(helper.state.logs) do
+            for i = 2, #log do
+                table.insert(lines, tostring(log[i]))
+            end
+        end
+        for _, secret in ipairs({ ... }) do
+            for _, line in ipairs(lines) do
+                assert.is_nil(line:find(secret, 1, true), line)
+            end
+        end
+    end
+
     before_each(function()
         helper.reset()
         helper.state.data_dir = helper.tmpdir("data")
@@ -60,12 +75,30 @@ describe("ZlibAccount", function()
             web.pages[LOGIN_URL] = fixtures.zlibLogin(42, KEY)
             ZlibAccount:login("reader@example.com", "p4ssword")
 
-            for _, log in ipairs(helper.state.logs) do
-                for i = 2, #log do
-                    assert.is_nil(tostring(log[i]):find(KEY, 1, true))
-                    assert.is_nil(tostring(log[i]):find("p4ssword", 1, true))
-                end
-            end
+            assertNotLogged(KEY, "p4ssword", "reader@example.com")
+        end)
+
+        it("doesn't log an answer with the key in it that can't be read, as it's asked for in reports", function()
+            web.pages[LOGIN_URL] = "<b>Notice</b>: x" .. fixtures.zlibLogin(42, KEY)
+            assert.are.same(
+                { false, "unexpected response from Z-Library" },
+                { ZlibAccount:login("reader@example.com", "p4ssword") }
+            )
+            web.pages[LOGIN_URL] = fixtures.zlibLogin(42, KEY):sub(1, -20)
+            ZlibAccount:login("reader@example.com", "p4ssword")
+
+            assertNotLogged(KEY, "p4ssword", "reader@example.com")
+        end)
+
+        it("doesn't log an error that says the email and password back", function()
+            web.pages[LOGIN_URL] = fixtures.zlibError("Incorrect password p4ssword for reader@example.com")
+
+            assert.are.same(
+                { false, "Z-Library says: Incorrect password p4ssword for reader@example.com" },
+                { ZlibAccount:login("reader@example.com", "p4ssword") }
+            )
+            require("util.logutil").warn("Incorrect password p4ssword for reader@example.com")
+            assertNotLogged("p4ssword", "reader@example.com")
         end)
 
         it("says why it couldn't, as Z-Library does", function()
@@ -96,9 +129,8 @@ describe("ZlibAccount", function()
                 { false, "Z-Library answered with an error (HTTP 502), try again later" },
                 { ZlibAccount:login("reader@example.com", "p4ssword") }
             )
-            assert.matches(
-                "Bad gateway",
-                helper.logged("warn", "^unexpected answer from z%-lib%.example to /eapi/user/login: HTTP 502")
+            assert.is_truthy(
+                helper.logged("warn", "^unexpected answer from z%-lib%.example to /eapi/user/login: HTTP 502 24 bytes")
             )
         end)
 
@@ -149,6 +181,16 @@ describe("ZlibAccount", function()
             assert.are.equal("remix_userid=42; remix_userkey=" .. KEY, web.requests[1].cookies)
             -- which isn't sent on anywhere but Z-Library's addresses (see Request.canGoTo)
             assert.are.same({ SITE }, web.requests[1].trusted)
+        end)
+
+        -- e.g. a search page that has them in it, as the account was logged into before KOReader was restarted
+        it("never logs the account's key or email", function()
+            loggedIn()
+            web.pages[SITE .. "/eapi/book/search"] = "<html>" .. KEY .. " reader@example.com</html>"
+            ZlibAccount:request("/eapi/book/search", { { "message", "1984" } })
+
+            assertNotLogged(KEY, "reader@example.com")
+            assert.is_truthy(helper.logged("warn", "^unexpected answer from z%-lib%.example to /eapi/book/search"))
         end)
 
         -- e.g. once it has been logged out of elsewhere

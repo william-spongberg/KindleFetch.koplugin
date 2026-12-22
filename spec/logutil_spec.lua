@@ -58,6 +58,13 @@ describe("LogUtil", function()
         assert.is_nil(LogUtil.recent()[1]:find("p4ss", 1, true))
     end)
 
+    it("hides it where a page's excerpt is cut short in the middle of it", function()
+        local LogUtil = require("util.logutil")
+        LogUtil.hide("0123456789abcdef")
+        local excerpt = LogUtil.excerpt("<p>" .. string.rep("x", 190) .. "0123456789abcdef</p>")
+        assert.is_nil(excerpt:find("0123", 1, true))
+    end)
+
     -- which would be found in the words of nearly everything logged
     it("hides nothing shorter than a few characters", function()
         local LogUtil = require("util.logutil")

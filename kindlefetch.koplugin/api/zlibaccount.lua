@@ -13,13 +13,26 @@ local ZlibAccount = {
     LOGGED_OUT_ERROR = Errors.LOGGED_OUT,
 }
 
+-- where it's logged in to, whose answers aren't logged, as they have the account's key and email in them
+local LOGIN_PATH = "/eapi/user/login"
+
+-- the account saved, whose key and email are never logged from then on, as Z-Library can say either back
+local function savedAccount()
+    local account = KindleFetchSettings:getZlibAccount()
+    if account then
+        LogUtil.hide(account.user_key)
+        LogUtil.hide(account.email)
+    end
+    return account
+end
+
 function ZlibAccount:isLoggedIn()
-    return KindleFetchSettings:getZlibAccount() ~= nil
+    return savedAccount() ~= nil
 end
 
 -- the email of the account logged into, if there is one
 function ZlibAccount:getEmail()
-    local account = KindleFetchSettings:getZlibAccount()
+    local account = savedAccount()
     return account and account.email
 end
 
@@ -27,11 +40,16 @@ end
 local function readAnswer(self, data, path, account)
     if data.success ~= 1 and data.success ~= true then
         local message = type(data.error) == "string" and data.error ~= "" and data.error or nil
-        LogUtil.warn("Z-Library answered", path, "with an error:", message or "none given")
+        LogUtil.warn(
+            "Z-Library answered",
+            path,
+            "with an error:",
+            path == LOGIN_PATH and "not logged, as it may name the account" or message or "none given"
+        )
         -- "Please login", once the key no longer logs into the account, or when it was logged out of
         if message and message:lower():find("login", 1, true) then
             -- (but not one logged into while waiting for this answer)
-            local current = KindleFetchSettings:getZlibAccount()
+            local current = savedAccount()
             if account and current and current.user_key == account.user_key then
                 KindleFetchSettings:setZlibAccount(nil)
             end
@@ -49,7 +67,7 @@ function ZlibAccount:request(path, form, refresh)
         return nil, UrlApi.explainLookupFailure(urls_err)
     end
 
-    local account = KindleFetchSettings:getZlibAccount()
+    local account = savedAccount()
     local cookies = account and string.format("remix_userid=%s; remix_userkey=%s", account.user_id, account.user_key)
     local last_err
     -- addresses that didn't answer at all (maybe down, or the device offline), and how many couldn't be looked up
@@ -97,7 +115,7 @@ function ZlibAccount:request(path, form, refresh)
                     status,
                     #body,
                     "bytes:",
-                    LogUtil.excerpt(body)
+                    path == LOGIN_PATH and "not logged, as the account's key may be in it" or LogUtil.excerpt(body)
                 )
             end
             last_err = status
@@ -142,7 +160,9 @@ end
 
 -- log in with the email and password, keeping the user id and key Z-Library answers with, rather than the password
 function ZlibAccount:login(email, password)
-    local data, err = self:request("/eapi/user/login", {
+    LogUtil.hide(email)
+    LogUtil.hide(password)
+    local data, err = self:request(LOGIN_PATH, {
         { "email", email },
         { "password", password },
     })
@@ -152,6 +172,9 @@ function ZlibAccount:login(email, password)
 
     local user = type(data.user) == "table" and data.user or {}
     local user_id, user_key = tonumber(user.id), user.remix_userkey
+    LogUtil.hide(user_key)
+    -- (as Z-Library writes it)
+    LogUtil.hide(user.email)
     -- the key is sent to curl in a cookie, so it's only ever letters and digits
     if not (user_id and type(user_key) == "string" and user_key:find("^%w+$")) then
         LogUtil.warn("Z-Library's answer to logging in didn't say how to log in")
