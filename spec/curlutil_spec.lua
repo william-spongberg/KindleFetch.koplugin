@@ -171,7 +171,7 @@ describe("CurlUtil", function()
         it("asks for the page compressed, like a browser, and prints the status and curl's exit code", function()
             installedCurl("curl 8.17.0 (arm-unknown-linux-musleabihf) libcurl/8.17.0 OpenSSL/3.5.4 zlib/1.3.1")
             assert.are.equal(
-                "(curl -sL -o 'the page' 'https://libgen.example/index.php?req=dune' --compressed -A 'Mozilla/5.0' "
+                "(curl -sL -o 'the page' 'https://libgen.example/index.php?req=dune' --compressed -g -A 'Mozilla/5.0' "
                     .. "-e 'https://libgen.example/' --connect-timeout 10 --max-time 60 "
                     .. "--speed-limit 1 --speed-time 20 -w '%{url_effective} %{redirect_url} %{http_code}'; "
                     .. 'echo " $?") 2>/dev/null',
@@ -478,7 +478,7 @@ describe("CurlUtil", function()
             "(trap 'kill $c 2>/dev/null' TERM; curl -sL -f -o '"
                 .. path
                 .. "' 'https://libgen.example/get.php' "
-                .. "-A 'Mozilla/5.0' -e 'https://libgen.example/' --retry 2 --retry-delay 2 --connect-timeout 15 "
+                .. "-g -A 'Mozilla/5.0' -e 'https://libgen.example/' --retry 2 --retry-delay 2 --connect-timeout 15 "
                 .. "-K '"
                 .. config_file
                 .. "' & c=$!; wait $c; s=$?; if kill -0 $c 2>/dev/null; then wait $c; "
@@ -509,7 +509,7 @@ describe("CurlUtil", function()
 
             local cmd = helper.state.executed[#helper.state.executed]
             assert.matches("'https://libgen.example/get.php?md5=abc'", cmd, 1, true)
-            assert.matches("-A 'Mozilla/5.0'", cmd, 1, true)
+            assert.matches("-g -A 'Mozilla/5.0'", cmd, 1, true)
             -- Library Genesis sends empty covers without a referer
             assert.matches("-e 'https://libgen.example/'", cmd, 1, true)
             assert.matches("--retry 2 --retry-delay 2", cmd, 1, true)
@@ -678,6 +678,8 @@ describe("CurlUtil", function()
             helper.stubExecute("curl -sL -f --config", fakeParallelCurl({ "a", "", "c" }))
 
             assert.are.equal(2, CurlUtil.downloadMultiple(urls, paths, false, 4, true, 15))
+            -- with any [ ] or { } in their addresses as they are
+            assert.matches(" -g ", helper.state.executed[#helper.state.executed], 1, true)
             assert.is_true(helper.exists(paths[1]))
             assert.is_false(helper.exists(paths[2]))
             assert.is_true(helper.exists(paths[3]))

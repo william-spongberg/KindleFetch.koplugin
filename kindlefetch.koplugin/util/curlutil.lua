@@ -235,8 +235,9 @@ function CurlUtil.getDownloadCMD(download_url, filepath)
     return string.format("curl -sL -f -o %s %s", ShellUtil.quote(filepath), ShellUtil.quote(download_url))
 end
 
+-- ask as a browser does, also with any [ ] or { } in an address as they are, which curl takes as a list of addresses
 function CurlUtil.pretendBrowser(curl_cmd)
-    return curl_cmd .. " -A 'Mozilla/5.0'"
+    return curl_cmd .. " -g -A 'Mozilla/5.0'"
 end
 
 -- send the site as the referer, like a browser, as Library Genesis sends empty covers without one
