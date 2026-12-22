@@ -4,6 +4,7 @@ local TextWidget = require("ui/widget/textwidget")
 local UIManager = require("ui/uimanager")
 local BD = require("ui/bidi")
 local Screen = require("device").screen
+local StringUtil = require("util.stringutil")
 local T = require("ffi/util").template
 
 local NotifyUtil = {}
@@ -24,28 +25,12 @@ end
 
 -- text with title in place of its %1, cut short where a notification hasn't room for all of it
 local function withTitle(text, title)
-    local whole = T(text, BD.auto(title))
-    if fitsNotification(whole) then
-        return whole
+    local function with(cut)
+        return T(text, BD.auto(cut))
     end
-    -- the most of its characters there's room for
-    local chars = {}
-    for char in title:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-        table.insert(chars, char)
-    end
-    local function cutTo(count)
-        return T(text, BD.auto(table.concat(chars, "", 1, count):gsub("%s+$", "") .. "…"))
-    end
-    local fits, too_long = 0, #chars
-    while too_long - fits > 1 do
-        local count = math.floor((fits + too_long) / 2)
-        if fitsNotification(cutTo(count)) then
-            fits = count
-        else
-            too_long = count
-        end
-    end
-    return cutTo(fits)
+    return with(StringUtil.cutTitle(title, function(cut)
+        return fitsNotification(with(cut))
+    end))
 end
 
 -- say something briefly; title, where given, goes in place of text's %1, as much of it as there's room for, as a longer

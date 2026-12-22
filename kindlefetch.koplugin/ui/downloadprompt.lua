@@ -378,8 +378,22 @@ function DownloadPrompt:buildDetails(width)
     return rows
 end
 
--- text over as many lines as it needs, up to max_lines, ending in an ellipsis if there's more of it than that
+-- text over as many lines as it needs, up to max_lines, ending in an ellipsis if there's more of it than that, or for a
+-- title, in its volume's number (see StringUtil.cutTitle)
 local function wrappedText(max_lines, options)
+    if options.title then
+        options.text = BD.auto(StringUtil.cutTitle(options.title, function(title)
+            local widget = TextBoxWidget:new {
+                width = options.width,
+                face = options.face,
+                text = BD.auto(title),
+                bold = options.bold,
+            }
+            local fits = widget:getVisLineCount() <= max_lines
+            widget:free()
+            return fits
+        end, true))
+    end
     local function build(height)
         return TextBoxWidget:new {
             width = options.width,
@@ -412,7 +426,7 @@ function DownloadPrompt:buildContent()
     self.title = wrappedText(TITLE_MAX_LINES, {
         width = text_width,
         face = TITLE_FACE,
-        text = BD.auto(self.book.display_title or ""),
+        title = self.book.display_title or "",
         bold = true,
     })
 

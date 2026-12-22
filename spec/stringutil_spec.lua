@@ -298,6 +298,56 @@ describe("StringUtil", function()
         end)
     end)
 
+    describe("shortenTitle", function()
+        it("shortens a title as shorten does", function()
+            assert.are.equal("Dune", StringUtil.shortenTitle("Dune", 4))
+            assert.are.equal("Dune…", StringUtil.shortenTitle("Dune Messiah", 6))
+            assert.are.equal("吾輩は…", StringUtil.shortenTitle("吾輩は猫である", 8))
+            assert.are.equal("", StringUtil.shortenTitle("", 4))
+        end)
+
+        -- which made each volume of a set look the same
+        it("keeps the number of the volume it ends in", function()
+            for _, titles in ipairs({
+                { "The Decline and Fall of the Roman Empire, Volume 3", "The Decline and Fall… Volume 3" },
+                { "The Decline and Fall of the Roman Empire (Vol. 12)", "The Decline and Fall… (Vol. 12)" },
+                { "The Decline and Fall of the Roman Empire – Part II", "The Decline and Fall o… Part II" },
+                { "The Decline and Fall of the Roman Empire, 2nd Edition", "The Decline and Fa… 2nd Edition" },
+                { "The Decline and Fall and Decline (Book 1 of 3)", "The Decline and… (Book 1 of 3)" },
+                { "Der Untergang des Abendlandes und noch mehr, Band 2", "Der Untergang des Abend… Band 2" },
+                {
+                    "源氏物語源氏物語源氏物語源氏物語源氏物語 上",
+                    "源氏物語源氏物語源氏物語源… 上",
+                },
+                {
+                    "源氏物語源氏物語源氏物語源氏物語源氏物語下巻",
+                    "源氏物語源氏物語源氏物語源…下巻",
+                },
+                {
+                    "源氏物語源氏物語源氏物語源氏物語源氏物語第3巻",
+                    "源氏物語源氏物語源氏物語…第3巻",
+                },
+            }) do
+                assert.are.equal(titles[2], StringUtil.shortenTitle(titles[1], 31))
+            end
+        end)
+
+        it("doesn't take other endings for one", function()
+            for _, title in ipairs({
+                "The Strange Case of Doctor Jekyll and of the",
+                "The Strange Case of Doctor Jekyll and Mr Hyde",
+                "Volume 3: The Strange Case of Doctor Jekyll",
+            }) do
+                assert.are.equal(StringUtil.shorten(title, 30), StringUtil.shortenTitle(title, 30))
+            end
+        end)
+
+        it("cuts it off where there's hardly room for more", function()
+            assert.are.equal("Dune, Vo…", StringUtil.shortenTitle("Dune, Volume 3 of the third edition 12", 9))
+            assert.are.equal("Dune,…", StringUtil.shortenTitle("Dune, Volume 3", 7))
+        end)
+    end)
+
     describe("lower", function()
         it("puts text in small letters", function()
             assert.are.equal("dune messiah", StringUtil.lower("Dune MESSIAH"))

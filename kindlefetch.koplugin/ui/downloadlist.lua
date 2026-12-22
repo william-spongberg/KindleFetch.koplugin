@@ -83,6 +83,11 @@ function DownloadList:listBooks()
     self.books = books
 end
 
+-- the type of file a book is, or is to be saved as
+local function typeOf(book)
+    return book.filepath and book.filepath:match("%.(%w+)$") or book.book and book.book.file_type or ""
+end
+
 -- a book's title, then how far along it is, or what it's doing when that isn't known, or it isn't getting further
 function DownloadList:textOf(book)
     local progress = book.failed and _("Failed") or _("Downloaded")
@@ -97,8 +102,16 @@ function DownloadList:textOf(book)
         longest = math.max(longest, #word:gsub("[\128-\191]", ""))
     end
     local room = MAX_WIDTH - #progress - math.max(0, math.min(longest, MAX_WIDTH / 2) - LONG_WORD)
+    -- and which it is of those with the same title, as when it's downloaded as an EPUB and a PDF
+    for __, other in ipairs(self.books) do
+        local file_type, others_type = typeOf(book), typeOf(other)
+        if other.title == book.title and file_type ~= others_type and file_type ~= "" and others_type ~= "" then
+            progress = file_type:upper() .. " · " .. progress
+            break
+        end
+    end
     -- (on the same line as the dot before it, where it's over two)
-    return BD.auto(StringUtil.shorten(book.title, room)) .. " ·\u{00A0}" .. progress
+    return BD.auto(StringUtil.shortenTitle(book.title, room)) .. " ·\u{00A0}" .. progress
 end
 
 function DownloadList:buildButtons()

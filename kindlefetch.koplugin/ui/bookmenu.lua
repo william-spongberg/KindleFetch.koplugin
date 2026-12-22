@@ -35,6 +35,16 @@ local function formatBookDetails(book, site)
     return StringUtil.joinDetails(book.year, book.language, book.book_type, book.file_type, book.file_size, site)
 end
 
+-- a title that's too wide for one line of width cut short, though not of a volume's number (see StringUtil.cutTitle)
+local function cutTitle(title, face, width)
+    return StringUtil.cutTitle(title, function(text)
+        local widget = TextWidget:new { face = face, text = BD.auto(text), bold = true }
+        local fits = widget:getSize().w <= width
+        widget:free()
+        return fits
+    end, true)
+end
+
 local BookMenuItem = InputContainer:extend {}
 
 function BookMenuItem:init()
@@ -127,10 +137,11 @@ function BookMenu:createBookItemWidget(book, row_height)
 
     -- title, on one line, ending in an ellipsis if there isn't room for it all (and read in its own direction, rather
     -- than that of KOReader's language)
+    local title_face = Font:getFace("cfont", 18)
     local title_widget = TextWidget:new {
         max_width = text_width,
-        face = Font:getFace("cfont", 18),
-        text = BD.auto(book.display_title or ""),
+        face = title_face,
+        text = BD.auto(cutTitle(book.display_title or "", title_face, text_width)),
         bold = true,
     }
 

@@ -281,6 +281,21 @@ describe("DownloadList", function()
         assert.are.equal(("红楼梦"):rep(12) .. " · 5%", listed()[2])
     end)
 
+    -- which looked the same
+    it("says which file type each of two with the same title is", function()
+        over("Emma", "/books/")
+        over("Dracula", "/books/")
+        downloading("Dracula", "5%").filepath = "/books/Dracula.pdf"
+        table.insert(finished, { id = "x", title = "Dracula", failed = true, book = { file_type = "mobi" } })
+        open()
+        assert.are.same({
+            "Dracula · PDF · 5%",
+            "Dracula · EPUB · Downloaded",
+            "Emma · Downloaded",
+            "Dracula · MOBI · Failed",
+        }, listed())
+    end)
+
     it("says whether it's open", function()
         assert.is_false(DownloadList.isOpen())
         downloading("Emma", "45% · 0.5 / 1.1 MB")

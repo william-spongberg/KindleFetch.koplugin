@@ -165,6 +165,93 @@ local function tellsApart(bracket)
     return numbered and not named
 end
 
+-- the letters text starts with, each whole, as a list
+local function charsOf(text)
+    local chars = {}
+    for char in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        table.insert(chars, char)
+    end
+    return chars
+end
+
+-- a word's parts in small letters, without what's around them, and a number apart from letters beside it, as in "Vol.2"
+local function partsOf(word)
+    -- (dashes like –, then Chinese's own brackets)
+    local text = StringUtil.lower(word):gsub("\226\128[\144-\175]", " "):gsub("\239\188[\136\137]", " ")
+    return text:gsub("%d+", " %0 "):gmatch("[%w\128-\255]+")
+end
+
+-- what a title ends in that tells it from others that start the same, e.g. "Volume 3", "(Book 1 of 3)" or "下巻"
+local LINKING_WORDS = wordSet("of and to the 第")
+local function numberedEnding(title)
+    -- (in Chinese and Japanese it can come straight after the rest)
+    local last_two = title:match("[\227-\233][\128-\191][\128-\191][\227-\233][\128-\191][\128-\191]$") or ""
+    local number, part = title:match("(%d+)([\227-\237][\128-\191][\128-\191])$")
+    if EASTERN_PARTS[last_two] or EASTERN_PARTS[last_two:sub(-3)] then
+        return EASTERN_PARTS[last_two] and last_two or last_two:sub(-3)
+    elseif VOLUME_WORDS[part] then
+        return title:match("第%d+[\128-\255]+$") or number .. part
+    end
+
+    local starts = {}
+    for start in title:gmatch("()%S+") do
+        table.insert(starts, start)
+    end
+    local ending, has_number = nil, false
+    for i = #starts, 2, -1 do
+        local is_linking = true
+        for word in partsOf(title:sub(starts[i], (starts[i + 1] or 0) - 1)) do
+            local is_number = word:find("^%d%d?%d?$") or NUMBER_WORDS[word] or EASTERN_PARTS[word]
+            if not (is_number or VOLUME_WORDS[word] or COUNT_WORDS[word] or ORDINAL_ENDINGS[word]) then
+                return ending
+            end
+            has_number = has_number or is_number and true
+            is_linking = is_linking and LINKING_WORDS[word]
+        end
+        if has_number and not is_linking then
+            ending = title:sub(starts[i])
+        end
+    end
+    return ending
+end
+
+-- as much of a title as fits(text) says there's room for, cut short with an ellipsis, but keeping a number it ends in,
+-- which tells a set's volumes apart; left whole without one where only_numbered, for what cuts it short itself
+function StringUtil.cutTitle(title, fits, only_numbered)
+    local ending = numberedEnding(title)
+    if only_numbered and not ending or fits(title) then
+        return title
+    end
+    if ending then
+        local before = title:sub(1, #title - #ending)
+        ending = before:find("%s$") and " " .. ending or ending
+        if not fits("……" .. ending) then
+            ending = nil
+        end
+    end
+    local chars = charsOf(ending and title:sub(1, #title - #ending) or title)
+    local function cutTo(count)
+        return (table.concat(chars, "", 1, count):gsub("%s+$", "")) .. "…" .. (ending or "")
+    end
+    local fitting, too_long = 0, #chars
+    while too_long - fitting > 1 do
+        local count = math.floor((fitting + too_long) / 2)
+        if fits(cutTo(count)) then
+            fitting = count
+        else
+            too_long = count
+        end
+    end
+    return cutTo(fitting)
+end
+
+-- a title cut short (see cutTitle) where it's wider than max_width letters (see shorten)
+function StringUtil.shortenTitle(title, max_width)
+    return StringUtil.cutTitle(title, function(text)
+        return StringUtil.shorten(text, max_width) == text
+    end)
+end
+
 -- a title without what's in brackets, which Library Genesis adds its series in, but for what tells volumes apart
 local function withoutBrackets(title)
     local function kept(space, bracket)
