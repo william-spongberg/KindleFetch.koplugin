@@ -299,6 +299,9 @@ local function createStubs(state)
             end
             if request == "mode" then
                 return mode
+            elseif request == "dev" then
+                -- (all on the one storage)
+                return mode and 1 or nil
             end
             return mode and { mode = mode } or nil
         end,
@@ -444,6 +447,10 @@ local function createStubs(state)
                     return tostring(params[tonumber(i)])
                 end)
             )
+        end,
+        -- how big a folder's storage is, and how much of it is free, as state.free_space, or 0 of both where unset
+        df = function()
+            return state.free_space and 1e9 or 0, state.free_space or 0
         end,
         -- run straight away rather than in a process of its own, as if it had finished by the time it's checked on
         runInSubProcess = function(fn)

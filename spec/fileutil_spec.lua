@@ -137,6 +137,18 @@ describe("FileUtil", function()
         end)
     end)
 
+    describe("freeSpace", function()
+        it("says how much there is, and of which storage, where that's known", function()
+            helper.state.free_space = 5000
+            local free, storage = FileUtil.freeSpace(dir)
+            assert.are.equal(5000, free)
+            assert.is_number(storage)
+            assert.is_nil(FileUtil.freeSpace(dir .. "/missing"))
+            helper.state.free_space = nil
+            assert.is_nil(FileUtil.freeSpace(dir))
+        end)
+    end)
+
     describe("unusedPath", function()
         it("numbers the name, before its file type, until no file has it", function()
             assert.are.equal(dir .. "/Mr. Mercedes (2).epub", FileUtil.unusedPath(dir .. "/Mr. Mercedes.epub"))

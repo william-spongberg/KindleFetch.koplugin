@@ -55,22 +55,58 @@ local function expectedFile(listed)
     }
 end
 
+local function folderOf(filepath)
+    local folder = filepath:match("^(.*)/[^/]*$")
+    return folder ~= "" and folder or "/"
+end
+
+local function fullError(folder)
+    local why = _("books can't be saved in %1, as it's full, so make some room or choose another folder")
+    return T(why, BD.dirpath(folder))
+end
+
 -- why a book can't be saved at filepath, or nil: its folder is gone, read-only or full
 function Transfer.cantSaveTo(filepath)
-    local folder = filepath:match("^(.*)/[^/]*$")
-    folder = folder ~= "" and folder or "/"
+    local folder = folderOf(filepath)
     local ok, err = FileUtil.checkWritableDir(folder)
-    if not ok then
-        LogUtil.warn("can't download to", folder, "as", err)
-        return T(_("books can't be saved in %1, as %2, so choose another folder"), BD.dirpath(folder), err)
+    if ok then
+        return nil
     end
+    LogUtil.warn("can't download to", folder, "as", err)
+    if err == FileUtil.FULL then
+        return fullError(folder)
+    end
+    return T(_("books can't be saved in %1, as %2, so choose another folder"), BD.dirpath(folder), err)
+end
+
+-- how long a storage counts as full for once a download has failed for that, and until when each does: those that fail
+-- along with it find room again, as what had arrived of it has been removed
+local FULL_FOR = 10
+local full_until = {}
+
+-- why what was downloading to part_path couldn't be written, or nil if it could, as far as can be told (before it's
+-- removed): curl says so itself with 23, unless it was KOReader's own storage, with tmp_dir, that was full
+local function storageError(part_path, tmp_dir, exit_code)
+    local err = Transfer.cantSaveTo(part_path)
+    if not err and not FileUtil.checkWritableDir(tmp_dir) then
+        return _("KOReader's own storage is full, so make some room on it")
+    end
+    local folder = folderOf(part_path)
+    local storage = select(2, FileUtil.freeSpace(folder)) or folder
+    if not err and (exit_code == 23 or os.time() < (full_until[storage] or 0)) then
+        err = fullError(folder)
+    end
+    if err == fullError(folder) then
+        full_until[storage] = os.time() + FULL_FOR
+    end
+    return err
 end
 
 -- the download of fields.book from fields.site to fields.filepath, shown by fields.progress_widget, then on_over (see
 -- close) and callback(ok, err, filepath, hidden, renamed), hidden being whether its progress was, and renamed whether
--- filepath had to be another, as there's a file there now, and overwrite isn't set; on_pause() is called when it starts
--- or stops waiting for Wi-Fi, on_link_failed(url), where given, when the site fails to send the book, and
--- on_relink(failed_url, hidden), where given, asks for another link
+-- filepath had to be another, as there's a file there now, and overwrite isn't set. others() is every download there is
+-- (see hasRoom), and on_pause() is called when it starts or stops waiting for Wi-Fi, on_link_failed(url), where given,
+-- when the site fails to send the book, and on_relink(failed_url, hidden), where given, asks for another link
 function Transfer.new(fields)
     local transfer = setmetatable(fields, Transfer)
     transfer.state = Transfer.FINDING_LINK
@@ -374,6 +410,29 @@ local function sizeText(bytes, total, bare)
     return string.format(bare and "%.1f" or "%.1f MB", bytes / (1024 * 1024))
 end
 
+-- whether there's room for the rest of the book, once it's known how big it is, besides that of those there was room
+-- for before, as downloading more at once than there's room for would leave none of them whole
+function Transfer:hasRoom()
+    local free, storage = FileUtil.freeSpace(folderOf(self.part_path))
+    if not free then
+        return true
+    end
+    local wanted = self.total_size - FileUtil.getSize(self.part_path)
+    for __, other in pairs(self.others and self.others() or {}) do
+        if other ~= self and other.has_room and not other:isOver() then
+            if select(2, FileUtil.freeSpace(folderOf(other.part_path))) == storage then
+                free = free - math.max(0, other.total_size - FileUtil.getSize(other.part_path))
+            end
+        end
+    end
+    -- (all of it may have arrived already)
+    self.has_room = wanted <= 0 or wanted + FileUtil.MIN_ROOM <= free
+    if not self.has_room then
+        LogUtil.warn(string.format("no room for the %d bytes left of %q, with %d free", wanted, self.book.title, free))
+    end
+    return self.has_room
+end
+
 -- whether the site has only answered with an error for a while, counted like a stall (see poll)
 function Transfer:isBusyForLong()
     local status = self.quiet_polls > 0 and CurlUtil.getDownloadStatus(self.headers_file)
@@ -420,6 +479,13 @@ function Transfer:poll()
         self.total_size = CurlUtil.getDownloadSize(self.headers_file)
         if self.total_size then
             LogUtil.info("the file is", self.total_size, "bytes")
+            if not self:hasRoom() then
+                self.process:stop()
+                FileUtil.removeFile(part_path)
+                local why = _("there isn't enough room for it in %1, so make some or choose another folder")
+                self:finish(false, T(why, BD.dirpath(folderOf(part_path))))
+                return
+            end
         end
     end
     local total_size = self.total_size
@@ -548,7 +614,8 @@ function Transfer:poll()
         end
 
         -- (before making room by removing what arrived)
-        local storage_err = STORAGE_FAILURES[exit_code] and Transfer.cantSaveTo(part_path)
+        local tmp_dir = folderOf(self.headers_file)
+        local storage_err = STORAGE_FAILURES[exit_code] and storageError(part_path, tmp_dir, exit_code)
         FileUtil.removeFile(part_path)
         local err = storage_err
             or exit_code == 0 and _("download produced empty file")
@@ -575,11 +642,8 @@ function Transfer:poll()
                 bytes_downloaded or 0
             )
         )
-        local storage_err = Transfer.cantSaveTo(part_path)
+        local storage_err = storageError(part_path, folderOf(self.headers_file))
         FileUtil.removeFile(part_path)
-        if not storage_err and not FileUtil.checkWritableDir(self.headers_file:match("^.*/")) then
-            storage_err = _("KOReader's own storage is full, so make some room on it")
-        end
         self:finish(false, storage_err or _("download process ended unexpectedly"))
         return
     end

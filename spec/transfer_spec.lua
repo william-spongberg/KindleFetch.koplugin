@@ -394,8 +394,8 @@ describe("Transfer", function()
             dune:download("https://books.example/dune.epub")
         end)
 
-        local function saysFolderIs(what)
-            local err = "books can't be saved in " .. data_dir .. "/Books, as " .. what .. ", so choose another folder"
+        local function saysFolderIs(what, instead)
+            local err = string.format("books can't be saved in %s/Books, as %s, so %s", data_dir, what, instead)
             assert.are.same({ { ok = false, err = err } }, results)
         end
 
@@ -409,10 +409,35 @@ describe("Transfer", function()
                     return false
                 end
                 helper.runScheduled()
-                saysFolderIs("it's full")
+                saysFolderIs("it's full", "make some room or choose another folder")
                 assert.is_false(helper.exists(dune.part_path))
                 dune:download("https://books.example/dune.epub")
             end
+        end)
+
+        -- as it was removed, what had arrived of one leaves room again
+        it("says it's full to those that fail along with one that found it so", function()
+            for _, exit_code in ipairs({ 23, "", 18 }) do
+                results = {}
+                curlWrote(1000, exit_code, 2000)
+                require("util.backgroundprocess").isPidRunning = function()
+                    return false
+                end
+                dune.drops = 2
+                helper.runScheduled()
+                saysFolderIs("it's full", "make some room or choose another folder")
+                dune:download("https://books.example/dune.epub")
+            end
+            -- but not later
+            results = {}
+            local time = os.time
+            os.time = function()
+                return time() + 60
+            end
+            curlWrote(1000, "", 2000)
+            helper.runScheduled()
+            os.time = time
+            assert.are.equal("download process ended unexpectedly", results[1].err)
         end)
 
         it("says when KOReader's own storage is full", function()
@@ -433,7 +458,60 @@ describe("Transfer", function()
             helper.run("rm -r " .. helper.quote(data_dir .. "/Books"))
             helper.tick()
             assert.are.same({ 1001 }, killed)
-            saysFolderIs("it doesn't exist")
+            saysFolderIs("it doesn't exist", "choose another folder")
+        end)
+    end)
+
+    describe("when there isn't room for all of them", function()
+        local ROOM = 64 * 1024
+        local downloads
+
+        -- start downloading a book of 100000 bytes, the first 1000 of which have arrived
+        local function start(name)
+            local download = transfer()
+            download.filepath = data_dir .. "/" .. name .. ".epub"
+            download.part_path = download.filepath .. ".part"
+            download.others = function()
+                return downloads
+            end
+            downloads[name] = download
+            download:download("https://books.example/" .. name)
+            curlWrote(1000, "", 100000)
+            return download
+        end
+
+        before_each(function()
+            downloads = {}
+        end)
+
+        -- rather than all of them filling it up partway, and none being left
+        it("stops those there's none left for, as soon as it's known how big they are", function()
+            helper.state.free_space = 2 * 99000 + ROOM
+            local books = { start("Emma"), start("Persuasion"), start("Lady Susan") }
+            helper.tick()
+            assert.is_false(books[1]:isOver())
+            assert.is_false(books[2]:isOver())
+            assert.are.equal(Transfer.FAILED, books[3].state)
+            assert.are.same({
+                {
+                    ok = false,
+                    err = "there isn't enough room for it in " .. data_dir .. ", so make some or choose another folder",
+                },
+            }, results)
+            assert.is_false(helper.exists(books[3].part_path))
+            assert.are.same({ 1003 }, killed)
+        end)
+
+        it("goes on where it isn't known how much there is, or all of it has arrived", function()
+            start("Emma")
+            helper.tick()
+            assert.is_false(downloads["Emma"]:isOver())
+
+            helper.state.free_space = 0
+            start("Persuasion")
+            curlWrote(100000, 0)
+            helper.tick()
+            assert.are.equal(Transfer.DONE, downloads["Persuasion"].state)
         end)
     end)
 

@@ -108,6 +108,9 @@ function Downloader:_newTransfer(book, filepath, callback, status_text, hidden, 
         overwrite = overwrite,
         progress_widget = progress_widget,
         callback = callback,
+        others = function()
+            return self.active_downloads
+        end,
         on_over = function()
             self:untrack(book.id)
         end,

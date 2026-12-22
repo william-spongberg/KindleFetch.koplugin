@@ -1,13 +1,16 @@
 local StringUtil = require("util.stringutil")
 local lfs = require("libs/libkoreader-lfs")
 local LogUtil = require("util.logutil")
-local T = require("ffi/util").template
+local ffiutil = require("ffi/util")
+local T = ffiutil.template
 local _ = require("gettext")
 
 local FileUtil = {}
 
 -- how many bytes there has to be room for in a folder that's saved in (see checkWritableDir)
-local MIN_ROOM = 64 * 1024
+FileUtil.MIN_ROOM = 64 * 1024
+-- why a folder can't be saved in when there's no room for even that
+FileUtil.FULL = _("it's full")
 
 -- return the size in bytes of the file at path, or 0 if it doesn't exist / can't be opened yet
 function FileUtil.getSize(path)
@@ -139,14 +142,25 @@ function FileUtil.checkWritableDir(path)
     local check_path = path .. "/.kindlefetch_write_check"
     local ok, err = FileUtil.writeFile(check_path, "")
     -- (an empty file can be written even when it's full)
-    local has_room = ok and FileUtil.writeFile(check_path, string.rep("\0", MIN_ROOM))
+    local has_room = ok and FileUtil.writeFile(check_path, string.rep("\0", FileUtil.MIN_ROOM))
     FileUtil.removeFile(check_path)
     if not ok then
         return nil, T(_("it can't be written to (%1)"), tostring(err))
     elseif not has_room then
-        return nil, _("it's full")
+        return nil, FileUtil.FULL
     end
     return true
+end
+
+-- how many bytes there's room for in a folder, and which storage it's on, or nil where that isn't known
+function FileUtil.freeSpace(path)
+    if not FileUtil.isValidDirectory(path) then
+        return nil
+    end
+    local total, free = ffiutil.df(path)
+    if total and total > 0 then
+        return free, lfs.attributes(path, "dev")
+    end
 end
 
 -- the names in a folder (without . and ..), or nil and why not, as lfs.dir raises errors, which KOReader would exit on
