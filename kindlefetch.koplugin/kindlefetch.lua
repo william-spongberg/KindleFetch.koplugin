@@ -350,10 +350,7 @@ function KindleFetch:addToMainMenu(menu_items)
     -- in a book, more by its author, where it's known (see searchFor), after Search
     if self.ui.document then
         table.insert(menu_items.kindlefetch.sub_item_table, 2, {
-            text_func = function()
-                local author = firstAuthor(self.ui.doc_props)
-                return author and T(_("More by %1"), author) or _("More by this author")
-            end,
+            text = _("More by this author"),
             enabled_func = function()
                 return firstAuthor(self.ui.doc_props) ~= nil
             end,

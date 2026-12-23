@@ -2705,7 +2705,7 @@ describe("KindleFetch", function()
             }
             local menu_texts, items = menuTexts(reading)
             -- after Search
-            assert.are.equal("More by Frank Herbert", menu_texts[2])
+            assert.are.equal("More by this author", menu_texts[2])
             items[2].callback()
             assert.are.equal("Frank Herbert", helper.lastShown().input)
 
