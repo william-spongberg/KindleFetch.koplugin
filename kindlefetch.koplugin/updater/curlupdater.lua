@@ -171,7 +171,7 @@ local function updateCurl()
 end
 
 -- prompt for curl update
-local function promptCurlUpdate(current_version, min_version)
+local function promptCurlUpdate(current_version, min_version, unasked)
     local message = T(
         _(
             "curl v%1 is installed.\nMinimum required: v%2\n\nUntil curl is updated, searches are slower and can't be "
@@ -219,7 +219,8 @@ local function promptCurlUpdate(current_version, min_version)
         },
     }
 
-    SecondTap.show(confirm_dialog)
+    local show = unasked and SecondTap.showUnasked or SecondTap.show
+    show(confirm_dialog)
 end
 
 -- check curl is at least MIN_VERSION, offering to update it, once turned down only if asked to or there's a newer one
@@ -268,7 +269,7 @@ function CurlUpdater.checkVersion(user_requested)
     end
 
     LogUtil.warn("curl", current_version_str, "is older than", MIN_VERSION .. ", asking to update it")
-    return promptCurlUpdate(current_version_str, MIN_VERSION)
+    return promptCurlUpdate(current_version_str, MIN_VERSION, not user_requested)
 end
 
 return CurlUpdater

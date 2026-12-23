@@ -54,6 +54,8 @@ describe("CurlUpdater", function()
             assert.matches("curl v7.68.0 is installed.\nMinimum required: v8.21.0", dialog.input, 1, true)
             -- saying what it's needed for
             assert.matches("searches are slower", dialog.input, 1, true)
+            -- ignoring a tap meant for the page being read
+            assert.are.equal(1, helper.state.input_inhibited)
         end)
 
         it("closes the offer on Back or a tap outside, without turning it down", function()

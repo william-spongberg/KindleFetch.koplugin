@@ -30,4 +30,12 @@ function SecondTap.show(dialog)
     UIManager:show(dialog)
 end
 
+-- show a dialog nobody asked for just now, ignoring taps for a moment, as one meant for the page being read, or typing,
+-- would answer it
+function SecondTap.showUnasked(dialog)
+    SecondTap.show(dialog)
+    UIManager:forceRePaint()
+    Device.input:inhibitInputUntil(1)
+end
+
 return SecondTap

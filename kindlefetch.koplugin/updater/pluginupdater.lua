@@ -472,7 +472,8 @@ local function install(version_str, failed, on_installed)
 end
 
 -- ask whether to install a release, in message, which has its notes, so it can be scrolled. each button closes it first
-local function askToInstall(title, message, decline_text, on_declined, install_text, on_accepted)
+-- (unasked: it opens by itself, see SecondTap.showUnasked)
+local function askToInstall(title, message, decline_text, on_declined, install_text, on_accepted, unasked)
     LogUtil.debug("asking:", message)
     local confirm_dialog
     local function button(text, callback)
@@ -496,7 +497,8 @@ local function askToInstall(title, message, decline_text, on_declined, install_t
         end,
         buttons = { { button(decline_text, on_declined), button(install_text, on_accepted) } },
     }
-    SecondTap.show(confirm_dialog)
+    local show = unasked and SecondTap.showUnasked or SecondTap.show
+    show(confirm_dialog)
 end
 
 -- that a version is installed, but not running yet
@@ -524,7 +526,7 @@ local function askToRestart(text)
     UIManager:askForRestart(text)
 end
 
-local function promptPluginUpdate(installed_version, available_update)
+local function promptPluginUpdate(installed_version, available_update, unasked)
     local version_str = available_update.version.str
     askToInstall(
         _("Update Kindle Fetch?"),
@@ -537,6 +539,7 @@ local function promptPluginUpdate(installed_version, available_update)
             LogUtil.info("Kindle Fetch update declined")
             -- so this release isn't offered again every day, only when asked to check
             KindleFetchSettings:setSkippedVersion(version_str)
+            NotifyUtil.info(T(_("Kindle Fetch v%1 won't be offered again, unless you check for updates"), version_str))
         end,
         _("Update"),
         function()
@@ -546,7 +549,8 @@ local function promptPluginUpdate(installed_version, available_update)
                     T(_("Kindle Fetch has updated to v%1, which KOReader will use once it restarts."), version_str)
                 )
             end)
-        end
+        end,
+        unasked
     )
 end
 
@@ -631,7 +635,7 @@ function PluginUpdater.checkForUpdates(user_requested)
         end
 
         LogUtil.info("offering to update Kindle Fetch to", repo_update.version.str)
-        promptPluginUpdate(installed_version.str, repo_update)
+        promptPluginUpdate(installed_version.str, repo_update, not user_requested)
     end)
 end
 

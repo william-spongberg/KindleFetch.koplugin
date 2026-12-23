@@ -495,6 +495,15 @@ for _, layout in ipairs(LAYOUTS) do
                 assert.are_not.equal(prompt, helper.lastShown())
             end)
 
+            -- as one turning a page skipped the version, or installed it
+            it("ignores taps for a moment as it's offered by itself, but not when asked for", function()
+                latestRelease("v0.4")
+                checkForUpdates(true)
+                assert.is_nil(helper.state.input_inhibited)
+                checkForUpdates(false)
+                assert.are.equal(1, helper.state.input_inhibited)
+            end)
+
             describe("once an update is turned down", function()
                 before_each(function()
                     latestRelease("v0.4")
@@ -505,22 +514,24 @@ for _, layout in ipairs(LAYOUTS) do
                 it("doesn't offer that release again", function()
                     assert.are.equal("0.4", Settings:getSkippedVersion())
 
+                    -- which a tap meant for something else can do too
+                    local said = "Kindle Fetch v0.4 won't be offered again, unless you check for updates"
+                    assert.are.equal(said, helper.lastShown().text)
+                    local shown = #helper.state.shown
                     checkForUpdates(false)
-                    assert.are.equal(1, #helper.state.shown)
+                    assert.are.equal(shown, #helper.state.shown)
                     assert.matches("was turned down before", helper.logged("info", "^KindleFetch 0.4"))
                 end)
 
                 it("offers it again when the user asks to check for updates", function()
                     checkForUpdates(true)
-                    assert.are.equal(2, #helper.state.shown)
-                    assert.matches("New version available: v0.4", helper.state.shown[2].input, 1, true)
+                    assert.matches("New version available: v0.4", helper.lastShown().input, 1, true)
                 end)
 
                 it("offers the release after it", function()
                     latestRelease("v0.5")
                     checkForUpdates(false)
-                    assert.are.equal(2, #helper.state.shown)
-                    assert.matches("New version available: v0.5", helper.state.shown[2].input, 1, true)
+                    assert.matches("New version available: v0.5", helper.lastShown().input, 1, true)
                 end)
             end)
         end)
