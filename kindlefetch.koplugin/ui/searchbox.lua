@@ -136,7 +136,8 @@ end
 
 -- the search box for sources, or those ticked last, with query where given, searching through plugin
 function SearchBox.new(plugin, query, sources)
-    local box = setmetatable({ plugin = plugin, sources = {} }, SearchBox)
+    -- (those given, as by a site's gesture, are only for this box, so the ones ticked in it aren't kept for the next)
+    local box = setmetatable({ plugin = plugin, sources = {}, keeps_sources = sources == nil }, SearchBox)
     local chosen = sources or KindleFetchSettings:getSearchSources()
     local offered = MultiSearch.sources()
     box.offered = offered
@@ -244,7 +245,8 @@ function SearchBox:showList(dialog)
     SecondTap.show(dialog)
 end
 
--- tick the sites searched from now on (Z-Library only once logged into, logging in on ticking), keeping at least one
+-- tick the sites searched from now on, or by this box where it was given some (Z-Library only once logged into, logging
+-- in on ticking), keeping at least one
 -- on_search, if given, is called by a Search button beneath them, where there's a search to do again
 function SearchBox:chooseSites(on_search)
     local box = self
@@ -267,10 +269,12 @@ function SearchBox:chooseSites(on_search)
             end
         end
         box.sources = sources
-        LogUtil.info("searching", table.concat(sources, ", "), "from now on")
-        local saved, err = KindleFetchSettings:setSearchSources(sources)
-        if not saved then
-            NotifyUtil.error(err)
+        LogUtil.info("searching", table.concat(sources, ", "), box.keeps_sources and "from now on" or "for now")
+        if box.keeps_sources then
+            local saved, err = KindleFetchSettings:setSearchSources(sources)
+            if not saved then
+                NotifyUtil.error(err)
+            end
         end
         box:updateSitesButton()
     end

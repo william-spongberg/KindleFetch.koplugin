@@ -106,6 +106,22 @@ describe("SearchBox", function()
         end)
     end)
 
+    -- which replaced the sites usually searched
+    it("keeps the sites ticked for the next search, but not in a box opened for one site", function()
+        local plugin = {
+            needsLogin = function()
+                return false
+            end,
+        }
+        local box = SearchBox.new(plugin, nil, { "gutenberg" })
+        tapSite(box, "libgen")
+        assert.are.same({ "libgen", "gutenberg" }, box:sitesToSearch())
+        assert.are.same({ "libgen" }, chosen)
+
+        tapSite(SearchBox.new(plugin), "gutenberg")
+        assert.are.same({ "libgen", "gutenberg" }, chosen)
+    end)
+
     -- which landed beside the box, closing it with what was typed in it
     it("ignores a second tap on what closes a list over it", function()
         require("ui/widget/buttondialog").handleEvent = function(self)
