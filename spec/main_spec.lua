@@ -466,8 +466,9 @@ describe("KindleFetch", function()
                 table.insert(downloads_shown, id)
                 return true
             end,
-            downloadBook = function(_, download_book, filepath, callback, open_existing)
+            downloadBook = function(_, download_book, filepath, callback, open_existing, missing_folder)
                 table.insert(downloads, {
+                    missing_folder = missing_folder,
                     book = download_book,
                     filepath = filepath,
                     callback = callback,
@@ -3411,6 +3412,7 @@ describe("KindleFetch", function()
 
         before_each(function()
             search_results[1] = { { book("Dune"), book("AC/DC", "pdf") } }
+            helper.state.fs["/mnt/us/novels"] = "directory"
             plugin = openUI()
             search(plugin, "dune")
         end)
@@ -3780,6 +3782,18 @@ describe("KindleFetch", function()
             try_again.callback()
             assert.are.equal(2, #downloads)
             assert.are.equal(downloads[1].book, downloads[2].book)
+        end)
+
+        -- which it was tried in over and over, as nothing said it was gone until then
+        it("tries again with the settings' folder where the one it was for is gone", function()
+            plugin:downloadBook(book("Emma"), "/gone")
+            assert.are.equal("/mnt/us/documents/Emma.epub", downloads[1].filepath)
+            assert.are.equal("/gone", downloads[1].missing_folder)
+
+            helper.state.fs["/mnt/us/elsewhere"] = "directory"
+            plugin:downloadBook(book("Emma"), "/mnt/us/elsewhere")
+            assert.are.equal("/mnt/us/elsewhere/Emma.epub", downloads[2].filepath)
+            assert.is_nil(downloads[2].missing_folder)
         end)
 
         -- which covered the list, and said no more than it does

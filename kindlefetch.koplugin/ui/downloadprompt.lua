@@ -77,7 +77,8 @@ local function ignoreSecondTap()
 end
 
 -- on_download is called with the path chosen, and on_read, where given, with a book's that's there already
-function DownloadPrompt.new(book, filepath, on_download, on_read)
+-- missing_folder, where given, is one that can't be found, which filepath is instead of
+function DownloadPrompt.new(book, filepath, on_download, on_read, missing_folder)
     local self = setmetatable({}, DownloadPrompt)
 
     LogUtil.debug("params given to DownloadPrompt", book.title, filepath)
@@ -86,6 +87,7 @@ function DownloadPrompt.new(book, filepath, on_download, on_read)
     self.filepath = filepath
     self.on_download = on_download
     self.on_read = on_read
+    self.missing_folder = missing_folder
     self.fullscreen_cover_shown = false
 
     -- wrap everything to handle outside taps
@@ -522,7 +524,7 @@ function DownloadPrompt:buildContent()
             width = self.content_width,
             face = LABEL_FACE,
             text = self:folderLabel(),
-            fgcolor = self:hasMissingFolder() and Blitbuffer.COLOR_BLACK or LABEL_COLOR,
+            fgcolor = self:missingFolder() and Blitbuffer.COLOR_BLACK or LABEL_COLOR,
         },
         VerticalSpan:new {
             width = Size.padding.small,
@@ -544,13 +546,16 @@ function DownloadPrompt:filename()
     return self.filepath:match("([^/]+)$") or ""
 end
 
--- what's said above the folder, and why it isn't the one chosen in the settings, where that can't be found
-function DownloadPrompt:hasMissingFolder()
-    return KindleFetchSettings:getMissingDownloadDir() and self:folder() == KindleFetchSettings:getDownloadDir()
+-- what's said above the folder, and why it isn't the one chosen, here or in the settings, where that can't be found
+function DownloadPrompt:missingFolder()
+    return self:folder() == KindleFetchSettings:getDownloadDir()
+            and (self.missing_folder or KindleFetchSettings:getMissingDownloadDir())
+        or nil
 end
 function DownloadPrompt:folderLabel()
-    if self:hasMissingFolder() then
-        return T(_("%1 can't be found, so download to"), BD.dirpath(KindleFetchSettings:getMissingDownloadDir()))
+    local missing_folder = self:missingFolder()
+    if missing_folder then
+        return T(_("%1 can't be found, so download to"), BD.dirpath(missing_folder))
     end
     return _("Download to")
 end

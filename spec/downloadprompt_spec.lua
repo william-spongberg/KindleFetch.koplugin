@@ -320,6 +320,15 @@ describe("DownloadPrompt", function()
         assert.are.equal("Download to", prompt:folderLabel())
     end)
 
+    it("says when the folder it was to be downloaded to again can't be found, until another's chosen", function()
+        local folder = helper.tmpdir("books")
+        require("settings.settings"):setDownloadDir(folder)
+        local prompt = DownloadPrompt.new(book, folder .. "/Dune.epub", function() end, nil, "/gone")
+        assert.are.equal("/gone can't be found, so download to", prompt:folderLabel())
+        prompt.filepath = helper.tmpdir("others") .. "/Dune.epub"
+        assert.are.equal("Download to", prompt:folderLabel())
+    end)
+
     it("names the book safely for the folder chosen", function()
         local folders = {}
         require("util").getSafeFilename = function(name, folder)

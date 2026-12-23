@@ -1349,6 +1349,9 @@ function KindleFetch:downloadBook(book, folder)
         return
     end
 
+    -- to the settings' folder instead of one that's gone, as where it was renamed while the book was downloading to it
+    local missing_folder = folder and not FileUtil.isValidDirectory(folder) and folder or nil
+    folder = not missing_folder and folder or nil
     local filepath = not folder and Downloader:downloadedTo(book.id)
         or Book.path(book, folder or KindleFetchSettings:getDownloadDir())
     local title = book.display_title or book.title
@@ -1410,7 +1413,7 @@ function KindleFetch:downloadBook(book, folder)
     end, function(existing_filepath)
         -- the book is already there, and was chosen to be read rather than downloaded again
         self:openBook(existing_filepath)
-    end)
+    end, missing_folder)
 end
 
 return KindleFetch

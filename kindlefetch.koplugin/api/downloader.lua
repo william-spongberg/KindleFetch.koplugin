@@ -291,7 +291,8 @@ end
 
 -- callback is given whether it downloaded, why not, where to (the path chosen, if it didn't), and whether it was hidden
 -- and renamed; open_existing, if given, the path of a book already there, to read rather than download again
-function Downloader:downloadBook(book, filepath, callback, open_existing)
+-- missing_folder, where given, is one that can't be found, which filepath is instead of
+function Downloader:downloadBook(book, filepath, callback, open_existing, missing_folder)
     callback = callback or function() end
 
     -- show the progress of a book that is already downloading, in case it was hidden
@@ -359,7 +360,7 @@ function Downloader:downloadBook(book, filepath, callback, open_existing)
             flush_events_on_show = true,
         }
         SecondTap.show(question)
-    end, open_existing)
+    end, open_existing, missing_folder)
 
     prompt:show()
 end
