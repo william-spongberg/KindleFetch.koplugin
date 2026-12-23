@@ -79,7 +79,7 @@ describe("Diagnostics", function()
 
             assert.matches("^Kindle Fetch 0.8 on KOReader .*, curl 8.21.0\n", report)
             assert.matches("\nTime: %d%d%d%d%-%d%d%-%d%d %d%d:%d%d", report)
-            assert.matches("\nFetching with: curl\n", report)
+            assert.matches("\nWi-Fi: on, connected\nHTTP proxy: off\nFetching with: curl\n", report, 1, true)
             assert.matches("\nDownload folder: [^\n]+\n", report)
             -- the ones known when it was written, as none have been looked up
             assert.matches("\nLibrary Genesis mirrors: https://libgen.vg, ", report, 1, true)
@@ -234,6 +234,29 @@ describe("Diagnostics", function()
             assert.is_truthy(helper.logged("info", "^tested the connection: open%-slum.org answered"))
             -- with the message saying it was testing closed
             assert.is_nil(helper.state.trap_widget)
+        end)
+
+        it("looks names up with encrypted DNS first, where that's on, as no site can be found without it", function()
+            Settings:setEncryptedDns(true)
+            answers["https://1.1.1.1/dns-query"] = { nil, "HTTP error response", 400 }
+            Diagnostics.testConnection()
+            assert.are.equal("https://1.1.1.1/dns-query", asked[1])
+            assert.matches("\n  Encrypted DNS answered (HTTP 400)\n", viewer().text, 1, true)
+        end)
+
+        -- which said that none of the sites could be found, as if they were blocked
+        it("offers to turn Wi-Fi on first, where it's off", function()
+            local network = require("ui/network/manager")
+            network.connected, network.wifi_on = false, false
+            local waiting
+            network.runWhenConnected = function(_, fn)
+                waiting = fn
+            end
+            Diagnostics.testConnection()
+            assert.are.same({}, asked)
+            waiting()
+            assert.is_true(#asked > 0)
+            assert.matches("\nWi-Fi: off, not connected\n", Diagnostics.report(), 1, true)
         end)
 
         it("asks each library's catalogue, saying how it went by the library's name", function()

@@ -372,12 +372,12 @@ function CurlUtil.enableParallel(curl_cmd, max_parallel)
 end
 
 -- DNS over HTTPS for curl to look sites' names up with: Cloudflare's, by its address, so the network's DNS isn't asked
-local DOH_URL = "https://1.1.1.1/dns-query"
+CurlUtil.DOH_URL = "https://1.1.1.1/dns-query"
 
 -- curl_cmd with DNS over HTTPS where the request is to go with it (see Request) and curl can
 function CurlUtil.applyEncryptedDns(curl_cmd, request)
     if request.encrypted_dns and CurlVersion.canUseEncryptedDns() then
-        return string.format("%s --doh-url %s", curl_cmd, DOH_URL)
+        return string.format("%s --doh-url %s", curl_cmd, CurlUtil.DOH_URL)
     end
     return curl_cmd
 end

@@ -1,13 +1,16 @@
 local Device = require("device")
 local DataStorage = require("datastorage")
 local UIManager = require("ui/uimanager")
+local NetworkMgr = require("ui/network/manager")
 local TextViewer = require("ui/widget/textviewer")
 local KindleFetchSettings = require("settings.settings")
 local UrlApi = require("api.urlapi")
 local ZlibAccount = require("api.zlibaccount")
 local BackgroundTask = require("ui.backgroundtask")
+local Connection = require("ui.connection")
 local SecondTap = require("ui.secondtap")
 local CurlVersion = require("util.curlversion")
+local CurlUtil = require("util.curlutil")
 local HttpUtil = require("util.httputil")
 local FileUtil = require("util.fileutil")
 local LogUtil = require("util.logutil")
@@ -82,6 +85,9 @@ function Diagnostics.report(tested)
     end
 
     add("Time", os.date("%Y-%m-%d %H:%M") .. " (secure connections fail when it's far off)")
+    add("Wi-Fi", onOff(NetworkMgr:isWifiOn()) .. (NetworkMgr:isConnected() and ", connected" or ", not connected"))
+    -- (not its address, which can have a password in it)
+    add("HTTP proxy", onOff(ProxyUtil.get() ~= nil))
     add("Fetching with", CurlVersion.canFetch() and "curl" or "KOReader's own HTTP, as curl can't")
     local folder = KindleFetchSettings:getDownloadDir()
     local writable, err = FileUtil.checkWritableDir(folder)
@@ -191,6 +197,10 @@ local function sitesToTest()
     local function add(url, name, opts)
         table.insert(sites, { url = url, name = name or LogUtil.site(url), opts = opts })
     end
+    -- which none of the others can be found without
+    if KindleFetchSettings:getEncryptedDns() and CurlVersion.canUseEncryptedDns() then
+        add(CurlUtil.DOH_URL, "Encrypted DNS")
+    end
     for __, url in ipairs(UrlApi.LIBGEN_PAGES) do
         add(url)
     end
@@ -227,13 +237,16 @@ local function result(site, body, err, status, final_url, another)
 end
 
 -- test each site (see sitesToTest) without holding KOReader up, then report how it went, or on Cancel how it did so far
-function Diagnostics.testConnection()
+local function testSites()
     local text = _("Testing the connection to the sites Kindle Fetch uses...")
     BackgroundTask.withMessage("testing the connection", text, function()
         local results = {}
         -- whether any site answered itself, and whether something else answered for any
         local itself, redirected = false, false
-        for __, site in ipairs(sitesToTest()) do
+        local sites = sitesToTest()
+        for index, site in ipairs(sites) do
+            -- (as it can take minutes where nothing answers)
+            HttpUtil.sayStatus(T(_("%1 (%2 of %3)"), site.name, index, #sites))
             local body, err, status, final_url = HttpUtil.getBody(site.url, site.opts)
             if err == HttpUtil.CANCELLED then
                 LogUtil.info("the connection test was called off at", site.name)
@@ -254,6 +267,11 @@ function Diagnostics.testConnection()
         LogUtil.info("tested the connection:", table.concat(results, "; "))
         Diagnostics.show(results)
     end)
+end
+
+-- test the connection (see testSites) once Wi-Fi is on, as every site would only say it can't be found
+function Diagnostics.testConnection()
+    Connection.run(testSites)
 end
 
 return Diagnostics
