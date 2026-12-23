@@ -49,7 +49,7 @@ local update_check_scheduled = false
 local version_checked = false
 -- and only check for updates automatically once a day, in seconds
 local UPDATE_CHECK_INTERVAL = 24 * 60 * 60
--- the most of what's highlighted in a book that's searched for (see searchFor), as a whole paragraph can't be
+-- the most of what's highlighted in a book, or pasted, that's searched for (see tidyQuery), as a paragraph can't be
 local MAX_QUERY_LENGTH = 100
 -- the plugin for the file manager or book opened last, for the buttons added to KOReader's dialogs once a session
 local latest
@@ -481,9 +481,9 @@ function KindleFetch:addToHighlightDialog()
     end)
 end
 
--- open the search box with query in it, on one line, cut short where long (see MAX_QUERY_LENGTH)
-function KindleFetch:searchFor(query)
-    query = StringUtil.trim(query or ""):gsub("%s+", " ")
+-- text as it's searched for: on one line, cut short where long (see MAX_QUERY_LENGTH)
+local function tidyQuery(text)
+    local query = StringUtil.trim(text or ""):gsub("%s+", " ")
     if #query > MAX_QUERY_LENGTH then
         -- at a space, or else between characters rather than partway through one (whose next byte carries on from it)
         local start = query:sub(1, MAX_QUERY_LENGTH)
@@ -492,6 +492,12 @@ function KindleFetch:searchFor(query)
         end
         query = start:match("^(.*%S)%s") or start
     end
+    return query
+end
+
+-- open the search box with query in it (see tidyQuery)
+function KindleFetch:searchFor(query)
+    query = tidyQuery(query)
     if query == "" then
         return
     end
@@ -519,13 +525,17 @@ function KindleFetch:changeSites()
 end
 
 function KindleFetch:performSearch()
-    local query = StringUtil.trim(self.search_box:getInputText())
+    local query = tidyQuery(self.search_box:getInputText())
     if query == "" then
         -- (keeping the keyboard, to type one)
         NotifyUtil.info(_("Enter a search term first"))
         return
     end
     self.search_box:onCloseKeyboard()
+    -- (as whether it's still wanted goes by what's in the box, see whileWanted)
+    if query ~= self.search_box:getInputText() then
+        self.search_box:setInputText(query, nil, false)
+    end
 
     local sources = self:sitesToSearch()
     -- as when the only library ticked has been removed since

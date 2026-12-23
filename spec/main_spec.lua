@@ -2495,6 +2495,20 @@ describe("KindleFetch", function()
             assert.are.equal("a" .. string.rep("é", 49), plugin.search_box.input)
         end)
 
+        -- which pushed the message's Cancel off the screen, and how many books were found out of the results' title
+        it("searches for what's typed or pasted as it does what's highlighted, on one line and cut short", function()
+            search_results[1] = { { book("Dune") } }
+            local plugin = openUI()
+            search(plugin, "  the spice\n\nmust   flow " .. string.rep("and flow ", 60))
+            local query = plugin.search_box.input_text
+            assert.are.equal("the spice must flow and flow", query:sub(1, 28))
+            assert.is_true(#query <= 100)
+            assert.are.same({ { query, 1 } }, searches)
+            local title = menus[1].title
+            assert.are.equal("… · 1 book", title:sub(-#"… · 1 book"))
+            assert.is_true(#title < 80)
+        end)
+
         it("doesn't search for nothing", function()
             openUI():searchFor(" \n ")
             assert.are.equal(0, #helper.state.shown)

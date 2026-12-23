@@ -88,17 +88,21 @@ function ResultsView:menuItems()
     return menu_items
 end
 
+-- how many letters of the query there's room for in the title, with how many books there are after it
+local MAX_QUERY_WIDTH = 60
+
 -- the query and how many books were found, for the top of the results, and how many are shown, where only some are
 function ResultsView:title()
     local session = self.session
     local count = #session.books
+    local query = BD.auto(StringUtil.shorten(session.query, MAX_QUERY_WIDTH))
     if session:isFiltering() then
-        return T(_("%1 · %2 of %3 books"), BD.auto(session.query), session:countShown(), count)
+        return T(_("%1 · %2 of %3 books"), query, session:countShown(), count)
     end
     -- there may be more to load, or still to come
     local more = session:hasMore() or self.plugin.search and not self.plugin.search:isDone()
     local found = more and T(_("%1+ books"), count) or T(StringUtil.plural("1 book", "%1 books", count), count)
-    return string.format("%s · %s", BD.auto(session.query), found)
+    return string.format("%s · %s", query, found)
 end
 
 -- show the books, returning the menu
@@ -109,7 +113,7 @@ function ResultsView:show()
     local menu
     menu = FullScreenMenu.new(MenuClass, {
         title = self:title(),
-        -- rather than cutting a long search short
+        -- rather than cutting how many books there are short
         title_shrink_font_to_fit = true,
         -- what can be done with the books found (see showMenu)
         title_bar_left_icon = "appbar.menu",
