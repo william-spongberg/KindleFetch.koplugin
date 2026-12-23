@@ -1245,6 +1245,16 @@ function KindleFetch:bookButtons(filepath, close)
     return row
 end
 
+-- have the results open mark what's been downloaded since
+function KindleFetch:markDownloaded()
+    if self.session then
+        self.session:forgetDownloaded()
+    end
+    if self.books_menu and not self.books_menu.closed then
+        self.books_menu:updateItems()
+    end
+end
+
 -- say why a book didn't download to folder, offering what fixes it, then downloading it there again (see ErrorFixes),
 -- or ask which of the several books in it to download there
 function KindleFetch:sayFailedDownload(book, err, folder)
@@ -1283,13 +1293,8 @@ function KindleFetch:downloadBook(book, folder)
         if ok then
             LogUtil.debug("downloaded book to", saved_filepath)
             Downloader:addFinished(book, saved_filepath)
-            -- so it's marked as downloaded in the results behind
-            if self.session then
-                self.session:forgetDownloaded()
-            end
-            if self.books_menu and not self.books_menu.closed then
-                self.books_menu:updateItems()
-            end
+            -- so it's marked as downloaded in the results, which another copy may have where a book has opened since
+            latest:markDownloaded()
             -- and listed in the file browser, which didn't show it until it was left and gone back to
             local FileManager = require("apps/filemanager/filemanager")
             if FileManager.instance then

@@ -3293,6 +3293,19 @@ describe("KindleFetch", function()
             assert.is_true(menus[1].is_downloaded(book("Dune")))
         end)
 
+        -- as KOReader makes another copy of the plugin for each book opened, which it wasn't marked in
+        it("marks a book in the results open now, where its download began before a book was opened", function()
+            selectBook("Dune")
+            search_results[2] = { { book("Dune") } }
+            search(openUI(), "dune")
+            assert.is_false(menus[2].is_downloaded(book("Dune")))
+            helper.state.fs["/mnt/us/documents/Dune.epub"] = "file"
+            downloads[1].callback(true, nil, "/mnt/us/documents/Dune.epub", true)
+
+            assert.are.equal(1, menus[2].redrawn)
+            assert.is_true(menus[2].is_downloaded(book("Dune")))
+        end)
+
         it("downloads the selected book into the download folder", function()
             selectBook("Dune")
             assert.are.equal("Dune", downloads[1].book.title)
