@@ -96,12 +96,16 @@ function SearchSession:forgetDownloaded()
     self.downloaded = {}
 end
 
--- whether it's shown: having the text looked for (see filter), and not only values hidden (see hidden), but for
--- the filter's given as except
+-- whether it's shown: having each word of the text looked for (see filter), and not only values hidden (see hidden),
+-- but for the filter's given as except
 function SearchSession:isShown(book, except)
-    local filter = self.filter and StringUtil.lower(self.filter)
-    if filter and not StringUtil.lower(self:bookItemText(book)):find(filter, 1, true) then
-        return false
+    if self.filter then
+        local text = StringUtil.plain(self:bookItemText(book))
+        for word in StringUtil.plain(self.filter):gmatch("%S+") do
+            if not text:find(word, 1, true) then
+                return false
+            end
+        end
     end
     return BookFilter.isShown(book, self.hidden, function(b)
         return self:isDownloaded(b)

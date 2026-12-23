@@ -88,6 +88,58 @@ function StringUtil.lower(text)
     return require("ffi/utf8proc").lowercase(util.fixUtf8(text, "?"))
 end
 
+-- the letters without their accents, by those with them, and quotes and apostrophes as they're typed
+local PLAIN = {}
+for plain, accented in pairs({
+    a = "àáâãäåāăąǎạảấầẩẫậắằẳẵặ",
+    c = "çćĉċč",
+    d = "ďđ",
+    e = "èéêëēĕėęěẹẻẽếềểễệ",
+    g = "ĝğġģ",
+    h = "ĥħ",
+    i = "ìíîïĩīĭįıỉị",
+    j = "ĵ",
+    k = "ķ",
+    l = "ĺļľŀł",
+    n = "ñńņň",
+    o = "òóôõöøōŏőǒọỏốồổỗộơớờởỡợ",
+    r = "ŕŗř",
+    s = "śŝşšș",
+    t = "ţťŧț",
+    u = "ùúûüũūŭůűųǔụủưứừửữự",
+    w = "ŵ",
+    y = "ýÿŷỳỵỷỹ",
+    z = "źżž",
+    ae = "æ",
+    oe = "œ",
+    ss = "ß",
+    ["е"] = "ё",
+    ["α"] = "ά",
+    ["ε"] = "έ",
+    ["η"] = "ή",
+    ["ι"] = "ίϊΐ",
+    ["ο"] = "ό",
+    ["υ"] = "ύϋΰ",
+    ["ω"] = "ώ",
+    ["'"] = "‘’ʼ",
+    ['"'] = "“”„",
+}) do
+    for char in accented:gmatch("[\194-\244][\128-\191]+") do
+        PLAIN[char] = plain
+    end
+end
+
+-- text to look for, or in, however it's typed: in small letters, without accents (also those that are characters of
+-- their own, as files from a Mac have them)
+function StringUtil.plain(text)
+    return (
+        StringUtil.lower(text)
+            :gsub("\204[\128-\191]", "")
+            :gsub("\205[\128-\175]", "")
+            :gsub("[\194-\244][\128-\191]+", PLAIN)
+    )
+end
+
 function StringUtil.convertHtmlToText(text)
     if not StringUtil.assertValidString(text) then
         return ""

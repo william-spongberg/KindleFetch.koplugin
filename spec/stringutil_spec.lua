@@ -51,6 +51,21 @@ describe("StringUtil", function()
         end
     end)
 
+    it("makes text plain to look for it however it's typed", function()
+        for text, plain in pairs({
+            ["Emily Brontë"] = "emily bronte",
+            ["Les Misérables"] = "les miserables",
+            -- as files from a Mac have it, with the accent as a character of its own
+            ["Mise\u{301}rables"] = "miserables",
+            ["Don’t Look “Now”"] = 'don\'t look "now"',
+            ["Nguyễn, æsop & Weiß"] = "nguyen, aesop & weiss",
+            ["ёлка"] = "елка",
+            ["三体"] = "三体",
+        }) do
+            assert.are.equal(plain, StringUtil.plain(text))
+        end
+    end)
+
     it("collapses repeated whitespace, dots and dashes", function()
         assert.are.equal("a b c", StringUtil.collapseWhitespace("a  \t b\n\nc"))
         assert.are.equal("a.b.c", StringUtil.collapseDots("a...b..c"))

@@ -185,7 +185,7 @@ function ResultsView:showFromFirst()
     end
 end
 
--- show only the books with text in their title, authors or file type, whatever its capitals, unless none have it
+-- show only the books with each word of text in their title, authors or file type, unless none have them
 function ResultsView:filterBooks(text)
     local session = self.session
     text = StringUtil.trim(text)
@@ -194,12 +194,13 @@ function ResultsView:filterBooks(text)
 
     local shown = session:countShown()
     if shown == 0 then
-        local hiding = BookFilter.isHiding(session.hidden)
+        local none = BookFilter.isHiding(session.hidden) and _("None of the books shown have “%1” in them.")
+            or self.plugin.search and not self.plugin.search:isDone() and _(
+                "None of the books found so far have “%1” in them."
+            )
+            or _("None of the books found have “%1” in them.")
         session.filter = previous
-        NotifyUtil.message(
-            hiding and T(_("None of the books shown have “%1” in them."), BD.auto(text))
-                or T(_("None of the books found have “%1” in them."), BD.auto(text))
-        )
+        NotifyUtil.message(T(none, BD.auto(text)))
         return
     end
     LogUtil.info(string.format("showing %d of the %d books found, looking for %q", shown, #session.books, text))

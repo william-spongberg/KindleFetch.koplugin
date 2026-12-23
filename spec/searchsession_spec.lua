@@ -72,6 +72,23 @@ describe("SearchSession", function()
         assert.are.equal(2, session:countShown())
     end)
 
+    -- which it said weren't there while they were on the screen
+    it("shows the books with each word looked for, in any order, and with or without its accents", function()
+        local session = SearchSession.new("bronte", { "libgen" })
+        local wuthering_heights = book("1", "Wuthering Heights", "libgen")
+        wuthering_heights.authors, wuthering_heights.file_type = "Emily Brontë", "epub"
+        session:addBooks({ wuthering_heights })
+        for text, shown in pairs({
+            ["emily bronte"] = 1,
+            ["Brontë wuthering"] = 1,
+            ["heights epub"] = 1,
+            ["charlotte bronte"] = 0,
+        }) do
+            session.filter = text
+            assert.are.equal(shown, session:countShown())
+        end
+    end)
+
     it("can leave out a filter, to count what there'd be without it", function()
         local BookFilter = require("ui.bookfilter")
         local session = SearchSession.new("dune", { "libgen" })
