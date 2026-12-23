@@ -677,6 +677,12 @@ describe("KindleFetchSettings", function()
                 end)
             end
 
+            -- which left out books in it, with only English ticked
+            it("start as the phone or computer's too, where no language was chosen in KOReader", function()
+                require("gettext").current_lang = "it_IT"
+                assert.are.same({ "en", "it" }, loadIn(nil))
+            end)
+
             -- as every version since they could be chosen has saved them the first time it started
             it("stay as they are for those who had Kindle Fetch before, whether or not they chose them", function()
                 local path = data_dir .. "/settings/kindlefetch_settings.lua"

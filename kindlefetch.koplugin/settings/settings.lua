@@ -657,7 +657,8 @@ end
 
 -- the languages preferred on a new install: English, and KOReader's own (e.g. "pt_BR") where it's one of those offered
 local function firstLanguages()
-    local koreader_language = tostring(G_reader_settings:readSetting("language"))
+    -- (which it takes from the phone or computer until one is chosen)
+    local koreader_language = tostring(G_reader_settings:readSetting("language") or _.current_lang)
     local own = koreader_language:find("^zh_TW") and "zh-Hant"
         -- as sites say Norwegian, rather than which kind
         or koreader_language:find("^nb") and "no"
