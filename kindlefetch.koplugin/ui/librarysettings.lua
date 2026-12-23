@@ -283,9 +283,12 @@ function LibrarySettings.edit(library, on_changed, fields)
                     text = _("Save"),
                     is_enter_default = true,
                     callback = function()
+                        -- (closed first, as a Chinese keyboard keeps its suggestions in the name until then)
+                        dialog:onCloseKeyboard()
                         local typed = dialog:getFields()
                         local address, username, password = LibrarySettings.normalise(typed[2])
                         if not address then
+                            dialog:onShowKeyboard()
                             NotifyUtil.info(_("Enter the library's address, e.g. 192.168.1.10:8080"))
                             return
                         end

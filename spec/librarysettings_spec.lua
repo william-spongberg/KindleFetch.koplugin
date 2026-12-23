@@ -320,7 +320,8 @@ describe("LibrarySettings", function()
             LibrarySettings.edit(library, function()
                 changed = changed + 1
             end)
-            typeAndTap({ "Home" }, "Save")
+            -- (without what a Chinese keyboard suggests)
+            typeAndTap({ "Home[家…]" }, "Save")
 
             assert.are.equal(1, changed)
             assert.are.equal("Home", Settings:getLibraries()[1].name)

@@ -1191,6 +1191,14 @@ describe("KindleFetch", function()
             assert.are.equal(0, #searches)
         end)
 
+        -- which were searched for too
+        it("leaves out the suggestions a Chinese keyboard shows in the box", function()
+            local plugin = openUI()
+            search(plugin, "书[数树输属熟…]")
+            assert.are.equal("书", searches[1][1])
+            assert.are.equal("书", plugin.search_box.input_text)
+        end)
+
         it("searches the site the search box is for", function()
             search_results[1] = { { book("Emma") } }
             search(openUI(), "emma", "archive")
@@ -2915,7 +2923,8 @@ describe("KindleFetch", function()
             assert.is_true(helper.wasClosed(results_menu))
             local dialog = helper.lastShown()
             assert.is_true(dialog.keyboard_shown)
-            dialog.input_text = "huxley"
+            -- (without what a Chinese keyboard suggests)
+            dialog.input_text = "huxley[赫胥黎…]"
             button(dialog, "Look through").callback()
             assert.is_true(helper.wasClosed(dialog))
             assert.are.same({ "Brave New World", "Load more" }, itemTexts(menus[1]))

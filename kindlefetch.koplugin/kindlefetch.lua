@@ -537,13 +537,18 @@ function KindleFetch:changeSites()
 end
 
 function KindleFetch:performSearch()
+    -- (closed first, as a Chinese keyboard keeps its suggestions in the box until then)
+    local had_keyboard = self.search_box:isKeyboardVisible()
+    self.search_box:onCloseKeyboard()
     local query = tidyQuery(self.search_box:getInputText())
     if query == "" then
-        -- (keeping the keyboard, to type one)
+        -- (back, to type one)
+        if had_keyboard then
+            self.search_box:onShowKeyboard()
+        end
         NotifyUtil.info(_("Enter a search term first"))
         return
     end
-    self.search_box:onCloseKeyboard()
     -- (as whether it's still wanted goes by what's in the box, see whileWanted)
     if query ~= self.search_box:getInputText() then
         self.search_box:setInputText(query, nil, false)

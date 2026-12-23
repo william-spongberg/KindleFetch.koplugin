@@ -280,6 +280,8 @@ function ResultsView:askForFilter()
                     text = _("Look through"),
                     is_enter_default = true,
                     callback = function()
+                        -- (closed first, as a Chinese keyboard keeps its suggestions in the box until then)
+                        dialog:onCloseKeyboard()
                         local text = dialog:getInputText()
                         UIManager:close(dialog)
                         view:filterBooks(text)

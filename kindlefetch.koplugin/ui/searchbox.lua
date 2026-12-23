@@ -119,6 +119,8 @@ end
 function SearchBox:layOut(is_compact)
     local dialog = self.dialog
     local has_keyboard = dialog:isKeyboardVisible()
+    -- (closed first, as a Chinese keyboard keeps its suggestions in the box until then)
+    dialog:onCloseKeyboard()
     dialog.input = dialog:getInputText()
     dialog:onClose()
     dialog._input_widget:onCloseWidget()

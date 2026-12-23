@@ -533,10 +533,12 @@ local function createStubs(state)
                 self.cursor_at_end = cursor_at_start_or_end == false
             end
             o.onCloseKeyboard = function(self)
+                -- (a Chinese keyboard's suggestions, e.g. "书[数树]", go with it)
+                self.input_text = self.input_text and self.input_text:gsub("%[.*%]", "")
                 self.keyboard_closed = true
             end
             o.onShowKeyboard = function(self)
-                self.keyboard_shown = true
+                self.keyboard_shown, self.keyboard_closed = true, nil
             end
             o.isKeyboardVisible = function(self)
                 return self.keyboard_shown and not self.keyboard_closed
@@ -574,6 +576,13 @@ local function createStubs(state)
             end
             o.onShowKeyboard = function(self)
                 self.keyboard_shown = true
+            end
+            o.onCloseKeyboard = function(self)
+                -- (a Chinese keyboard's suggestions, e.g. "书[数树]", go with it)
+                for _, field in ipairs(self.fields) do
+                    field.text = field.text and field.text:gsub("%[.*%]", "")
+                end
+                self.keyboard_shown = false
             end
             return o
         end,
