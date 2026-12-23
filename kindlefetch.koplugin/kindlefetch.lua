@@ -233,6 +233,7 @@ function KindleFetch:init()
         clearCachesAfterUpdate()
         -- tidy up after the last session, which may have closed with downloads still running
         CurlUtil.removeLeftovers()
+        Downloader:allowSleepAfterCrash()
         PluginUpdater.removeKeptVersion()
     end
 

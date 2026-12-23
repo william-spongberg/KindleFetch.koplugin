@@ -417,6 +417,7 @@ describe("KindleFetch", function()
         helper.stub("apps/filemanager/filemanager", FileManager)
         helper.stub("apps/reader/readerui", ReaderUI)
         helper.stub("api.downloader", {
+            allowSleepAfterCrash = function() end,
             cancelAllDownloads = function()
                 cancelled_downloads = cancelled_downloads + 1
             end,

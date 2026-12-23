@@ -1973,6 +1973,29 @@ describe("Downloader", function()
             assert.is_false(PluginShare.pause_auto_suspend)
         end)
 
+        -- which its battery drained with, as nothing else undoes it until the Kindle restarts
+        it("but not after a crash, once KOReader starts again", function()
+            download()
+            Downloader:allowSleepAfterCrash()
+            assert.are.equal(1, #helper.state.lipc)
+
+            package.loaded["api.downloader"] = nil
+            local restarted = require("api.downloader")
+            restarted:allowSleepAfterCrash()
+            assert.are.equal("lipc-set-prop com.lab126.powerd preventScreenSaver 0", helper.state.lipc[2])
+            -- once
+            restarted:allowSleepAfterCrash()
+            assert.are.equal(2, #helper.state.lipc)
+        end)
+
+        it("leaving nothing to undo at the next start once books have downloaded", function()
+            download()
+            curlWrote(MB, 0)
+            helper.runScheduled()
+            Downloader:allowSleepAfterCrash()
+            assert.are.equal(2, #helper.state.lipc)
+        end)
+
         it("leaving a Kindle's screensaver to Keep alive, when that's keeping it awake", function()
             PluginShare.keepalive = true
             download()

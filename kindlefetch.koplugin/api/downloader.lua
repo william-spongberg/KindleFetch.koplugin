@@ -1,3 +1,4 @@
+local DataStorage = require("datastorage")
 local UIManager = require("ui/uimanager")
 local BD = require("ui/bidi")
 local NetworkMgr = require("ui/network/manager")
@@ -34,6 +35,13 @@ local MAX_GOES = 3
 -- how many downloads have been started this session, to list them in the order they were (see getActiveDownloads)
 local downloads_started = 0
 
+-- noted down while a Kindle's kept awake, as it stays so if KOReader crashes meanwhile (see allowSleepAfterCrash)
+local AWAKE_NOTE = DataStorage:getSettingsDir() .. "/kindlefetch_awake"
+
+local function preventScreenSaver(prevent)
+    os.execute("lipc-set-prop com.lab126.powerd preventScreenSaver " .. (prevent and 1 or 0))
+end
+
 -- keep the device from sleeping while books download, as that turns Wi-Fi off; each is put back unless changed since
 local awake
 local function keepAwake()
@@ -46,7 +54,8 @@ local function keepAwake()
     end
     PluginShare.pause_auto_suspend = true
     if Device:isKindle() and not PluginShare.keepalive then
-        os.execute("lipc-set-prop com.lab126.powerd preventScreenSaver 1")
+        FileUtil.writeFile(AWAKE_NOTE, "")
+        preventScreenSaver(true)
         awake.screensaver_prevented = true
     end
     LogUtil.info("keeping the device awake while books download")
@@ -61,11 +70,26 @@ local function allowSleep()
     if PluginShare.pause_auto_suspend == true then
         PluginShare.pause_auto_suspend = awake.pause_auto_suspend
     end
-    if awake.screensaver_prevented and not PluginShare.keepalive then
-        os.execute("lipc-set-prop com.lab126.powerd preventScreenSaver 0")
+    if awake.screensaver_prevented then
+        if not PluginShare.keepalive then
+            preventScreenSaver(false)
+        end
+        FileUtil.removeFile(AWAKE_NOTE)
     end
     awake = nil
     LogUtil.info("letting the device sleep again, as no books are downloading")
+end
+
+-- let a Kindle sleep again at the start, where KOReader crashed while it was kept awake
+function Downloader:allowSleepAfterCrash()
+    if awake or not FileUtil.isValidFile(AWAKE_NOTE) then
+        return
+    end
+    LogUtil.info("letting the Kindle sleep again, as KOReader crashed while books were downloading")
+    if not PluginShare.keepalive then
+        preventScreenSaver(false)
+    end
+    FileUtil.removeFile(AWAKE_NOTE)
 end
 
 -- keep the device awake while there are any downloads, but not only for ones waiting for Wi-Fi, which can take hours
