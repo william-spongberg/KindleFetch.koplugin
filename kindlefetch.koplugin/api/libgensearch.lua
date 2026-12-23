@@ -30,6 +30,10 @@ local FULL_PAGE = 25
 local MIN_BOOKS = 10
 -- ...or have read this many pages
 local MAX_PAGES = 5
+-- how long looking a name up takes, in seconds, where nothing answers, rather than that there's no such name
+local SLOW_LOOKUP = 3
+-- how many mirrors' names in a row nothing answers for before the others aren't tried, as nothing would for them either
+local MAX_UNANSWERED_NAMES = 3
 -- Library Genesis topics for each preferred book type, where Russian fiction is one of its own
 local TOPICS = {
     fiction = { "f", "r" },
@@ -295,6 +299,8 @@ local function fetchResults(params)
     -- mirrors already asked, skipped once they're looked up again, as they've just failed (some only after a minute)
     local tried = {}
     local tried_count, unresolved = 0, 0
+    -- how many names in a row nothing answered for, as with the network's DNS down (see MAX_UNANSWERED_NAMES)
+    local unanswered_names = 0
     -- whether a mirror found the database too busy or was blocked by DDoS protection, said whichever answered last
     local busy = false
     local blocked = false
@@ -323,6 +329,7 @@ local function fetchResults(params)
             tried[url] = true
             tried_count = tried_count + 1
             sayTrying(url, index, #to_try, before)
+            local asked_at = os.time()
             local html, err, status, final_url = HttpUtil.getBody(string.format("%s/index.php?%s", url, params))
             -- the search was called off, which says nothing about the mirrors
             if err == HttpUtil.CANCELLED then
@@ -390,6 +397,11 @@ local function fetchResults(params)
                 last_err = Errors.noAnswer(LibgenSearch.NAME, err)
                 if err == HttpUtil.UNRESOLVED then
                     unresolved = unresolved + 1
+                    unanswered_names = os.time() - asked_at >= SLOW_LOOKUP and unanswered_names + 1 or 0
+                end
+                if unanswered_names == MAX_UNANSWERED_NAMES and not answered then
+                    LogUtil.warn("not trying the other mirrors, as nothing answers when their names are looked up")
+                    return nil, UrlApi.explainLookupFailure(err)
                 end
             end
         end

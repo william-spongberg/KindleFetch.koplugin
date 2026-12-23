@@ -1006,6 +1006,51 @@ describe("LibgenSearch", function()
             assert.are.equal("no internet connection", err)
         end)
 
+        -- as with a network's DNS down, which each of the five mirrors, then their lists again, took seconds to say
+        describe("when nothing answers as names are looked up", function()
+            local FALLBACKS = {
+                "https://libgen.vg",
+                "https://libgen.la",
+                "https://libgen.bz",
+                "https://libgen.gl",
+                "https://libgen.li",
+            }
+            local asked
+            local function unanswered(seconds)
+                asked = {}
+                helper.state.time = 1000
+                for _, mirror in ipairs(FALLBACKS) do
+                    web.pages[searchUrl(mirror)] = function()
+                        table.insert(asked, mirror)
+                        helper.state.time = helper.state.time + seconds
+                        return nil, "could not resolve host"
+                    end
+                end
+                web.lookup_down = true
+            end
+
+            it("doesn't try every mirror", function()
+                unanswered(5)
+                local books, err = LibgenSearch:search("dune", 1)
+                assert.is_nil(books)
+                assert.are.equal(require("util.errors").SITES_UNFOUND, err)
+                assert.are.equal(3, #asked)
+            end)
+
+            it("tries them all where it's said at once that there's no such name, or another answered", function()
+                unanswered(0)
+                LibgenSearch:search("dune", 1)
+                assert.are.equal(5, #asked)
+
+                unanswered(5)
+                web.pages[searchUrl(FALLBACKS[1])] = function()
+                    return "<html>Internal Server Error</html>", nil, 500
+                end
+                LibgenSearch:search("dune", 1)
+                assert.are.equal(4, #asked)
+            end)
+        end)
+
         it("says there's no internet connection when neither the mirrors nor their lists answer", function()
             web.lookup_down = "failed to connect to server"
 

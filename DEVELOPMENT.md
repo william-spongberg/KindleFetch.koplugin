@@ -223,6 +223,7 @@ kindlefetch.koplugin/
 - Only plain host names are accepted, as Wikipedia can be edited by anyone. A Z-Library address must have exactly one of Z-Library's names (z-lib, z-library, 1lib or singlelogin, with any ending), since your password is sent to it, and the built-in address is tried before any from Wikipedia. A redirect is only followed to another of the addresses found.
 - The last mirror that worked is tried first. A mirror that doesn't answer, or whose file fails to download, is moved to the back for an hour. One that answers with something other than Library Genesis is dropped. A mirror that connects but sends nothing for 20 seconds is abandoned.
 - If Library Genesis' shared database is overloaded, every mirror reports it at once, so KindleFetch says so rather than looking mirrors up again.
+- If nothing answers when three mirrors' names in a row are looked up, the network's DNS is down, so the others aren't tried and encrypted DNS is offered.
 - When another site answers instead (a redirect elsewhere, or a page asking for something that doesn't name the site), KindleFetch says the Wi-Fi may need logging into.
 - The search message and download progress show which mirror is being tried and why the previous one failed.
 
