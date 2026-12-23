@@ -1,12 +1,17 @@
 local NetworkMgr = require("ui/network/manager")
 local SecondTap = require("ui.secondtap")
 local Connection = require("ui.connection")
+local BackgroundTask = require("ui.backgroundtask")
 local ConfirmBox = require("ui/widget/confirmbox")
 local KindleFetchSettings = require("settings.settings")
 local SettingsPage = require("settings.settingspage")
 local ZlibLogin = require("ui.zliblogin")
+local ZlibAccount = require("api.zlibaccount")
 local CurlUpdater = require("updater.curlupdater")
+local PluginUpdater = require("updater.pluginupdater")
+local CurlUtil = require("util.curlutil")
 local CurlVersion = require("util.curlversion")
+local HttpUtil = require("util.httputil")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
 local Errors = require("util.errors")
@@ -15,9 +20,52 @@ local _ = require("gettext")
 -- the buttons offered with an error for what fixes it (see Errors.fixOf), most then calling retry where given
 local ErrorFixes = {}
 
+-- turn encrypted DNS on or off, then retry where given
+local function setEncryptedDns(on, retry)
+    local ok, err = KindleFetchSettings:setEncryptedDns(on)
+    if not ok then
+        NotifyUtil.error(err)
+        return
+    end
+    LogUtil.info("turned encrypted DNS", on and "on" or "off", "as the network couldn't find the sites")
+    if retry then
+        retry()
+    end
+end
+
+-- turn encrypted DNS on, then retry, unless the network blocks that too, as then no site could be found at all
+local function tryEncryptedDns(retry)
+    BackgroundTask.withMessage("trying encrypted DNS", _("Trying encrypted DNS..."), function()
+        return HttpUtil.getBody(CurlUtil.DOH_URL)
+    end, function(body, err, status)
+        if err == HttpUtil.CANCELLED then
+            return
+        elseif not (body or status) then
+            LogUtil.warn("not turning encrypted DNS on, as it can't be reached:", err)
+            NotifyUtil.error(_("Encrypted DNS can't be reached on this network either, so try another Wi-Fi network"))
+            return
+        end
+        setEncryptedDns(true, retry)
+    end)
+end
+
+-- the button to turn it off, where it's on, as a network that blocks it has no site be found
+local function turnOffEncryptedDns(retry)
+    return {
+        text = _("Turn off encrypted DNS"),
+        callback = function()
+            setEncryptedDns(false, retry)
+        end,
+    }
+end
+
 -- each kind of fix, as the button that fixes it, or nil where it can't here and now
 ErrorFixes.FIXES = {
     log_in = function(retry)
+        -- as with the next of several books that failed for it
+        if ZlibAccount:isLoggedIn() then
+            return nil
+        end
         return {
             text = _("Log in"),
             callback = function()
@@ -35,21 +83,36 @@ ErrorFixes.FIXES = {
     end,
     -- as the network's own DNS may be what's blocking the sites (#55)
     encrypted_dns = function(retry)
-        if KindleFetchSettings:getEncryptedDns() or not CurlVersion.canUseEncryptedDns() then
-            return nil
+        if not CurlVersion.canUseEncryptedDns() then
+            -- (which a Kindle's can once it's updated)
+            return CurlVersion.isOutdated() and ErrorFixes.FIXES.update_curl() or nil
+        elseif KindleFetchSettings:getEncryptedDns() then
+            return turnOffEncryptedDns(retry)
         end
         return {
             text = _("Use encrypted DNS"),
             callback = function()
-                local ok, save_err = KindleFetchSettings:setEncryptedDns(true)
-                if not ok then
-                    NotifyUtil.error(save_err)
-                    return
-                end
-                LogUtil.info("turned encrypted DNS on, as the network couldn't find the sites")
-                if retry then
-                    retry()
-                end
+                tryEncryptedDns(retry)
+            end,
+        }
+    end,
+    proxy = function()
+        return {
+            text = _("HTTP Proxy…"),
+            callback = function()
+                SettingsPage:changeProxy()
+            end,
+        }
+    end,
+    -- as when a site's pages have changed
+    check_updates = function()
+        return {
+            text = _("Check for updates"),
+            callback = function()
+                Connection.run(function()
+                    NotifyUtil.info(_("Checking for updates..."))
+                    PluginUpdater.checkForUpdates(true)
+                end)
             end,
         }
     end,
@@ -89,13 +152,22 @@ function ErrorFixes.fix(err, retry)
     return fix and fix(retry)
 end
 
+-- the kinds of fix with trying again beside them, as it may have passed, or been fixed already
+local OR_TRY_AGAIN = { encrypted_dns = true, libraries = true, proxy = true, check_updates = true }
+
 -- a row of buttons for what fixes err, or for trying again, where it can be, as what went wrong may have passed
 function ErrorFixes.buttons(err, retry)
-    if Errors.fixOf(err) == "nothing" then
+    local kind = Errors.fixOf(err)
+    if kind == "nothing" then
         return {}
     end
-    local button = ErrorFixes.fix(err, retry) or ErrorFixes.FIXES.try_again(retry)
-    return button and { button } or {}
+    local buttons = { ErrorFixes.fix(err, retry) }
+    if #buttons == 0 or OR_TRY_AGAIN[kind] then
+        table.insert(buttons, ErrorFixes.FIXES.try_again(retry))
+    elseif kind == "connect" and NetworkMgr:isWifiOn() and KindleFetchSettings:getEncryptedDns() then
+        table.insert(buttons, turnOffEncryptedDns(retry))
+    end
+    return buttons
 end
 
 -- say text with what fixes err (see buttons) and other_rows, in a message that stays, or else as an error

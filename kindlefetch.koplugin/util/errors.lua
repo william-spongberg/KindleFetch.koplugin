@@ -65,7 +65,8 @@ define(
     _(
         "without an up-to-date curl, the HTTP proxy could read and change this. Turn the proxy off in Kindle Fetch's "
             .. "settings, then try again"
-    )
+    ),
+    "proxy"
 )
 -- Library Genesis' DDoS protection answered in place of its mirrors
 define("BLOCKED", _("Library Genesis is blocking automated searches right now, try again later"))
@@ -79,12 +80,14 @@ define(
     _(
         "Library Genesis can't search for words this short or common on their own, so add a longer one, e.g. the "
             .. "author's surname"
-    )
+    ),
+    "nothing"
 )
 -- nothing on a site's page of results could be read, as when it has changed how its pages are laid out
 define(
     "UNREADABLE",
-    _("the site's results couldn't be read, as its pages may have changed, so check for updates to Kindle " .. "Fetch")
+    _("the site's results couldn't be read, as its pages may have changed, so check for updates to Kindle Fetch"),
+    "check_updates"
 )
 -- a site has none of the file types chosen in the settings, so nothing can be found on it
 define("NO_FILE_TYPES", _("none of the file types chosen in the settings"))
@@ -181,6 +184,11 @@ function Errors.noAnswer(name, err)
         return err
     end
     return sayUnanswered(T(_("%1 didn't answer (%2)"), name, err), err)
+end
+
+-- message, which says that nothing answered, as err
+function Errors.unansweredAs(message, err)
+    return sayUnanswered(message, err)
 end
 
 -- that none of the sites did, each as err

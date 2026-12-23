@@ -297,6 +297,10 @@ describe("KindleFetch", function()
         helper.stub("util.httputil", {
             CANCELLED = "request cancelled",
             UNRESOLVED = "could not resolve host",
+            -- (what encrypted DNS is tried with)
+            getBody = function()
+                return nil, "HTTP error response", 400
+            end,
             canCancel = function()
                 return can_cancel
             end,
@@ -516,6 +520,9 @@ describe("KindleFetch", function()
             end,
             canUseEncryptedDns = function()
                 return can_use_encrypted_dns
+            end,
+            isOutdated = function()
+                return false
             end,
         })
         helper.stub("util.curlutil", {
@@ -1672,16 +1679,31 @@ describe("KindleFetch", function()
                 can_use_encrypted_dns = true
                 settings.encrypted_dns = true
                 search(openUI(), "dune")
-                assert.are.equal("Try again", helper.lastShown().other_buttons[1][1].text)
+                assert.are.equal("Turn off encrypted DNS", helper.lastShown().other_buttons[1][1].text)
+            end)
+
+            -- which trying again couldn't change
+            it("goes back to the search box where what's searched for is too short", function()
+                search_results[1] = { nil, require("util.errors").QUERY_TOO_SHORT }
+                local plugin = openUI()
+                search(plugin, "it")
+                local failure = helper.lastShown()
+                assert.are.same({ { "Change the search" }, { "Choose sites…" } }, rowsOf(failure.other_buttons))
+                failure.other_buttons[1][1].callback()
+                assert.is_true(plugin.search_box.keyboard_shown)
             end)
 
             it("logs in again, then searches again, once Z-Library has logged Kindle Fetch out", function()
-                search_results[1] = { nil, "Z-Library has logged Kindle Fetch out, so log in again" }
+                search_results[1] = function()
+                    zlib_logged_in = false
+                    return nil, "Z-Library has logged Kindle Fetch out, so log in again"
+                end
                 search(openUI(), "1984", "zlib")
 
                 local log_in = helper.lastShown().other_buttons[1][1]
                 assert.are.equal("Log in", log_in.text)
                 log_in.callback()
+                zlib_logged_in = true
                 andSearch(zlib_logins[1])
                 assert.are.equal(2, #zlib_searches)
             end)
@@ -3861,6 +3883,7 @@ describe("KindleFetch", function()
         describe("offering what fixes it when it fails", function()
             it("logs in again, then downloads the book again, once Z-Library has logged Kindle Fetch out", function()
                 selectBook("Dune")
+                zlib_logged_in = false
                 downloads[1].callback(false, "Z-Library has logged Kindle Fetch out, so log in again")
 
                 local failure = helper.lastShown()
@@ -3871,6 +3894,7 @@ describe("KindleFetch", function()
                 assert.are.equal("notice-warning", failure.icon)
                 assert.are.equal("Log in", failure.other_buttons[1][1].text)
                 failure.other_buttons[1][1].callback()
+                zlib_logged_in = true
                 zlib_logins[1]()
                 assert.are.equal(2, #downloads)
                 assert.are.equal("Dune", downloads[2].book.title)

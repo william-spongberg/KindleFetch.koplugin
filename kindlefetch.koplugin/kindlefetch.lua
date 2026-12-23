@@ -730,6 +730,17 @@ function KindleFetch:rememberSearch(query)
     end
 end
 
+-- a button to go back to the search box, to change what's searched for
+function KindleFetch:changeSearchButton()
+    return {
+        text = _("Change the search"),
+        callback = function()
+            self:closeResults()
+            self.search_box:onShowKeyboard()
+        end,
+    }
+end
+
 -- say why the sites failed, with the first fix any has (the same for each), and choosing which to search
 function KindleFetch:explainFailure(query, pages, failures)
     local sites_searched = #MultiSearch.sourcesOf(pages)
@@ -741,13 +752,17 @@ function KindleFetch:explainFailure(query, pages, failures)
         end
     end
     local text = describeFailures(_("Search failed: %1"), _("Search failed:\n%1"), failures, sites_searched)
+    local other_rows = { { self:chooseSitesButton() } }
+    if (cause or err) == Errors.QUERY_TOO_SHORT then
+        table.insert(other_rows, 1, { self:changeSearchButton() })
+    end
     ErrorFixes.show(
         text,
         cause or err,
         self:whileWanted(query, function()
             self:searchOnline(query, pages)
         end),
-        { { self:chooseSitesButton() } }
+        other_rows
     )
 end
 
@@ -824,15 +839,7 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
         table.insert(other_buttons, 1, choices)
     end
     if found_nothing then
-        table.insert(other_buttons, 1, {
-            {
-                text = _("Change the search"),
-                callback = function()
-                    self:closeResults()
-                    self.search_box:onShowKeyboard()
-                end,
-            },
-        })
+        table.insert(other_buttons, 1, { self:changeSearchButton() })
     end
     local explanation = ConfirmBox:new {
         text = text,

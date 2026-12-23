@@ -233,7 +233,9 @@ function UrlApi.explainLookupFailure(err)
             err
         )
     end
-    return T(_("the mirrors couldn't be looked up (%1)"), err)
+    local message = T(_("the mirrors couldn't be looked up (%1)"), err)
+    -- (rather than a page having answered with something else)
+    return Errors.fixOf(err) == "proxy" and Errors.unansweredAs(message, err) or message
 end
 
 -- a site's urls without looking them up: those found before, however long ago, else fallback, and whether they were

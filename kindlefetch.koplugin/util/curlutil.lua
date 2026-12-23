@@ -169,6 +169,13 @@ function CurlUtil.getErrorMeaning(exit_code)
     return CURL_ERRORS[exit_code] or T(_("(curl exit code %1)"), tostring(exit_code))
 end
 
+-- those that are the proxy's doing (see also nameProxy)
+for __, exit_code in ipairs({ 5, 97 }) do
+    Errors.setFix(CurlUtil.getErrorMeaning(exit_code), "proxy")
+end
+-- and that may be the network's DNS blocking a site (#55)
+Errors.setFix(CurlUtil.getErrorMeaning(6), "encrypted_dns")
+
 -- what a Kindle's own curl fails with when connecting to Library Genesis, which it's too old to
 local TLS_ERRORS = { [35] = true, [51] = true, [58] = true, [59] = true, [60] = true, [77] = true, [83] = true }
 -- and of those, what it fails with when it turns the site's certificate down, as it may not be the site that answered
@@ -209,7 +216,9 @@ local CONNECTION_ERRORS = { [7] = true, [28] = true, [35] = true, [52] = true, [
 function CurlUtil.nameProxy(err, url)
     local proxy = ProxyUtil.forUrl(url)
     if proxy and isOneOf(err, CONNECTION_ERRORS) then
-        return T(_("%1, through the proxy %2"), err, ProxyUtil.describe(proxy))
+        local message = T(_("%1, through the proxy %2"), err, ProxyUtil.describe(proxy))
+        Errors.setFix(message, "proxy")
+        return message
     end
     return err
 end

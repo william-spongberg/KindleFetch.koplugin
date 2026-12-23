@@ -154,8 +154,10 @@ describe("HttpUtil", function()
         respond({ "", nil, "connection refused" }, { "<html>Log in</html>", 1, 407 }, { "", nil, "timeout" })
         local _, err = HttpUtil.getBody("https://libgen.example")
         assert.are.equal("failed to connect to server, through the proxy http://proxy.example:3128", err)
-        -- so it isn't taken for having no connection at all
-        assert.are_not.equal(require("api.urlapi").NO_CONNECTION_ERROR, require("api.urlapi").explainLookupFailure(err))
+        -- so it isn't taken for having no connection at all, and the proxy can be changed from there
+        local looking_up = require("api.urlapi").explainLookupFailure(err)
+        assert.are_not.equal(require("api.urlapi").NO_CONNECTION_ERROR, looking_up)
+        assert.are.equal("proxy", require("util.errors").fixOf(looking_up))
 
         local body
         body, err = HttpUtil.getBody("https://libgen.example")

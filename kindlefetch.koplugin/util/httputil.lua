@@ -16,6 +16,9 @@ local HttpUtil = {}
 HttpUtil.CANCELLED = Errors.CANCELLED
 -- curl's error when a site's name couldn't be looked up, as when the network blocks it, which KOReader's is turned into
 HttpUtil.UNRESOLVED = CurlUtil.getErrorMeaning(6)
+-- what a proxy that needs a login answers in the site's place
+local PROXY_LOGIN = _("the proxy needs a user name and password")
+Errors.setFix(PROXY_LOGIN, "proxy")
 
 -- whether requests made from inside Trapper:wrap can be called off (see setTrapWidget), which those made with curl can
 function HttpUtil.canCancel()
@@ -148,7 +151,7 @@ function HttpUtil.getBody(url, opts)
     local body, err, status, final_url = HttpUtil.requestBody(url, opts)
     -- which the proxy answers, not the site, when it needs a login
     if status == 407 and ProxyUtil.forUrl(url) then
-        body, err = nil, _("the proxy needs a user name and password")
+        body, err = nil, PROXY_LOGIN
     end
     if body then
         LogUtil.debug("fetched", #body, "bytes, HTTP", status, "from", site)
