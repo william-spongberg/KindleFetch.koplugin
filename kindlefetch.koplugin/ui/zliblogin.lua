@@ -48,7 +48,7 @@ end
 
 -- ask for the email and password of the Z-Library account to log into, and log in (see login)
 function ZlibLogin.show(on_logged_in)
-    local known_email = last_email or ZlibAccount:getEmail()
+    local known_email = last_email or ZlibAccount:getEmailToLogIn()
     local dialog
     dialog = MultiInputDialog:new {
         title = _("Log in to Z-Library"),

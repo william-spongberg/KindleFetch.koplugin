@@ -777,6 +777,16 @@ function KindleFetchSettings:setZlibAccount(account)
     return true
 end
 
+-- zlib_email, that of the account Z-Library logged out, to only have the password to type to log in again, or nil
+function KindleFetchSettings:getZlibEmail()
+    local email = KindleFetchSettings:getSetting("zlib_email")
+    return StringUtil.assertValidString(email) and email or nil
+end
+-- not logged, as it's whose account it is
+function KindleFetchSettings:setZlibEmail(email)
+    return save("zlib_email", email)
+end
+
 -- download_dir, or the default while the folder saved can't be found, which is kept, as it may be back
 -- the download folder chosen, where it can't be found, e.g. with its SD card out, or nil
 function KindleFetchSettings:getMissingDownloadDir()

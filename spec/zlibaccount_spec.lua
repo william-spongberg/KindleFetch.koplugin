@@ -227,6 +227,11 @@ describe("ZlibAccount", function()
             assert.is_nil(data)
             assert.are.equal(ZlibAccount.LOGGED_OUT_ERROR, err)
             assert.is_false(ZlibAccount:isLoggedIn())
+            -- but its email, which was to be typed again on an e-reader's keyboard, until it's logged out of here
+            assert.is_nil(ZlibAccount:getEmail())
+            assert.are.equal("reader@example.com", ZlibAccount:getEmailToLogIn())
+            ZlibAccount:logout()
+            assert.is_nil(ZlibAccount:getEmailToLogIn())
         end)
 
         -- as when a search was still waiting for its answer

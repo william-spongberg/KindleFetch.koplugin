@@ -36,6 +36,13 @@ function ZlibAccount:getEmail()
     return account and account.email
 end
 
+-- the email to log in again with, once Z-Library has logged the account out (but not once it was here), or nil
+function ZlibAccount:getEmailToLogIn()
+    local email = self:getEmail() or KindleFetchSettings:getZlibEmail()
+    LogUtil.hide(email)
+    return email
+end
+
 -- what Z-Library's API answered, or nil and what went wrong, forgetting the account once Z-Library no longer accepts it
 local function readAnswer(self, data, path, account)
     if data.success ~= 1 and data.success ~= true then
@@ -53,6 +60,7 @@ local function readAnswer(self, data, path, account)
             local current = savedAccount()
             if account and current and current.user_key == account.user_key then
                 KindleFetchSettings:setZlibAccount(nil)
+                KindleFetchSettings:setZlibEmail(account.email)
             end
             return nil, self.LOGGED_OUT_ERROR
         end
@@ -193,6 +201,7 @@ function ZlibAccount:login(email, password)
         KindleFetchSettings:setZlibAccount(before)
         return false, save_err
     end
+    KindleFetchSettings:setZlibEmail(nil)
     LogUtil.info("logged in to Z-Library")
     return true
 end
@@ -203,6 +212,7 @@ function ZlibAccount:logout()
     if not saved then
         return nil, err
     end
+    KindleFetchSettings:setZlibEmail(nil)
     LogUtil.info("logged out of Z-Library")
     return true
 end

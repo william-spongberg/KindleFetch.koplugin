@@ -35,7 +35,7 @@ describe("ZlibLogin", function()
         logged_in = 0
         ZlibAccount = {
             email = nil,
-            getEmail = function(self)
+            getEmailToLogIn = function(self)
                 return self.email
             end,
             login = function(_, email, password)
