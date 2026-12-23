@@ -12,9 +12,14 @@ local function pack(...)
     return { n = select("#", ...), ... }
 end
 
+-- how what went wrong with err is shown (see ErrorFixes, which shows it with what can be done about it)
+function Guard.show(text, _err)
+    NotifyUtil.error(text)
+end
+
 -- say that something went wrong, when what was going on has nothing of its own to clean up and say
 function Guard.say(err)
-    NotifyUtil.error(T(_("Kindle Fetch: %1"), err))
+    Guard.show(T(_("Kindle Fetch: %1"), err), err)
 end
 
 -- like pcall, logging what went wrong with where it happened, as what was being done (e.g. "searching")

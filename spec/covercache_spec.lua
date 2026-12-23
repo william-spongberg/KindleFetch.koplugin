@@ -284,6 +284,34 @@ describe("CoverCache", function()
             assert.are.same({ "KindleFetchCoversDownloaded" }, helper.state.broadcasts)
         end)
 
+        -- as where it has no certificates to check sites' with, which left every cover out
+        it("downloads them with KOReader's own HTTP where curl turns out not to work", function()
+            local koreader_downloads = {}
+            require("util.httpdownload").startMultiple = function(urls, paths, opts)
+                table.insert(koreader_downloads, urls)
+                return CurlUtil.downloadMultiple(urls, paths, true, 1, false, 15, opts)
+            end
+            local books = { book("a", "https://covers.example/a.jpg") }
+            CoverCache:downloadMultiple(books, 6, onDone)
+            finishRun(runs[1], {}, 77)
+            helper.tick()
+            assert.are.same({}, results)
+            assert.are.same({ { "https://covers.example/a.jpg" } }, koreader_downloads)
+
+            finishRun(runs[2], { true })
+            helper.runScheduled()
+            assert.are.same({ 1 }, results)
+
+            -- but once only
+            CoverCache:downloadMultiple({ book("b", "https://covers.example/b.jpg") }, 6, onDone)
+            finishRun(runs[3], {}, 139)
+            helper.tick()
+            finishRun(runs[4], {}, 35)
+            helper.runScheduled()
+            assert.are.equal(4, #runs)
+            assert.are.same({ 1, 0 }, results)
+        end)
+
         -- as curl is given a library's login once for all of a download's files, which mustn't go to the other sites
         it("downloads the covers on each library's site apart from the rest, finishing once they all have", function()
             require("util.librarysites").add("http://nas:8080/opds", { username = "will", password = "secret" })
@@ -297,10 +325,14 @@ describe("CoverCache", function()
             assert.is_true(CoverCache:downloadMultiple(books, 6, onDone))
             assert.are.equal(2, #runs)
             assert.are.same({ "https://covers.example/a.jpg", "https://covers.example/c.jpg" }, runs[1].urls)
-            assert.are.same({ "http://nas:8080/get/thumb/2", "http://nas:8080/get/thumb/4" }, runs[2].urls)
-            assert.are.same({ covers_dir .. "b.jpg", covers_dir .. "d.jpg" }, runs[2].paths)
+            -- (see below)
+            assert.are.same({ "http://nas:8080/get/thumb/2" }, runs[2].urls)
+            finishRun(runs[2], { true })
+            helper.tick()
+            assert.are.same({ "http://nas:8080/get/thumb/4" }, runs[3].urls)
+            assert.are.same({ covers_dir .. "d.jpg" }, runs[3].paths)
 
-            finishRun(runs[2], { true, true })
+            finishRun(runs[3], { true })
             helper.tick()
             assert.are.same({}, results)
             finishRun(runs[1], { true, false })
@@ -308,6 +340,73 @@ describe("CoverCache", function()
             assert.are.same({ 3 }, results)
             assert.is_true(CoverCache:cacheExists("d"))
             assert.is_false(CoverCache:isComing(books[3]))
+        end)
+
+        -- as some stop letting a device log in after a few that failed, though no wrong one was typed in
+        describe("of a library whose password has changed since its books were found", function()
+            local books
+
+            before_each(function()
+                require("util.librarysites").add("http://nas:8080/opds", { username = "will", password = "secret" })
+                books = {}
+                for i = 1, 6 do
+                    books[i] = book("n" .. i, "http://nas:8080/get/thumb/" .. i)
+                end
+            end)
+
+            -- have it answer a run's covers with an HTTP error, as curl notes it down
+            local function answer(run, status)
+                local lines = {}
+                for _, path in ipairs(run.paths) do
+                    table.insert(lines, "22 " .. status .. " " .. path .. "\n")
+                end
+                helper.writeFile(data_dir .. "/settings/curl_config.txt.results", table.concat(lines))
+                finishRun(run, {}, 22)
+            end
+
+            it("sends it the old one once, until it's changed here too", function()
+                CoverCache:downloadMultiple({ books[1], books[2], books[3] }, 6, onDone)
+                assert.are.same({ "http://nas:8080/get/thumb/1" }, runs[1].urls)
+                answer(runs[1], 401)
+                helper.runScheduled()
+                assert.are.same({ 0 }, results)
+
+                -- nor for the next page
+                CoverCache:downloadMultiple({ books[4], books[5] }, 6, onDone)
+                assert.are.same({ 0, 0 }, results)
+                assert.are.equal(1, #runs)
+                assert.is_false(CoverCache:isComing(books[4]))
+
+                require("util.librarysites").add("http://nas:8080/opds", { username = "will", password = "new" })
+                CoverCache:downloadMultiple({ books[4] }, 6, onDone)
+                assert.are.equal(2, #runs)
+            end)
+
+            it("goes on where it just doesn't have the first", function()
+                CoverCache:downloadMultiple({ books[1], books[2], books[3] }, 6, onDone)
+                answer(runs[1], 404)
+                helper.tick()
+                assert.are.equal(2, #runs[2].urls)
+                finishRun(runs[2], { true, true })
+                helper.tick()
+                assert.are.same({ 2 }, results)
+            end)
+        end)
+
+        it("downloads the covers of libraries on one site apart where their logins differ", function()
+            local LibrarySites = require("util.librarysites")
+            LibrarySites.addBeside("https://nas/calibre/opds", { username = "will", password = "secret" })
+            LibrarySites.addBeside("https://nas/comics/opds")
+            CoverCache:downloadMultiple({
+                book("a", "https://nas/calibre/get/thumb/1"),
+                book("b", "https://nas/comics/thumb/2"),
+                book("c", "https://nas/calibre/get/thumb/3"),
+            }, 6, onDone)
+            assert.are.same({ "https://nas/calibre/get/thumb/1" }, runs[1].urls)
+            assert.are.same({ "https://nas/comics/thumb/2" }, runs[2].urls)
+            finishRun(runs[1], { true })
+            helper.tick()
+            assert.are.same({ "https://nas/calibre/get/thumb/3" }, runs[3].urls)
         end)
 
         -- rather than once the slowest has, which curl can wait on for a while before giving up
@@ -321,7 +420,7 @@ describe("CoverCache", function()
                     if result[2] == 0 then
                         helper.writeFile(covers_dir .. result[1] .. ".jpg", fixtures.JPEG)
                     end
-                    table.insert(lines, result[2] .. " " .. covers_dir .. result[1] .. ".jpg")
+                    table.insert(lines, result[2] .. " 200 " .. covers_dir .. result[1] .. ".jpg")
                 end
                 helper.writeFile(results_file, table.concat(lines, "\n") .. "\n")
             end
@@ -534,7 +633,7 @@ describe("CoverCache", function()
             -- curl writes each cover's result next to its config file
             helper.writeFile(
                 data_dir .. "/settings/curl_config.txt.results",
-                "0 " .. covers_dir .. "a.jpg\n28 " .. covers_dir .. "b.jpg\n"
+                "0 200 " .. covers_dir .. "a.jpg\n28 " .. covers_dir .. "b.jpg\n"
             )
             finishRun(runs[1], { true, true }, 28)
             helper.runScheduled()

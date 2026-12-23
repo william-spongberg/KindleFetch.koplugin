@@ -1,0 +1,8 @@
+{
+    "name": "kindlefetch-feedback",
+    "main": "worker.js",
+    "compatibility_date": "2026-11-01",
+    "vars": { "REPOSITORY": "william-spongberg/KindleFetch.koplugin" },
+    "durable_objects": { "bindings": [{ "name": "REPORTS", "class_name": "Reports" }] },
+    "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Reports"] }]
+}

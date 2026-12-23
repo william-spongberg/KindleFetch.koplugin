@@ -31,6 +31,16 @@ describe("SettingsPage", function()
         error("no menu item containing " .. text)
     end
 
+    -- what the open menu shows on the right of a setting
+    local function value(text)
+        for _, item in ipairs(lastMenu().item_table) do
+            if item.text == text then
+                return item.mandatory
+            end
+        end
+        error("no setting " .. text)
+    end
+
     -- the button in a dialog with the given text
     local function button(dialog, text)
         for _, row in ipairs(dialog.buttons) do
@@ -50,6 +60,9 @@ describe("SettingsPage", function()
         helper.state.settings_files[data_dir .. "/settings/kindlefetch_settings.lua"] = {
             download_dir = helper.abs(data_dir),
         }
+        helper.stubs.Menu.getItemFontSize = function()
+            return 18
+        end
         Settings = require("settings.settings")
         SettingsPage = require("settings.settingspage")
     end)
@@ -59,23 +72,67 @@ describe("SettingsPage", function()
     it("shows the current settings", function()
         SettingsPage:showSettings()
 
+        local function shown()
+            local settings = {}
+            for _, item in ipairs(lastMenu().item_table) do
+                table.insert(settings, { item.text, item.mandatory })
+            end
+            return settings
+        end
         assert.are.same({
-            "Show Book Covers: ☑",
-            "Download Folder: " .. SettingsPage.shortenFolder(helper.abs(data_dir)),
-            "Z-Library Account: Not logged in",
-            "Your Libraries: None",
             -- by name, rather than the codes they're saved as
-            "Preferred Languages: English",
-            "Preferred File Types: All",
-            "Preferred Book Types: All",
-            "Check for Updates Automatically: ☑",
-            "Keep Searches For: 14 days",
-            "Keep Mirrors For: 7 days",
-            "HTTP Proxy: Off",
-            "Encrypted DNS: ☐",
-            "Clear Cache",
-        }, itemTexts(lastMenu()))
+            { "Preferred Languages", "English" },
+            { "Preferred File Types", "All" },
+            { "Preferred Book Types", "All" },
+            { "Show Book Covers", "☑" },
+            { "Your Libraries", "None" },
+            { "Z-Library Account", "Not logged in" },
+            { "Download Folder", SettingsPage.shortenFolder(helper.abs(data_dir)) },
+            { "Keep Searches For", "14 days" },
+            { "Clear Cache" },
+            { "Check for Updates Automatically", "☑" },
+            { "Choose Version", "v" .. require("updater.installedversion").now() },
+            { "Advanced" },
+        }, shown())
         assert.are.equal("Kindle Fetch Settings", lastMenu().title)
+
+        -- the network's, which few need
+        tap("Advanced")
+        assert.are.same({
+            { "Encrypted DNS", "☐" },
+            { "HTTP Proxy", "Off" },
+            { "Keep Mirrors For", "7 days" },
+        }, shown())
+        assert.are.equal("Advanced", lastMenu().title)
+    end)
+
+    it("says what a setting does on a long press", function()
+        SettingsPage:showSettings()
+        local settings = lastMenu()
+        tap("Advanced")
+        for _, menu in ipairs({ settings, lastMenu() }) do
+            for _, item in ipairs(menu.item_table) do
+                menu:onMenuHold(item)
+                assert.is_string(item.help_text)
+                assert.are.equal(item.help_text, helper.lastShown().text)
+            end
+        end
+
+        -- but nothing of what can be ticked, which says it already
+        local shown = #helper.state.shown
+        SettingsPage:changeBookTypes()
+        lastMenu():onMenuHold(lastMenu().item_table[1])
+        assert.are.equal(shown + 1, #helper.state.shown)
+    end)
+
+    -- as KOReader's menu shows all of what's on the right, leaving no room for the setting's name
+    it("cuts short what's too long to show beside a setting", function()
+        Settings:setPreferredLanguages({ "es", "fr", "de", "it", "pt", "ru", "zh", "ja", "nl", "bg", "pl" })
+        SettingsPage:showSettings()
+        assert.are.equal(
+            "Spanish, French, German, Italian, Portuguese, Russian, Chine…",
+            value("Preferred Languages")
+        )
     end)
 
     -- rather than a list too long to fit, or codes
@@ -85,8 +142,17 @@ describe("SettingsPage", function()
         SettingsPage:showSettings()
 
         -- in the order they're listed in
-        assert.are.equal("Preferred File Types: epub, pdf", lastMenu().item_table[6].text)
-        assert.are.equal("Preferred Book Types: Fiction, Non-fiction", lastMenu().item_table[7].text)
+        assert.are.equal("epub, pdf", value("Preferred File Types"))
+        assert.are.equal("Fiction, Non-fiction", value("Preferred Book Types"))
+    end)
+
+    it("names those that aren't chosen, where that's shorter", function()
+        Settings:setPreferredFileTypes({ "epub", "mobi" })
+        Settings:setPreferredBookTypes({ "fiction", "nonfiction", "comics", "magazines", "articles" })
+        SettingsPage:showSettings()
+
+        assert.are.equal("epub, mobi", value("Preferred File Types"))
+        assert.are.equal("All but Standards", value("Preferred Book Types"))
     end)
 
     -- such as Calibre's content server (see LibrarySettings)
@@ -101,10 +167,9 @@ describe("SettingsPage", function()
             },
         })
         SettingsPage:showSettings()
-        local item = lastMenu().item_table[4]
-        assert.are.equal("Your Libraries: Books", item.text)
+        assert.are.equal("Books", value("Your Libraries"))
 
-        item.callback()
+        tap("Your Libraries")
         assert.are.equal("Your Libraries", lastMenu().title)
         assert.are.same({ "Add a library…", "Books · Calibre" }, itemTexts(lastMenu()))
     end)
@@ -124,18 +189,18 @@ describe("SettingsPage", function()
 
         it("logs in, showing the account's email once it has", function()
             SettingsPage:showSettings()
-            tap("Z-Library Account: Not logged in")
+            tap("Z-Library Account")
             assert.are.equal(1, #logins)
 
             Settings:setZlibAccount({ email = "reader@example.com", user_id = 42, user_key = "key" })
             logins[1]()
-            assert.are.equal("Z-Library Account: reader@example.com", lastMenu().item_table[3].text)
+            assert.are.equal("reader@example.com", value("Z-Library Account"))
         end)
 
         it("logs out once asked if it should", function()
             Settings:setZlibAccount({ email = "reader@example.com", user_id = 42, user_key = "key" })
             SettingsPage:showSettings()
-            tap("Z-Library Account: reader@example.com")
+            tap("Z-Library Account")
 
             local confirm = helper.lastShown()
             assert.are.equal("Log out of Z-Library (reader@example.com)?", confirm.text)
@@ -144,8 +209,18 @@ describe("SettingsPage", function()
 
             confirm.ok_callback()
             assert.is_nil(Settings:getZlibAccount())
-            assert.are.equal("Z-Library Account: Not logged in", lastMenu().item_table[3].text)
+            assert.are.equal("Not logged in", value("Z-Library Account"))
             assert.are.equal(0, #logins)
+            assert.is_nil(helper.lastError())
+        end)
+
+        it("says when logging out couldn't be saved", function()
+            Settings:setZlibAccount({ email = "reader@example.com", user_id = 42, user_key = "key" })
+            SettingsPage:showSettings()
+            tap("Z-Library Account")
+            helper.state.settings_unwritable = true
+            helper.lastShown().ok_callback()
+            assert.are.equal("Kindle Fetch's settings couldn't be saved", helper.lastError())
         end)
     end)
 
@@ -171,6 +246,8 @@ describe("SettingsPage", function()
         for _, menu in ipairs({ settings, languages }) do
             assert.is_true(menu.covers_fullscreen)
             assert.is_false(menu.is_popout)
+            -- and SimpleUI's home screen is left open behind it
+            assert.is_true(menu._sui_keep_homescreen)
         end
     end)
 
@@ -179,9 +256,22 @@ describe("SettingsPage", function()
         tap("Show Book Covers")
 
         assert.is_false(Settings:getShowBookCovers())
-        assert.are.equal("Show Book Covers: ☐", lastMenu().item_table[1].text)
+        assert.are.equal("☐", value("Show Book Covers"))
         -- which isn't said as well, as each notification refreshes the screen twice
         assert.are.equal(0, #helper.state.notifications)
+    end)
+
+    -- where the results have none, though it was ticked
+    it("says where covers show with a KOReader that can't have them in the results", function()
+        require("ui.bookmenu").isSupported = function()
+            return false
+        end
+        SettingsPage:showSettings()
+        tap("Show Book Covers")
+        assert.are.equal(0, #helper.state.notifications)
+
+        tap("Show Book Covers")
+        assert.matches("^Covers only show once a book is chosen", helper.lastShown().text)
     end)
 
     -- closing the menu and opening another for every change flashed the whole screen twice
@@ -204,7 +294,7 @@ describe("SettingsPage", function()
         tap("Check for Updates Automatically")
 
         assert.is_false(Settings:getCheckForUpdates())
-        assert.are.equal("Check for Updates Automatically: ☐", lastMenu().item_table[8].text)
+        assert.are.equal("☐", value("Check for Updates Automatically"))
         assert.are.equal(0, #helper.state.notifications)
 
         tap("Check for Updates Automatically")
@@ -227,17 +317,18 @@ describe("SettingsPage", function()
             assert.are.equal(0, #helper.state.notifications)
             -- back in the settings, which were open underneath
             assert.is_true(helper.wasClosed(choices))
-            assert.are.equal("Keep Searches For: 30 days", lastMenu().item_table[9].text)
+            assert.are.equal("30 days", value("Keep Searches For"))
             assert.are.equal(2, #helper.state.shown)
         end)
 
         it("sets how long mirrors are kept", function()
             SettingsPage:showSettings()
+            tap("Advanced")
             tap("Keep Mirrors For")
             tap("1 day")
 
             assert.are.equal(1, Settings:getMirrorCacheExpiryDays())
-            assert.are.equal("Keep Mirrors For: 1 day", lastMenu().item_table[10].text)
+            assert.are.equal("1 day", value("Keep Mirrors For"))
         end)
     end)
 
@@ -245,6 +336,7 @@ describe("SettingsPage", function()
     describe("HTTP proxy", function()
         it("turns KOReader's on, saying which it is, without who it's logged into as", function()
             SettingsPage:showSettings()
+            tap("Advanced")
             tap("HTTP Proxy")
             local dialog = helper.lastShown()
             assert.are.equal("http://", dialog.input)
@@ -256,7 +348,7 @@ describe("SettingsPage", function()
             assert.is_true(helper.wasClosed(dialog))
             assert.are.equal("http://reader:secret@proxy.example:8080", require("socket.http").PROXY)
             assert.is_true(helper.state.reader_settings.http_proxy_enabled)
-            assert.are.equal("HTTP Proxy: http://proxy.example:8080", lastMenu().item_table[11].text)
+            assert.are.equal("http://proxy.example:8080", value("HTTP Proxy"))
             for _, log in ipairs(helper.state.logs) do
                 for i = 3, #log do
                     assert.is_nil(tostring(log[i]):find("secret", 1, true))
@@ -267,7 +359,8 @@ describe("SettingsPage", function()
         it("turns it off, keeping its address for next time", function()
             require("ui/network/manager"):setHTTPProxy("http://proxy.example:8080")
             SettingsPage:showSettings()
-            assert.are.equal("HTTP Proxy: http://proxy.example:8080", lastMenu().item_table[11].text)
+            tap("Advanced")
+            assert.are.equal("http://proxy.example:8080", value("HTTP Proxy"))
             tap("HTTP Proxy")
             local dialog = helper.lastShown()
             assert.are.equal("http://proxy.example:8080", dialog.input)
@@ -276,19 +369,54 @@ describe("SettingsPage", function()
             assert.is_nil(require("socket.http").PROXY)
             assert.is_false(helper.state.reader_settings.http_proxy_enabled)
             assert.are.equal("http://proxy.example:8080", helper.state.reader_settings.http_proxy)
-            assert.are.equal("HTTP Proxy: Off", lastMenu().item_table[11].text)
+            assert.are.equal("Off", value("HTTP Proxy"))
         end)
 
-        it("only turns on what's an address", function()
+        -- as KOReader's own setting refuses, being what the whole of KOReader then goes through
+        it("only turns on what could be a proxy, saying what's wrong with the address", function()
             SettingsPage:showSettings()
+            tap("Advanced")
             tap("HTTP Proxy")
             local dialog = helper.lastShown()
-            dialog.input_text = "proxy.example:8080"
-            button(dialog, "Turn on").callback()
-
+            for address, problem in pairs({
+                [""] = "^Enter the proxy's address",
+                ["http://"] = "^Enter the proxy's address",
+                ["http://:8080"] = "^Enter the proxy's address",
+                ["proxy.example:8080"] = "^Enter the proxy's address",
+                ["http://proxy.example"] = "with its port",
+                ["http://reader:123@proxy.example"] = "with its port",
+                ["http://[::1]"] = "with its port",
+                ["http://proxy.example:0"] = "with its port",
+                ["http://proxy.example:99999"] = "with its port",
+                ["http://proxy.example:80 80"] = "with its port",
+                ["http://proxy.example:80:80"] = "with its port",
+                -- which KOReader would talk to as if it were an http one
+                ["ftp://proxy.example:8080"] = "starts with http://",
+                ["socks5://proxy.example:1080"] = "starts with http://",
+            }) do
+                helper.state.shown = {}
+                dialog.input_text = address
+                button(dialog, "Turn on").callback()
+                -- (too long for a notification)
+                assert.matches(
+                    problem,
+                    helper.lastShown() and helper.lastShown().text or helper.lastNotification(),
+                    address
+                )
+            end
             assert.is_false(helper.wasClosed(dialog))
             assert.is_nil(require("socket.http").PROXY)
-            assert.are.equal("Enter the proxy's address, e.g. http://proxy.example:8080", helper.lastNotification())
+        end)
+
+        it("turns on a proxy at an IPv6 address, or with a slash after it", function()
+            for _, address in ipairs({ "http://[::1]:8080", "HTTP://192.168.1.2:3128/" }) do
+                SettingsPage:showSettings()
+                tap("Advanced")
+                tap("HTTP Proxy")
+                helper.lastShown().input_text = address
+                button(helper.lastShown(), "Turn on").callback()
+                assert.are.equal(address, require("socket.http").PROXY)
+            end
         end)
     end)
 
@@ -296,18 +424,21 @@ describe("SettingsPage", function()
     describe("encrypted DNS", function()
         it("can't be turned on where curl can't look names up with it", function()
             SettingsPage:showSettings()
-            assert.are.equal("Encrypted DNS: ☐", lastMenu().item_table[12].text)
-            assert.is_false(lastMenu().item_table[12].enabled)
+            tap("Advanced")
+            assert.are.equal("☐", value("Encrypted DNS"))
+            local item = lastMenu().item_table[1]
+            assert.is_false(item.select_enabled)
+            assert.is_true(item.dim)
         end)
 
         it("turns on and off, where curl can", function()
             helper.stubCommand("curl --version", "curl 8.21.0 (arm-unknown-linux-musleabihf) libcurl/8.21.0\n")
             SettingsPage:showSettings()
-            assert.is_true(lastMenu().item_table[12].enabled)
-
+            tap("Advanced")
+            assert.is_true(lastMenu().item_table[1].select_enabled)
             tap("Encrypted DNS")
             assert.is_true(Settings:getEncryptedDns())
-            assert.are.equal("Encrypted DNS: ☑", lastMenu().item_table[12].text)
+            assert.are.equal("☑", value("Encrypted DNS"))
             tap("Encrypted DNS")
             assert.is_false(Settings:getEncryptedDns())
         end)
@@ -326,11 +457,30 @@ describe("SettingsPage", function()
             local books = helper.tmpdir("books")
             SettingsPage:showSettings()
             tap("Download Folder")
+            assert.are.equal("Choose download folder", helper.state.dir_choosers[1].title)
             helper.state.dir_choosers[1].onConfirm(books)
 
             assert.are.equal(books, Settings:getDownloadDir())
             assert.are.equal(0, #helper.state.notifications)
-            assert.are.equal("Download Folder: " .. books, lastMenu().item_table[2].text)
+            assert.are.equal(books, value("Download Folder"))
+        end)
+
+        it("is said to be missing where it can't be found, keeping it for when it's back", function()
+            local books = helper.tmpdir("sd")
+            Settings:setDownloadDir(books)
+            os.remove(books)
+            SettingsPage:showSettings()
+            assert.matches("^Not found: .*sd$", value("Download Folder"))
+
+            helper.run("mkdir -p " .. helper.quote(books))
+            SettingsPage:refresh()
+            assert.matches("^[^N].*sd$", value("Download Folder"))
+        end)
+
+        it("is shown as a path is read, whichever way KOReader's language is", function()
+            helper.state.marks_direction = true
+            SettingsPage:showSettings()
+            assert.matches("^<.+>$", value("Download Folder"))
         end)
 
         it("must exist", function()
@@ -360,9 +510,27 @@ describe("SettingsPage", function()
             tap("Preferred Languages")
 
             local texts = itemTexts(lastMenu())
+            assert.are.equal("Untick all", table.remove(texts, 1))
             assert.are.equal(#Settings:getAvailableLanguages(), #texts)
             assert.are.equal("☑ English", texts[1])
             assert.are.equal("☐ Spanish", texts[2])
+        end)
+
+        -- rather than on any of eight pages
+        it("lists those ticked first, staying where they are as they're ticked", function()
+            Settings:setPreferredLanguages({ "fr", "cy" })
+            SettingsPage:changeLanguages()
+            local function first()
+                return { unpack(itemTexts(lastMenu()), 2, 5) }
+            end
+            assert.are.same({ "☑ French", "☑ Welsh", "☐ English", "☐ Spanish" }, first())
+            tap("Welsh")
+            tap("Spanish")
+            assert.are.same({ "☑ French", "☐ Welsh", "☐ English", "☑ Spanish" }, first())
+
+            -- and are saved in the same order whichever were ticked first, as searches are saved by them
+            lastMenu().onClose()
+            assert.are.same({ "es", "fr" }, Settings:getPreferredLanguages())
         end)
 
         it("are saved when the menu is closed", function()
@@ -375,7 +543,7 @@ describe("SettingsPage", function()
 
             assert.are.same({ "es", "fr" }, Settings:getPreferredLanguages())
             assert.are.equal(0, #helper.state.notifications)
-            assert.are.equal("Preferred Languages: Spanish, French", lastMenu().item_table[5].text)
+            assert.are.equal("Spanish, French", value("Preferred Languages"))
         end)
 
         -- there are eight pages of languages, and each tick used to go back to the first
@@ -491,7 +659,7 @@ describe("SettingsPage", function()
             lastMenu().onClose()
 
             assert.are.same({ "en" }, Settings:getPreferredLanguages())
-            assert.are.equal("Select at least one language", helper.lastNotification())
+            assert.are.equal("Choose at least one language", helper.lastNotification())
         end)
     end)
 
@@ -536,6 +704,15 @@ describe("SettingsPage", function()
             assert.are.same({ true }, closes)
         end)
 
+        -- as when every book has been downloaded, with those hidden, which couldn't be closed
+        it("closes without saving where nothing was changed", function()
+            local list = tickSites()
+            list.onClose()
+            assert.are.same({}, saves)
+            assert.is_true(helper.wasClosed(list))
+            assert.are.same({ false }, closes)
+        end)
+
         -- which KOReader's Home key closes, then sends Home on again until what's on top has changed
         it("closes, as it was, where KOReader's Home key closes it and what's ticked can't be saved", function()
             local Menu = require("ui/widget/menu")
@@ -557,11 +734,52 @@ describe("SettingsPage", function()
             tap("Preferred File Types")
 
             local menu = lastMenu()
-            assert.are.equal("── Ebooks ──", menu.item_table[1].text)
-            assert.is_false(menu.item_table[1].enabled)
+            assert.are.equal("☑ Ebooks", menu.item_table[2].text)
             -- every one is ticked by default
-            assert.are.equal("☑ epub", menu.item_table[2].text)
-            assert.are.equal("☑ mobi", menu.item_table[3].text)
+            assert.are.equal("☑ epub", menu.item_table[3].text)
+            assert.are.equal("☑ mobi", menu.item_table[4].text)
+        end)
+
+        it("are ticked and unticked a category at a time", function()
+            Settings:setPreferredFileTypes({ "epub", "pdf" })
+            SettingsPage:changeFileTypes()
+            local menu = lastMenu()
+            local ebooks = menu.item_table[2]
+            assert.are.same({ "☐ Ebooks", "1 of 5" }, { ebooks.text, ebooks.mandatory })
+
+            tap("Ebooks")
+            tap("Documents")
+            ebooks = menu.item_table[2]
+            assert.are.equal("☑ Ebooks", ebooks.text)
+            assert.is_nil(ebooks.mandatory)
+            tap("Documents")
+            menu.onClose()
+            assert.are.same({ "epub", "mobi", "azw", "fb2", "prc" }, Settings:getPreferredFileTypes())
+        end)
+
+        -- which took 20 taps
+        it("can all be unticked at once, to tick only one", function()
+            SettingsPage:changeFileTypes()
+            tap("Untick all")
+            local menu = lastMenu()
+            -- saying why that can't be left like that
+            assert.are.equal("Tick all", menu.item_table[1].text)
+            assert.are.equal("Choose at least one file type", menu.item_table[1].mandatory)
+            menu.onClose()
+            assert.is_false(helper.wasClosed(menu))
+
+            tap("epub")
+            assert.are.equal("Untick all", menu.item_table[1].text)
+            assert.is_nil(menu.item_table[1].mandatory)
+            menu.onClose()
+            assert.is_true(helper.wasClosed(menu))
+            assert.are.same({ "epub" }, Settings:getPreferredFileTypes())
+
+            SettingsPage:changeFileTypes()
+            tap("Untick all")
+            tap("Tick all")
+            lastMenu().onClose()
+            assert.are.equal(21, #Settings:getPreferredFileTypes())
         end)
 
         it("are saved when the menu is closed", function()
@@ -605,7 +823,7 @@ describe("SettingsPage", function()
             lastMenu().onClose()
 
             assert.are.same(all, Settings:getPreferredFileTypes())
-            assert.are.equal("Select at least one file type", helper.lastNotification())
+            assert.are.equal("Choose at least one file type", helper.lastNotification())
         end)
     end)
 
@@ -613,7 +831,7 @@ describe("SettingsPage", function()
         it("are saved when the menu is closed", function()
             SettingsPage:showSettings()
             tap("Preferred Book Types")
-            assert.are.equal("☑ Fiction", lastMenu().item_table[1].text)
+            assert.are.equal("☑ Fiction", lastMenu().item_table[2].text)
 
             tap("☑ Non-fiction")
             tap("☑ Comics")
@@ -642,7 +860,7 @@ describe("SettingsPage", function()
                 { "fiction", "nonfiction", "comics", "magazines", "articles", "standards" },
                 Settings:getPreferredBookTypes()
             )
-            assert.are.equal("Select at least one book type", helper.lastNotification())
+            assert.are.equal("Choose at least one book type", helper.lastNotification())
         end)
     end)
 
@@ -671,6 +889,10 @@ describe("SettingsPage", function()
             assert.are.equal("Clear the searches, mirrors and book covers that Kindle Fetch has saved?", confirm.text)
             assert.are.equal("Clear", confirm.ok_text)
             assert.are.same({}, cleared)
+
+            -- and a second tap on Cancel doesn't ask again, tapping the setting behind it
+            helper.tap(confirm)
+            assert.are.equal(0.3, helper.state.input_inhibited)
         end)
 
         it("forgets the searches, mirrors and book covers that are saved", function()
@@ -686,80 +908,23 @@ describe("SettingsPage", function()
         end)
     end)
 
-    -- in case the version installed by the last update doesn't work on this device
-    describe("going back to the version before", function()
-        local plugin_dir
-
-        before_each(function()
-            plugin_dir = helper.tmpdir("plugin")
-            helper.writeFile(plugin_dir .. "/version.txt", "0.4\n")
-            helper.writeFile(plugin_dir .. ".previous/main.lua", "-- v0.3")
-            helper.writeFile(plugin_dir .. ".previous/version.txt", "0.3\n")
-            -- rather than the folder the plugin's own code is in, for what's gone back from and to
-            helper.stub(
-                "util.pathutil",
-                setmetatable({
-                    getPluginPath = function()
-                        return plugin_dir
-                    end,
-                }, { __index = require("util.pathutil") })
-            )
-            package.loaded["ui.diagnostics"] = nil
-            package.loaded["settings.settingspage"] = nil
-            SettingsPage = require("settings.settingspage")
-        end)
-
-        it("is offered at the end of the settings, while a version is kept from before", function()
-            SettingsPage:showSettings()
-            local texts = itemTexts(lastMenu())
-            assert.are.equal("Go back to v0.3", texts[#texts])
-        end)
-
-        it("isn't offered when there's no version kept from before", function()
-            helper.run("rm -rf " .. helper.quote(plugin_dir .. ".previous"))
-            SettingsPage:showSettings()
-            local texts = itemTexts(lastMenu())
-            assert.are.equal("Clear Cache", texts[#texts])
-        end)
-
-        it("swaps the versions once confirmed, then offers to restart KOReader", function()
-            SettingsPage:showSettings()
-            tap("Go back to v0.3")
-            local confirm = helper.lastShown()
-            assert.are.equal(
-                "Go back to Kindle Fetch v0.3? v0.4, the version installed now, is kept to go forward to again.",
-                confirm.text
-            )
-
-            confirm.ok_callback()
-            assert.are.equal("0.3\n", helper.readFile(plugin_dir .. "/version.txt"))
-            assert.are.equal("0.4\n", helper.readFile(plugin_dir .. ".previous/version.txt"))
-            assert.are.same(
-                { "Kindle Fetch has gone back to v0.3, which KOReader will use once it restarts." },
-                helper.state.restart_prompts
-            )
-            -- and isn't offered again every day
-            assert.are.equal("0.4", Settings:getSkippedVersion())
-        end)
-
-        it("says why it couldn't", function()
-            local rename = os.rename
-            os.rename = function(from, to)
-                if from == plugin_dir .. ".previous" then
-                    return nil, "Permission denied"
-                end
-                return rename(from, to)
+    -- such as an older one that works better on this device
+    describe("choosing a version", function()
+        it("shows the version installed, and that updates are no longer checked for once another is", function()
+            local on_installed
+            require("updater.pluginupdater").chooseVersion = function(callback)
+                on_installed = callback
             end
-            finally(function()
-                os.rename = rename
-            end)
             SettingsPage:showSettings()
-            tap("Go back to v0.3")
-            helper.lastShown().ok_callback()
+            tap("Choose Version")
+            Settings:setCheckForUpdates(false)
+            on_installed()
 
-            assert.are.equal("Going back failed: Permission denied", helper.lastError())
-            assert.are.equal("0.4\n", helper.readFile(plugin_dir .. "/version.txt"))
-            assert.are.same({}, helper.state.restart_prompts)
+            for _, item in ipairs(lastMenu().item_table) do
+                if item.text == "Check for Updates Automatically" then
+                    assert.are.equal("☐", item.mandatory)
+                end
+            end
         end)
     end)
 end)

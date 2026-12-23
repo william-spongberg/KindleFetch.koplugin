@@ -64,7 +64,7 @@ describe("Showing only some of the books found", function()
         tap(list, "Internet Archive", false)
         local since = #H.notifications
         list:onClose()
-        H.waitForNotification("That would hide every book found.", 10, since)
+        H.waitForNotification("That would hide every book", 10, since)
         assert(H.isShown(list), "the sites were closed with none ticked")
 
         tap(list, "Internet Archive", true)
@@ -76,7 +76,8 @@ describe("Showing only some of the books found", function()
             H.eq("archive", book.source, "source")
         end
         -- (which KOReader's menu changes on its title bar, rather than its own title)
-        H.eq(string.format("%s · %d of %d books", H.BOOK_QUERY, counts.archive, found), menu.title_bar.title, "title")
+        local title = H.plain(menu.title_bar.title)
+        H.eq(string.format("%s · %d of %d books", H.BOOK_QUERY, counts.archive, found), title, "title")
         H.eq(1, menu.page, "page")
 
         -- which the menu says, offering to show them all again
@@ -90,7 +91,7 @@ describe("Showing only some of the books found", function()
         end)
 
         -- and offers to change the settings and search again
-        H.tap(resultsMenuButton(menu, "Search again…"))
+        H.tap(resultsMenuButton(menu, "Change sites, languages or file types…"))
         H.waitFor("what can be changed to search again", 10, function()
             return H.findButton("Languages…") and H.findButton("File types…")
         end)

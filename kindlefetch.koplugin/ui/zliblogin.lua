@@ -1,9 +1,10 @@
 local MultiInputDialog = require("ui/widget/multiinputdialog")
 local UIManager = require("ui/uimanager")
-local NetworkMgr = require("ui/network/manager")
+local Connection = require("ui.connection")
 local HttpUtil = require("util.httputil")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
+local SecondTap = require("ui.secondtap")
 local StringUtil = require("util.stringutil")
 local BackgroundTask = require("ui.backgroundtask")
 local ZlibAccount = require("api.zlibaccount")
@@ -14,12 +15,12 @@ local _ = require("gettext")
 
 local ZlibLogin = {}
 
--- the email last typed in, to type it in again after a password that didn't work
+-- the email last typed in, to only have the password to type again after one that didn't work
 local last_email
 
 -- log in, turning wifi on if need be, saying so until Z-Library answers, with a Cancel, then calling on_logged_in
 function ZlibLogin.login(email, password, on_logged_in)
-    NetworkMgr:runWhenConnected(function()
+    Connection.run(function()
         BackgroundTask.withMessage("logging in to Z-Library", _("Logging in to Z-Library..."), function()
             return Guard.pcall("logging in to Z-Library", ZlibAccount.login, ZlibAccount, email, password)
         end, function(ok, logged_in, err)
@@ -31,7 +32,10 @@ function ZlibLogin.login(email, password, on_logged_in)
                 return
             end
             if not logged_in then
-                NotifyUtil.error(T(_("Logging in to Z-Library failed: %1"), err))
+                -- to put right what was typed
+                NotifyUtil.error(T(_("Logging in to Z-Library failed: %1"), err), function()
+                    ZlibLogin.show(on_logged_in)
+                end)
                 return
             end
             NotifyUtil.info(_("Logged in to Z-Library"))
@@ -44,12 +48,15 @@ end
 
 -- ask for the email and password of the Z-Library account to log into, and log in (see login)
 function ZlibLogin.show(on_logged_in)
+    local known_email = last_email or ZlibAccount:getEmailToLogIn()
     local dialog
     dialog = MultiInputDialog:new {
         title = _("Log in to Z-Library"),
+        -- the password's, once the email is there
+        focused_field_idx = known_email and 2 or 1,
         fields = {
             {
-                text = last_email or ZlibAccount:getEmail() or "",
+                text = known_email or "",
                 hint = _("Email"),
             },
             {
@@ -86,7 +93,7 @@ function ZlibLogin.show(on_logged_in)
             },
         },
     }
-    UIManager:show(dialog)
+    SecondTap.show(dialog)
     dialog:onShowKeyboard()
 end
 

@@ -1,4 +1,3 @@
-local http = require("socket.http")
 local ltn12 = require("ltn12")
 local socketutil = require("socketutil")
 local CurlUtil = require("util.curlutil")
@@ -7,6 +6,8 @@ local LogUtil = require("util.logutil")
 local Request = require("util.request")
 local HttpLogin = require("util.httplogin")
 local HttpDownload = require("util.httpdownload")
+local KoreaderHttp = require("util.koreaderhttp")
+local Errors = require("util.errors")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
@@ -16,6 +17,9 @@ local KoreaderTransport = {}
 -- what went wrong when KOReader's own HTTP had no answer, as curl says it, logging its own words for crash.log
 local function explainFailure(err)
     err = tostring(err or _("no response"))
+    if Errors.isRefusal(err) then
+        return err
+    end
     local exit_code = CurlUtil.exitCodeFor(err)
     local explained = exit_code and CurlUtil.getErrorMeaning(exit_code) or err
     if explained ~= err then
@@ -24,14 +28,16 @@ local function explainFailure(err)
     return explained
 end
 
--- http.request, returning what it can raise (e.g. TLS errors), which KOReader would exit on, its timeouts not put back
-local function send(options)
-    local requested, ok, status, headers = pcall(http.request, options)
-    if not requested then
-        LogUtil.warn("KOReader's HTTP raised an error rather than returning it:", tostring(ok))
-        return nil, ok
+-- what luasocket puts a page in response_body with, giving up on one that's too big
+local function pageSink(response_body)
+    local sink, size = socketutil.table_sink(response_body), 0
+    return function(chunk, err)
+        size = size + #(chunk or "")
+        if size > Request.MAX_PAGE_SIZE then
+            return nil, "the page is too big"
+        end
+        return sink(chunk, err)
     end
-    return ok, status, headers
 end
 
 -- the first cookie a response sets, e.g. "name=value" from "name=value; Path=/; Secure"
@@ -54,26 +60,35 @@ local function bodyFrom(ok, status, response_body)
     return body, nil, status
 end
 
--- fetch a page on a library's site with KOReader's own HTTP, logging in where asked, with no proxy on the local network
-local function fetchLibraryPage(request_url)
+-- whether request goes by HttpLogin: to a library's site, which may ask for its login, or with certificates to check
+local function needsHttpLogin(request)
+    return request.library or request.check_certificate
+end
+
+-- fetch a page with KOReader's own HTTP, logging in where asked, with no proxy on the local network
+local function fetchWithLogin(request)
     socketutil:set_timeout(Request.ANSWER_TIMEOUT, Request.PAGE_TIMEOUT)
     local response_body = {}
-    local ok, status = HttpLogin.request(request_url, { ["User-Agent"] = "Mozilla/5.0" }, function()
-        response_body = {}
-        return socketutil.table_sink(response_body)
-    end)
+    local answer = {
+        HttpLogin.request(request, { ["User-Agent"] = "Mozilla/5.0" }, function()
+            response_body = {}
+            return pageSink(response_body)
+        end),
+    }
+    local ok, status, final_url = answer[1], answer[2], answer[5]
     socketutil:reset_timeout()
     if not ok then
-        LogUtil.warn("KOReader's HTTP couldn't fetch from", LogUtil.site(request_url) .. ":", tostring(status))
+        LogUtil.warn("KOReader's HTTP couldn't fetch from", LogUtil.site(request.url) .. ":", tostring(status))
     end
-    return bodyFrom(ok, status, response_body)
+    local body, err, http_status = bodyFrom(ok, status, response_body)
+    return body, err, http_status, final_url
 end
 
 -- the request's page with KOReader's own HTTP, holding KOReader up until it has, through its proxy where it's on
 function KoreaderTransport.fetchPage(request)
     local request_url, opts = request.url, request
-    if request.library and not (opts.form or opts.cookies) then
-        return fetchLibraryPage(request_url)
+    if needsHttpLogin(request) and not (opts.form or opts.cookies) then
+        return fetchWithLogin(request)
     end
     -- set through KOReader, as https requests ignore luasocket's own timeout and wait a minute instead
     socketutil:set_timeout(Request.ANSWER_TIMEOUT, Request.PAGE_TIMEOUT)
@@ -95,19 +110,20 @@ function KoreaderTransport.fetchPage(request)
         if cookies and cookies ~= "" then
             request_headers["Cookie"] = cookies
         end
-        ok, status, headers = send {
+        ok, status, headers = KoreaderHttp.send(request, {
             url = url,
             method = form_body and "POST" or "GET",
             source = form_body and ltn12.source.string(form_body),
-            proxy = request.proxy,
-            sink = socketutil.table_sink(response_body),
+            sink = pageSink(response_body),
             headers = request_headers,
             redirect = not (opts.form or opts.cookies),
-        }
+        })
 
         local cookie = ok and type(status) == "number" and status >= 300 and status < 400 and setCookie(headers)
         local location = type(headers) == "table" and headers.location
-        if not (cookie and type(location) == "string" and location:find("^https?://")) then
+        if
+            not (cookie and type(location) == "string" and location:find("^https?://") and request:canGoTo(location))
+        then
             break
         end
         cookies = (cookies and cookies ~= "" and cookies .. "; " or "") .. cookie
@@ -120,7 +136,6 @@ end
 
 -- download the request's file to path, holding KOReader up until it has, leaving nothing behind if it doesn't download
 function KoreaderTransport.download(request, path, opts)
-    local url = request.url
     local file, open_err = io.open(path, "wb")
     if not file then
         return nil, T(_("could not write the file: %1"), tostring(open_err))
@@ -128,10 +143,10 @@ function KoreaderTransport.download(request, path, opts)
 
     socketutil:set_timeout(Request.ANSWER_TIMEOUT, opts.max_time)
     local ok, status
-    if request.library then
+    if needsHttpLogin(request) then
         -- logging in where it asks to, into the file afresh each time, as the answer without the login isn't the file
         local sinks = 0
-        ok, status = HttpLogin.request(url, { ["User-Agent"] = "Mozilla/5.0" }, function()
+        ok, status = HttpLogin.request(request, { ["User-Agent"] = "Mozilla/5.0" }, function()
             sinks = sinks + 1
             if sinks > 1 then
                 if io.type(file) == "file" then
@@ -142,14 +157,14 @@ function KoreaderTransport.download(request, path, opts)
             return socketutil.file_sink(file)
         end)
     else
-        ok, status = send {
-            url = url,
+        ok, status = KoreaderHttp.send(request, {
+            url = request.url,
             headers = {
                 ["User-Agent"] = "Mozilla/5.0",
             },
             sink = socketutil.file_sink(file),
             redirect = true,
-        }
+        })
     end
     socketutil:reset_timeout()
     -- which KOReader's sink has done once the whole file has arrived, but not when none of it did

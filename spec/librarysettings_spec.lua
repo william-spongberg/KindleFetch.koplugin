@@ -86,6 +86,15 @@ describe("LibrarySettings", function()
             )
         end)
 
+        it("can start with a capital, and be of Calibre's own page", function()
+            assert.are.equal("http://nas:8080/Books", LibrarySettings.normalise("Http://Nas:8080/Books"))
+            assert.are.equal("https://nas", LibrarySettings.normalise("HTTPS://NAS/"))
+            assert.are.equal(
+                "http://nas:8080",
+                LibrarySettings.normalise("http://nas:8080/#library_id=Books&panel=book_list")
+            )
+        end)
+
         -- so it's never logged, nor on curl's command line
         it("gives who it logs in as as the username and password instead", function()
             assert.are.same(
@@ -127,6 +136,21 @@ describe("LibrarySettings", function()
             assert.matches("^Added Will's Books", helper.lastNotification())
         end)
 
+        it("saves the https address its site redirects to, rather than the one typed", function()
+            web.pages["http://nas:8083/opds"] = function()
+                return "<html>Unauthorized</html>", nil, 401, "https://nas:8083/opds"
+            end
+            web.pages["https://nas:8083/opds"] = CALIBRE_WEB_FEED
+            LibrarySettings.add(onAdded)
+            typeAndTap({ "nas:8083/opds", "will", "secret" }, "Add")
+
+            local library = Settings:getLibraries()[1]
+            assert.are.equal("https://nas:8083/opds", library.url)
+            local LibrarySites = require("util.librarysites")
+            assert.are.equal("will", LibrarySites.loginFor("https://nas:8083/get/1").username)
+            assert.is_nil(LibrarySites.loginFor("http://nas:8083/get/1"))
+        end)
+
         it("doesn't log in without a username", function()
             web.pages["http://nas:8083/opds"] = CALIBRE_WEB_FEED
             LibrarySettings.add(onAdded)
@@ -146,7 +170,30 @@ describe("LibrarySettings", function()
                 "The library couldn't be added: there's no OPDS catalogue at that address",
                 helper.lastError()
             )
+            -- once that's been read, as the keyboard would otherwise be over it
+            local shown = #helper.state.shown
+            helper.lastShown().dismiss_callback()
+            assert.are.equal(shown + 1, #helper.state.shown)
             assert.are.same({ "http://nas:8083", "will", "secret" }, inputDialog():getFields())
+        end)
+
+        -- which lost all that was typed
+        it("asks again, with what was typed, when looking for it is called off", function()
+            web.pages["http://nas:8083"] = function()
+                return nil, require("util.httputil").CANCELLED
+            end
+            LibrarySettings.add(onAdded)
+            typeAndTap({ "nas:8083", "will", "secret" }, "Add")
+            assert.are.same({ "http://nas:8083", "will", "secret" }, inputDialog():getFields())
+            assert.is_false(helper.wasClosed(inputDialog()))
+            assert.is_nil(helper.lastError())
+        end)
+
+        it("stays open where Wi-Fi is off, and isn't turned on when asked", function()
+            helper.stubs.network.connected = false
+            LibrarySettings.add(onAdded)
+            typeAndTap({ "nas:8083" }, "Add")
+            assert.is_false(helper.wasClosed(inputDialog()))
         end)
 
         it("asks for the address first", function()
@@ -186,6 +233,44 @@ describe("LibrarySettings", function()
             local libraries = Settings:getLibraries()
             assert.are.same({ "Books", "Comics" }, { libraries[1].name, libraries[2].name })
             assert.matches("^Added Books, Comics", helper.lastNotification())
+        end)
+
+        it("doesn't add one that has been already", function()
+            web.pages["http://nas:8080/opds"] = calibreFeed("Books", "Comics")
+            for _ = 1, 2 do
+                LibrarySettings.add(onAdded)
+                typeAndTap({ "nas:8080/opds" }, "Add")
+                helper.lastShown().buttons[1][1].callback()
+            end
+            assert.are.equal(1, added)
+            assert.are.equal(
+                "Books has been added already. To change it, choose it in Your Libraries.",
+                helper.lastShown().text
+            )
+
+            -- but the others there are, on adding all of them
+            LibrarySettings.add(onAdded)
+            typeAndTap({ "nas:8080/opds" }, "Add")
+            helper.lastShown().buttons[3][1].callback()
+            local libraries = Settings:getLibraries()
+            assert.are.equal(2, #libraries)
+            assert.are.same({ "Books", "Comics" }, { libraries[1].name, libraries[2].name })
+        end)
+
+        -- whose address then has its id, which it didn't when it was the only one
+        it("doesn't add Calibre's first library again once it has others", function()
+            web.pages["http://nas:8080/opds"] = calibreFeed("Books")
+            LibrarySettings.add(onAdded)
+            typeAndTap({ "nas:8080/opds" }, "Add")
+            assert.are.equal("http://nas:8080/opds", Settings:getLibraries()[1].url)
+
+            web.pages["http://nas:8080/opds"] = calibreFeed("Books", "Comics")
+            LibrarySettings.add(onAdded)
+            typeAndTap({ "nas:8080/opds" }, "Add")
+            helper.lastShown().buttons[3][1].callback()
+            local libraries = Settings:getLibraries()
+            assert.are.equal(2, #libraries)
+            assert.are.same({ "Books", "Comics" }, { libraries[1].name, libraries[2].name })
         end)
 
         it("adds Calibre's one library by its name", function()
@@ -235,7 +320,8 @@ describe("LibrarySettings", function()
             LibrarySettings.edit(library, function()
                 changed = changed + 1
             end)
-            typeAndTap({ "Home" }, "Save")
+            -- (without what a Chinese keyboard suggests)
+            typeAndTap({ "Home[家…]" }, "Save")
 
             assert.are.equal(1, changed)
             assert.are.equal("Home", Settings:getLibraries()[1].name)
@@ -252,6 +338,43 @@ describe("LibrarySettings", function()
             assert.are.equal("Will's Books", saved.name)
             assert.are.equal("will", saved.username)
             assert.are.equal(library.id, saved.id)
+        end)
+
+        it("isn't changed to be another that's been added", function()
+            require("api.libraries").add({
+                url = "http://nas:9000/opds",
+                name = "Comics",
+                kind = "calibre-web",
+                search_url = "http://nas:9000/opds/search/{searchTerms}",
+            })
+            web.pages["http://nas:9000/opds"] = CALIBRE_WEB_FEED
+            LibrarySettings.edit(library, function() end)
+            typeAndTap({ [2] = "nas:9000/opds" }, "Save")
+            assert.are.equal(
+                "Comics has been added already. To change it, choose it in Your Libraries.",
+                helper.lastError()
+            )
+            assert.are.equal("http://nas:8083/opds", Settings:getLibraries()[1].url)
+            helper.lastShown().dismiss_callback()
+            assert.are.equal("nas:9000/opds", inputDialog():getFields()[2])
+
+            -- (though its login can be, there)
+            web.pages["http://nas:8083/opds"] = CALIBRE_WEB_FEED
+            LibrarySettings.edit(library, function() end)
+            typeAndTap({ [4] = "newpassword" }, "Save")
+            assert.are.equal("newpassword", Settings:getLibraries()[1].password)
+        end)
+
+        it("is asked about again, with what was typed, when it can't be found at a new address", function()
+            web.pages["http://nas:9000/opds"] = "<html>Not here</html>"
+            LibrarySettings.edit(library, function() end)
+            typeAndTap({ "Home", "nas:9000/opds", "me" }, "Save")
+            assert.matches("^The library couldn't be changed: ", helper.lastError())
+            helper.lastShown().dismiss_callback()
+
+            assert.are.equal("Edit Will's Books", inputDialog().title)
+            assert.are.same({ "Home", "nas:9000/opds", "me", "secret" }, inputDialog():getFields())
+            assert.are.equal("http://nas:8083/opds", Settings:getLibraries()[1].url)
         end)
 
         it("is removed once that's confirmed", function()

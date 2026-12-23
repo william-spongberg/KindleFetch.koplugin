@@ -1,8 +1,13 @@
 local LuaSettings = require("luasettings")
 local DataStorage = require("datastorage")
 local LogUtil = require("util.logutil")
+local Guard = require("util.guard")
 
 local KindleFetchCache = {}
+
+-- how long after the last entry was stored the cache is saved, in seconds (see saveSoon): long enough for a search's
+-- other sites to answer
+local SAVE_DELAY = 10
 
 function KindleFetchCache:new(opts)
     local obj = {
@@ -141,6 +146,27 @@ function KindleFetchCache:save()
     local file = self:getCacheFile()
     file.data = self.cache
     file:flush()
+    self.unsaved = nil
+end
+
+-- save the cache in a while, once for all that's stored until then, as the whole file is written each time, which holds
+-- KOReader up
+function KindleFetchCache:saveSoon()
+    self.unsaved = (self.unsaved or 0) + 1
+    local unsaved = self.unsaved
+    Guard.scheduleIn(SAVE_DELAY, "saving " .. self.filename, function()
+        -- (unless more has been stored since, which is waited for too)
+        if self.unsaved == unsaved then
+            self:save()
+        end
+    end, Guard.quiet)
+end
+
+-- save what's waiting to be (see saveSoon) now, e.g. as KOReader exits
+function KindleFetchCache:saveNow()
+    if self.unsaved then
+        self:save()
+    end
 end
 
 function KindleFetchCache:get(...)
@@ -166,7 +192,7 @@ function KindleFetchCache:get(...)
         return nil
     end
 
-    LogUtil.debug("cache hit for key:", key, "returned", entry.value)
+    LogUtil.debug("cache hit for key:", key)
     return entry.value
 end
 
@@ -177,7 +203,7 @@ function KindleFetchCache:peek(...)
     return type(entry) == "table" and entry.value or nil
 end
 
--- store an entry without saving the cache, so that several can be stored and then saved together
+-- store an entry without saving the cache, so that several can be stored and then saved together (see saveSoon)
 function KindleFetchCache:put(value, ...)
     self:load()
 
@@ -190,7 +216,7 @@ function KindleFetchCache:put(value, ...)
         value = value,
     }
 
-    LogUtil.debug("stored cache entry:", key, "with", value)
+    LogUtil.debug("stored cache entry:", key)
 end
 
 function KindleFetchCache:set(value, ...)

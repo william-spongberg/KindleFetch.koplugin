@@ -5,7 +5,7 @@ local StringUtil = require("util.stringutil")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
--- what the books found can be shown by (see ResultsView.chooseShown), hiding values unticked, so new ones still show
+-- what the books found can be shown by (see ResultsView.chooseShown), as the values hidden (see hiding)
 local BookFilter = {}
 
 -- the value of a book that doesn't say, e.g. one without a language
@@ -63,6 +63,30 @@ local function named(text)
     return { code = text:lower(), text = (text:gsub("^%l", string.upper)) }
 end
 
+-- the languages a book says it's in, e.g. Internet Archive's "English, Latin". the comma in Library Genesis' "Greek,
+-- Modern (1453-)", as in the others named by when they were spoken, is part of its name
+local function languagesOf(book)
+    local text = (book.language or ""):gsub(",(%s*[%a ]+%([^)]*%d[^)]*%))", "\1%1")
+    local languages = {}
+    for name in text:gmatch("[^,;/]+") do
+        table.insert(languages, (name:gsub("\1", ",")))
+    end
+    return languages
+end
+
+-- the year a book is from, whatever's with it, e.g. "2012 June", or nil: the latest of several, as "1813;2009" is an
+-- edition from 2009, and "2012;2004" one from 2012 ("1377 (Bengali)" is by another calendar)
+local function yearOf(book)
+    local said, latest = tostring(book.year or ""), nil
+    if said:find("(Bengali)", 1, true) then
+        return nil
+    end
+    for year in said:gmatch("%f[%d][12]%d%d%d%f[%D]") do
+        latest = math.max(latest or 0, tonumber(year))
+    end
+    return latest
+end
+
 -- each with its id, name, a book's values (one with several is shown where any is) and their order, where not byCount
 BookFilter.FILTERS = {
     {
@@ -79,10 +103,9 @@ BookFilter.FILTERS = {
     {
         id = "language",
         name = _("Languages"),
-        -- e.g. Internet Archive's "English, Latin"
         valuesOf = function(book)
             local values = {}
-            for name in (book.language or ""):gmatch("[^,;/]+") do
+            for __, name in ipairs(languagesOf(book)) do
                 if StringUtil.trim(name) ~= "" then
                     table.insert(values, named(name))
                 end
@@ -110,8 +133,8 @@ BookFilter.FILTERS = {
         name = _("Years"),
         -- by the decade, e.g. the 1990s
         valuesOf = function(book)
-            local year = tonumber(tostring(book.year or ""):match("^%d%d%d%d$"))
-            if not year or year == 0 then
+            local year = yearOf(book)
+            if not year then
                 return { unknown() }
             end
             local decade = tostring(year - year % 10)
@@ -153,8 +176,9 @@ BookFilter.FILTERS = {
     },
 }
 
--- the values the books have for the filter, in order, each with its code, text, and how many of the books have it
-function BookFilter.values(books, filter, is_downloaded)
+-- the values the books have for the filter, in order, each with its code, text, and how many of the books have it, of
+-- those is_counted accepts, where given
+function BookFilter.values(books, filter, is_downloaded, is_counted)
     local values, by_code = {}, {}
     local function add(value)
         by_code[value.code] = { code = value.code, text = value.text, count = 0 }
@@ -164,14 +188,14 @@ function BookFilter.values(books, filter, is_downloaded)
         add(value)
     end
     for __, book in ipairs(books) do
-        local counted = {}
+        local counted, adds = {}, (not is_counted or is_counted(book)) and 1 or 0
         for __, value in ipairs(filter.valuesOf(book, is_downloaded)) do
             if not counted[value.code] then
                 counted[value.code] = true
                 if not by_code[value.code] then
                     add(value)
                 end
-                by_code[value.code].count = by_code[value.code].count + 1
+                by_code[value.code].count = by_code[value.code].count + adds
             end
         end
     end
@@ -186,7 +210,9 @@ function BookFilter.isOffered(filter, values)
     return filter.fixed ~= nil or #values > 1
 end
 
--- what's hidden of the filter's values once only those whose codes are in shown are ticked, or nil where nothing is
+-- what's hidden of the filter's values, by code, once only those whose codes are in shown are ticked, or nil where
+-- nothing is. values only books found later have are shown too, unless half or more are hidden, as those ticked were
+-- picked out then, e.g. one decade
 function BookFilter.hiding(values, shown)
     local ticked = {}
     for __, code in ipairs(shown) do
@@ -199,14 +225,22 @@ function BookFilter.hiding(values, shown)
             hidden[value.code] = true
         end
     end
+    if hidden and #shown <= #values - #shown then
+        setmetatable(hidden, {
+            __index = function(__, code)
+                return not ticked[code]
+            end,
+        })
+    end
     return hidden
 end
 
--- whether the book is shown, with what's hidden (see BookFilter): where, for each filter, it has a value that isn't
-function BookFilter.isShown(book, hidden, is_downloaded)
+-- whether the book is shown, with what's hidden (see hiding): where it has a value that isn't for each filter, but for
+-- the one given as except
+function BookFilter.isShown(book, hidden, is_downloaded, except)
     for __, filter in ipairs(BookFilter.FILTERS) do
         local hidden_values = hidden[filter.id]
-        if hidden_values then
+        if hidden_values and filter ~= except then
             local shown = false
             for __, value in ipairs(filter.valuesOf(book, is_downloaded)) do
                 if not hidden_values[value.code] then

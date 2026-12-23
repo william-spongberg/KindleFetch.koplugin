@@ -52,6 +52,11 @@ describe("The plugin's code", function()
         assert.are.same({}, said)
     end)
 
+    it("translates what its buttons and lists say", function()
+        -- (but for the languages and file types, which are named as the sites name them)
+        assert.are.same({}, linesWith('%f[%w_]text = "%a', { ["kindlefetch.koplugin/settings/settings.lua"] = true }))
+    end)
+
     -- which hid gettext's _, so that what was said in its loop or function couldn't be translated, or failed
     it("doesn't name what's left unused _ where _ translates", function()
         local hidden = {}
@@ -73,7 +78,8 @@ describe("The plugin's code", function()
 
     it("wraps what Trapper runs in Guard", function()
         local unguarded = {}
-        for _, line in ipairs(linesWith("Trapper:wrap%(")) do
+        -- (but for what's there for when Guard doesn't work)
+        for _, line in ipairs(linesWith("Trapper:wrap%(", { ["kindlefetch.koplugin/updater/rescue.lua"] = true })) do
             if not line:find("Trapper:wrap%(Guard%.wrap%(") then
                 table.insert(unguarded, line)
             end

@@ -80,6 +80,13 @@ describe("ZlibSearch", function()
             }, form)
         end)
 
+        it("searches in languages Z-Library calls something else by its names for them", function()
+            assert.are.same(
+                { "bengali", "norwegian_bokmal", "norwegian", "traditional chinese" },
+                field(ZlibSearch.buildForm("1984", 1, { "bn", "nb", "zh-Hant" }, { "epub" }), "languages[]")
+            )
+        end)
+
         it("doesn't narrow the search down by language when every language is chosen", function()
             local every = {}
             for _, language in ipairs(Settings:getAvailableLanguages()) do

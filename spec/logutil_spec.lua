@@ -39,6 +39,7 @@ describe("LogUtil", function()
         local LogUtil = require("util.logutil")
         assert.are.equal("libgen.li", LogUtil.site("https://libgen.li/get.php?md5=abc&key=SECRET"))
         assert.are.equal("libgen.li", LogUtil.site("https://libgen.li"))
+        assert.are.equal("nas:8080", LogUtil.site("http://will:p4ssword@nas:8080/opds"))
         assert.are.equal("nil", LogUtil.site(nil))
     end)
 
@@ -57,6 +58,13 @@ describe("LogUtil", function()
         assert.is_nil(LogUtil.recent()[1]:find("p4ss", 1, true))
     end)
 
+    it("hides it where a page's excerpt is cut short in the middle of it", function()
+        local LogUtil = require("util.logutil")
+        LogUtil.hide("0123456789abcdef")
+        local excerpt = LogUtil.excerpt("<p>" .. string.rep("x", 190) .. "0123456789abcdef</p>")
+        assert.is_nil(excerpt:find("0123", 1, true))
+    end)
+
     -- which would be found in the words of nearly everything logged
     it("hides nothing shorter than a few characters", function()
         local LogUtil = require("util.logutil")
@@ -73,5 +81,31 @@ describe("NotifyUtil", function()
         local NotifyUtil = require("util.notifyutil")
         NotifyUtil.info("Searching...")
         assert.are.same({ "Searching..." }, helper.state.notifications)
+        assert.are.equal(0, #helper.state.shown)
+    end)
+
+    -- which KOReader's notifications cut off, being a line long
+    it("shows what's too long for a notification in a message instead, for a while", function()
+        local NotifyUtil = require("util.notifyutil")
+        local text = "Added Club Library and Attic Library to the sites ticked in the search box"
+        NotifyUtil.info(text)
+        assert.are.same({}, helper.state.notifications)
+        assert.are.equal(text, helper.lastShown().text)
+        assert.are.equal(8, helper.lastShown().timeout)
+    end)
+
+    -- as the message took the next tap, such as one to turn a page
+    it("cuts a title short where there isn't room for it", function()
+        local NotifyUtil = require("util.notifyutil")
+        NotifyUtil.info("Downloaded “%1”", "Dune")
+        NotifyUtil.info("Downloaded “%1”", "Frankenstein; or, The Modern Prometheus, the Revised Edition")
+        NotifyUtil.info("Downloaded “%1”", ("é"):rep(100))
+        assert.are.same({}, helper.state.shown)
+        -- (each byte being 10 wide, on a screen of 600)
+        assert.are.same({
+            "Downloaded “Dune”",
+            "Downloaded “Frankenstein; or, The Modern Prometheu…”",
+            "Downloaded “" .. ("é"):rep(19) .. "…”",
+        }, helper.state.notifications)
     end)
 end)

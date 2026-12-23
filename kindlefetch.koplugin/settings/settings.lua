@@ -521,6 +521,8 @@ local cached_file
 local function getSettingsFile()
     if not cached_file then
         cached_file = LuaSettings:open(settingsPath())
+        -- a damaged file can still run as Lua, giving e.g. a number, which nothing can be read from
+        cached_file.data = type(cached_file.data) == "table" and cached_file.data or {}
     end
     return cached_file
 end
@@ -653,6 +655,23 @@ for name, setting in pairs(SCHEMA) do
     end
 end
 
+-- the languages preferred on a new install: English, and KOReader's own (e.g. "pt_BR") where it's one of those offered
+local function firstLanguages()
+    -- (which it takes from the phone or computer until one is chosen)
+    local koreader_language = tostring(G_reader_settings:readSetting("language") or _.current_lang)
+    local own = koreader_language:find("^zh_TW") and "zh-Hant"
+        -- as sites say Norwegian, rather than which kind
+        or koreader_language:find("^nb") and "no"
+        or koreader_language:match("^%a+")
+    local languages = {}
+    for __, language in ipairs(AVAILABLE_LANGUAGES) do
+        if language.code == "en" or language.code == own then
+            table.insert(languages, language.code)
+        end
+    end
+    return languages
+end
+
 -- fill in missing or outdated settings, writing only on change, as this runs whenever the file manager or a book opens
 function KindleFetchSettings:load()
     local settings_file = getSettingsFile()
@@ -664,12 +683,9 @@ function KindleFetchSettings:load()
         end
     end
 
-    -- (keeping one that has gone missing, as it may be back, e.g. on an SD card that has been taken out)
-    if not StringUtil.assertValidString(settings_file:readSetting("download_dir")) then
-        local download_dir = self:getDownloadDir()
-        if FileUtil.isValidDirectory(download_dir) then
-            fill("download_dir", download_dir)
-        end
+    -- only on a new install, with nothing saved at all, as starting any version with languages to choose saved them
+    if next(settings_file.data) == nil then
+        fill("preferred_languages", firstLanguages())
     end
     -- each SCHEMA says to fill, as it's used, e.g. with old book types renamed (the others are saved once changed)
     for name, setting in pairs(SCHEMA) do
@@ -730,9 +746,14 @@ function KindleFetchSettings:getLibraries()
 end
 -- not logged, as the passwords log into the libraries. returns true, or nil and why not
 function KindleFetchSettings:setLibraries(libraries)
+    local removed = #libraries < #self:getLibraries()
     local ok, err = save("libraries", libraries)
     if not ok then
         return nil, err
+    end
+    -- the settings from before (KOReader's backup), which would still have the login of one that's gone
+    if removed then
+        os.remove(settingsPath() .. ".old")
     end
     LogUtil.debug("saved", #libraries, "libraries")
     return true
@@ -757,11 +778,49 @@ function KindleFetchSettings:setZlibAccount(account)
     return true
 end
 
+-- zlib_email, that of the account Z-Library logged out, to only have the password to type to log in again, or nil
+function KindleFetchSettings:getZlibEmail()
+    local email = KindleFetchSettings:getSetting("zlib_email")
+    return StringUtil.assertValidString(email) and email or nil
+end
+-- not logged, as it's whose account it is
+function KindleFetchSettings:setZlibEmail(email)
+    return save("zlib_email", email)
+end
+
+-- unsent_feedback, what was typed of a kind (see Feedback) and not sent yet, as { text, id, with_log }, or nil
+function KindleFetchSettings:getUnsentFeedback(kind)
+    local saved = getSettingsFile():readSetting("unsent_feedback")
+    local draft = type(saved) == "table" and saved[kind]
+    if
+        type(draft) == "table"
+        and StringUtil.assertValidString(draft.text)
+        and StringUtil.assertValidString(draft.id)
+    then
+        return { text = draft.text, id = draft.id, with_log = draft.with_log == true or nil }
+    end
+end
+-- or nil once it's sent. not logged, as the log can be sent with it
+function KindleFetchSettings:setUnsentFeedback(kind, draft)
+    local saved = getSettingsFile():readSetting("unsent_feedback")
+    local drafts = {}
+    for other_kind, other_draft in pairs(type(saved) == "table" and saved or {}) do
+        drafts[other_kind] = other_draft
+    end
+    drafts[kind] = draft
+    return save("unsent_feedback", next(drafts) and drafts or nil)
+end
+
 -- download_dir, or the default while the folder saved can't be found, which is kept, as it may be back
+-- the download folder chosen, where it can't be found, e.g. with its SD card out, or nil
+function KindleFetchSettings:getMissingDownloadDir()
+    local download_dir = getSettingsFile():readSetting("download_dir")
+    return StringUtil.assertValidString(download_dir) and not FileUtil.isValidDirectory(download_dir) and download_dir
+        or nil
+end
 function KindleFetchSettings:getDownloadDir()
-    local settings_file = getSettingsFile()
-    local download_dir = settings_file:readSetting("download_dir")
-    if StringUtil.assertValidString(download_dir) and not FileUtil.isValidDirectory(download_dir) then
+    local download_dir = getSettingsFile():readSetting("download_dir")
+    if self:getMissingDownloadDir() then
         LogUtil.warn("the download folder", download_dir, "can't be found, so downloading to the default for now")
         download_dir = nil
     end
@@ -771,13 +830,13 @@ function KindleFetchSettings:getDownloadDir()
 
         if download_dir == "" then
             download_dir = "/mnt/us/documents"
-            LogUtil.warn("settings home directory not found, defaulting to", download_dir)
+            LogUtil.debug("there's no home folder set, defaulting to", download_dir)
         end
 
         if not FileUtil.isValidDirectory(download_dir) then
             -- home_dir is nil on some devices, so fall back to the koreader dir
             download_dir = Device.home_dir or lfs.currentdir()
-            LogUtil.warn("documents directory does not exist, defaulting to device home directory", download_dir)
+            LogUtil.debug("which isn't there, defaulting to the device's home folder", download_dir)
         end
     end
 

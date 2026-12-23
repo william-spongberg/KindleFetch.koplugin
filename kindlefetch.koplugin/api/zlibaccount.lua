@@ -13,25 +13,54 @@ local ZlibAccount = {
     LOGGED_OUT_ERROR = Errors.LOGGED_OUT,
 }
 
+-- where it's logged in to, whose answers aren't logged, as they have the account's key and email in them
+local LOGIN_PATH = "/eapi/user/login"
+
+-- the account saved, whose key and email are never logged from then on, as Z-Library can say either back
+local function savedAccount()
+    local account = KindleFetchSettings:getZlibAccount()
+    if account then
+        LogUtil.hide(account.user_key)
+        LogUtil.hide(account.email)
+    end
+    return account
+end
+
 function ZlibAccount:isLoggedIn()
-    return KindleFetchSettings:getZlibAccount() ~= nil
+    return savedAccount() ~= nil
 end
 
 -- the email of the account logged into, if there is one
 function ZlibAccount:getEmail()
-    local account = KindleFetchSettings:getZlibAccount()
+    local account = savedAccount()
     return account and account.email
+end
+
+-- the email to log in again with, once Z-Library has logged the account out (but not once it was here), or nil
+function ZlibAccount:getEmailToLogIn()
+    local email = self:getEmail() or KindleFetchSettings:getZlibEmail()
+    LogUtil.hide(email)
+    return email
 end
 
 -- what Z-Library's API answered, or nil and what went wrong, forgetting the account once Z-Library no longer accepts it
 local function readAnswer(self, data, path, account)
     if data.success ~= 1 and data.success ~= true then
         local message = type(data.error) == "string" and data.error ~= "" and data.error or nil
-        LogUtil.warn("Z-Library answered", path, "with an error:", message or "none given")
-        -- "Please login", once the key no longer logs into the account, or when it was logged out of
-        if message and message:lower():find("login", 1, true) then
-            if account then
+        LogUtil.warn(
+            "Z-Library answered",
+            path,
+            "with an error:",
+            path == LOGIN_PATH and "not logged, as it may name the account" or message or "none given"
+        )
+        -- "Please login", once the key no longer logs into the account, or when it was logged out of (but not e.g. "Too
+        -- many login attempts")
+        if path ~= LOGIN_PATH and message and message:lower():find("please log%s?in") then
+            -- (but not one logged into while waiting for this answer)
+            local current = savedAccount()
+            if account and current and current.user_key == account.user_key then
                 KindleFetchSettings:setZlibAccount(nil)
+                KindleFetchSettings:setZlibEmail(account.email)
             end
             return nil, self.LOGGED_OUT_ERROR
         end
@@ -41,13 +70,14 @@ local function readAnswer(self, data, path, account)
 end
 
 -- ask Z-Library's API at path, posting form if given, trying each address, then looking them up again if none answer
-function ZlibAccount:request(path, form, refresh)
+-- (with refresh, and answer_err, what went wrong with the last that did, which says more than why another didn't)
+function ZlibAccount:request(path, form, refresh, answer_err)
     local urls, urls_err = UrlApi:getZlibUrls(refresh)
     if not urls then
-        return nil, UrlApi.explainLookupFailure(urls_err)
+        return nil, urls_err ~= HttpUtil.CANCELLED and answer_err or UrlApi.explainLookupFailure(urls_err)
     end
 
-    local account = KindleFetchSettings:getZlibAccount()
+    local account = savedAccount()
     local cookies = account and string.format("remix_userid=%s; remix_userkey=%s", account.user_id, account.user_key)
     local last_err
     -- addresses that didn't answer at all (maybe down, or the device offline), and how many couldn't be looked up
@@ -62,9 +92,11 @@ function ZlibAccount:request(path, form, refresh)
         local body, err, status = HttpUtil.getBody(url .. path, {
             form = form,
             cookies = cookies or "",
+            -- where one redirects to another, as nowhere else is to be sent the password or key
+            trusted = urls,
         })
-        -- called off, which says nothing about the addresses
-        if err == HttpUtil.CANCELLED then
+        -- called off, or not sent as it couldn't be safely, which says nothing about the addresses
+        if err == HttpUtil.CANCELLED or Errors.isRefusal(err) then
             return nil, err
         end
         answered = answered or body ~= nil or status ~= nil
@@ -93,10 +125,10 @@ function ZlibAccount:request(path, form, refresh)
                     status,
                     #body,
                     "bytes:",
-                    LogUtil.excerpt(body)
+                    path == LOGIN_PATH and "not logged, as the account's key may be in it" or LogUtil.excerpt(body)
                 )
             end
-            last_err = status
+            answer_err = status
                     and status >= 400
                     and T(_("Z-Library answered with an error (HTTP %1), try again later"), status)
                 or _("unexpected response from Z-Library")
@@ -107,7 +139,7 @@ function ZlibAccount:request(path, form, refresh)
             UrlApi:deleteZlibUrl(url)
         else
             table.insert(unanswered, url)
-            last_err = T(_("Z-Library didn't answer (%1)"), err)
+            last_err = Errors.noAnswer("Z-Library", err)
             if err == HttpUtil.UNRESOLVED then
                 unresolved = unresolved + 1
                 before = T(_("%1 couldn't be found."), LogUtil.site(url))
@@ -126,19 +158,21 @@ function ZlibAccount:request(path, form, refresh)
 
     if not refresh then
         LogUtil.info("none of Z-Library's addresses answered, looking them up again")
-        return self:request(path, form, true)
+        return self:request(path, form, true, answer_err)
     end
     -- no address's name could be looked up just after their list's was, so the network's likely blocking them (#55)
     if #urls > 0 and unresolved == #urls then
         LogUtil.warn("none of Z-Library's addresses' names could be looked up, though the page listing them could be")
         return nil, Errors.ZLIB_UNFOUND
     end
-    return nil, last_err or _("Z-Library didn't answer")
+    return nil, answer_err or last_err or _("Z-Library didn't answer")
 end
 
 -- log in with the email and password, keeping the user id and key Z-Library answers with, rather than the password
 function ZlibAccount:login(email, password)
-    local data, err = self:request("/eapi/user/login", {
+    LogUtil.hide(email)
+    LogUtil.hide(password)
+    local data, err = self:request(LOGIN_PATH, {
         { "email", email },
         { "password", password },
     })
@@ -148,23 +182,39 @@ function ZlibAccount:login(email, password)
 
     local user = type(data.user) == "table" and data.user or {}
     local user_id, user_key = tonumber(user.id), user.remix_userkey
+    LogUtil.hide(user_key)
+    -- (as Z-Library writes it)
+    LogUtil.hide(user.email)
     -- the key is sent to curl in a cookie, so it's only ever letters and digits
     if not (user_id and type(user_key) == "string" and user_key:find("^%w+$")) then
         LogUtil.warn("Z-Library's answer to logging in didn't say how to log in")
         return false, _("unexpected response from Z-Library")
     end
-    KindleFetchSettings:setZlibAccount({
+    local before = KindleFetchSettings:getZlibAccount()
+    local saved, save_err = KindleFetchSettings:setZlibAccount({
         email = email,
         user_id = user_id,
         user_key = user_key,
     })
+    if not saved then
+        -- as it would be once KOReader is restarted
+        KindleFetchSettings:setZlibAccount(before)
+        return false, save_err
+    end
+    KindleFetchSettings:setZlibEmail(nil)
     LogUtil.info("logged in to Z-Library")
     return true
 end
 
+-- log out: true, or nil and why it couldn't be saved, so it would be logged in again once KOReader is restarted
 function ZlibAccount:logout()
-    KindleFetchSettings:setZlibAccount(nil)
+    local saved, err = KindleFetchSettings:setZlibAccount(nil)
+    if not saved then
+        return nil, err
+    end
+    KindleFetchSettings:setZlibEmail(nil)
     LogUtil.info("logged out of Z-Library")
+    return true
 end
 
 return ZlibAccount

@@ -64,7 +64,7 @@ LanguageCodes.CODES = {
     eo = { "epo" },
     et = { "est" },
     te = { "tel" },
-    fil = { "fil" },
+    fil = { "fil", "tgl" },
     gu = { "guj" },
     gl = { "glg" },
     ky = { "kir" },
@@ -97,7 +97,7 @@ LanguageCodes.CODES = {
     tg = { "tgk" },
     sn = { "sna" },
     su = { "sun" },
-    nb = { "nob" },
+    nb = { "nob", "nor" },
     mg = { "mlg" },
     xh = { "xho" },
     ha = { "hau" },
@@ -105,10 +105,30 @@ LanguageCodes.CODES = {
     ny = { "nya" },
 }
 
+-- what else sites call some of them, e.g. Tagalog, which Filipino is the standard form of
+LanguageCodes.OTHER_NAMES = {
+    fa = { "Farsi" },
+    fil = { "Tagalog", "tl" },
+    fy = { "Frisian" },
+}
+
+-- the codes most books in these have instead, e.g. just Chinese's
+LanguageCodes.SAID_AS = { ["zh-Hant"] = "zh", nb = "no", fil = "tl" }
+
+-- the languages (as codes in the settings) books are wanted in where those with codes are chosen, as { [code] = true }
+function LanguageCodes.wanted(codes)
+    local wanted = {}
+    for __, code in ipairs(codes) do
+        wanted[code] = true
+        wanted[LanguageCodes.SAID_AS[code] or code] = true
+    end
+    return wanted
+end
+
 -- the names of the languages in each list given to names, worked out once a list (see names)
 local names_of = setmetatable({}, { __mode = "k" })
 
--- each name to show of languages (each { code, text }), by what sites call it: its codes, name and code, lowercase
+-- each name to show of languages (each { code, text }), by what sites call it: its codes, names and code, lowercase
 function LanguageCodes.names(languages)
     local names = names_of[languages]
     if not names then
@@ -116,6 +136,9 @@ function LanguageCodes.names(languages)
         for __, language in ipairs(languages) do
             for __, code in ipairs(LanguageCodes.CODES[language.code] or {}) do
                 names[code] = names[code] or language.text
+            end
+            for __, name in ipairs(LanguageCodes.OTHER_NAMES[language.code] or {}) do
+                names[name:lower()] = language.text
             end
             names[language.text:lower()] = language.text
             names[language.code:lower()] = names[language.code:lower()] or language.text

@@ -72,6 +72,36 @@ describe("SearchSession", function()
         assert.are.equal(2, session:countShown())
     end)
 
+    -- which it said weren't there while they were on the screen
+    it("shows the books with each word looked for, in any order, and with or without its accents", function()
+        local session = SearchSession.new("bronte", { "libgen" })
+        local wuthering_heights = book("1", "Wuthering Heights", "libgen")
+        wuthering_heights.authors, wuthering_heights.file_type = "Emily Brontë", "epub"
+        session:addBooks({ wuthering_heights })
+        for text, shown in pairs({
+            ["emily bronte"] = 1,
+            ["Brontë wuthering"] = 1,
+            ["heights epub"] = 1,
+            ["charlotte bronte"] = 0,
+        }) do
+            session.filter = text
+            assert.are.equal(shown, session:countShown())
+        end
+    end)
+
+    it("can leave out a filter, to count what there'd be without it", function()
+        local BookFilter = require("ui.bookfilter")
+        local session = SearchSession.new("dune", { "libgen" })
+        local dune = book("1", "Dune", "libgen")
+        session.hidden.file_type = { epub = true }
+        assert.is_false(session:isShown(dune))
+        for _, filter in ipairs(BookFilter.FILTERS) do
+            assert.are.equal(filter.id == "file_type", session:isShown(dune, filter))
+        end
+        session.filter = "emma"
+        assert.is_false(session:isShown(dune, BookFilter.FILTERS[3]))
+    end)
+
     -- as naming it reads the file systems mounted
     it("remembers whether each book is downloaded until told to look again", function()
         local settings = require("settings.settings")
@@ -84,5 +114,20 @@ describe("SearchSession", function()
         assert.is_false(session:isDownloaded(dune))
         session:forgetDownloaded()
         assert.is_true(session:isDownloaded(dune))
+    end)
+
+    -- as its prompt can be told to
+    it("has a book downloaded to another folder as downloaded, while it's still there", function()
+        require("settings.settings"):setDownloadDir(data_dir)
+        local session = SearchSession.new("dune", { "libgen" })
+        local dune = book("1", "Dune", "libgen")
+        local path = helper.tmpdir("novels") .. "/Dune.epub"
+        helper.writeFile(path, "PK")
+        require("api.downloader"):addFinished(dune, path)
+        assert.is_true(session:isDownloaded(dune))
+
+        os.remove(path)
+        session:forgetDownloaded()
+        assert.is_false(session:isDownloaded(dune))
     end)
 end)

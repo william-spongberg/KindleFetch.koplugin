@@ -52,6 +52,11 @@ function H.eq(expected, actual, what)
     end
 end
 
+-- text without the marks that keep a title the right way round in a sentence in Hebrew or Arabic, which don't show
+function H.plain(text)
+    return (text:gsub("\u{2068}", ""):gsub("\u{2069}", ""))
+end
+
 -- widgets on screen, from the top one down
 function H.windows()
     local windows = {}
@@ -145,6 +150,27 @@ function H.tapButton(text, root)
     H.tap(assert(H.findButton(text, root), "no button labelled " .. text))
 end
 
+-- wait for the prompt to download a book, whose button says so again where an earlier test left the book there
+local function downloadButton()
+    return H.findButton("Download") or H.findButton("Download again")
+end
+function H.waitForDownloadPrompt()
+    H.waitFor("the download prompt", 60, downloadButton)
+end
+
+-- tap Download in the prompt, and Overwrite where the book is there already. returns whether it was asked to
+function H.confirmDownload()
+    H.pump()
+    H.tap(assert(downloadButton(), "nothing to download with"))
+    if H.poll(2, function()
+        return H.findButton("Overwrite")
+    end) then
+        H.tapButton("Overwrite")
+        return true
+    end
+    return false
+end
+
 -- follow a path through KOReader's main menu, e.g. {"Kindle Fetch", "Settings"}
 function H.openMainMenu(path)
     local ui = H.fileManager()
@@ -170,6 +196,13 @@ function H.openMainMenu(path)
         end
     end
     H.pump()
+
+    -- a message of KOReader's over it, as on its first start, would take the tap
+    H.waitFor("the main menu to be on top", 10, function()
+        return H.find(function(widget)
+            return widget == touch_menu
+        end, H.windows()[1])
+    end)
 
     for _, text in ipairs(path) do
         local function findItem()

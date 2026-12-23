@@ -112,6 +112,32 @@ describe("FileCheck", function()
         end)
     end)
 
+    describe("isCutOff", function()
+        local function isCutOff(content)
+            return FileCheck.isCutOff(file("book.part", content))
+        end
+
+        it("tells zipped books and PDFs that stop partway by their ends", function()
+            for _, file_type in ipairs({ "epub", "pdf" }) do
+                local book = fixtures.bookFile(file_type, 200000)
+                assert.is_false(isCutOff(book))
+                assert.is_true(isCutOff(book:sub(1, 199000)))
+                assert.is_true(isCutOff(book:sub(1, 20)))
+            end
+        end)
+
+        it("allows for a ZIP's comment, and what comes after some PDFs", function()
+            assert.is_false(isCutOff(fixtures.bookFile("epub", 2000) .. string.rep("c", 65535)))
+            assert.is_false(isCutOff(fixtures.bookFile("pdf", 2000) .. string.rep("\0", 5000)))
+        end)
+
+        it("can't tell for the rest", function()
+            assert.is_false(isCutOff("Chapter 1"))
+            assert.is_false(isCutOff(""))
+            assert.is_false(FileCheck.isCutOff(dir .. "/missing"))
+        end)
+    end)
+
     describe("md5", function()
         it("works the md5 out a piece at a time", function()
             local content = fixtures.bookFile("epub", 2.5 * 1024 * 1024)

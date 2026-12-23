@@ -24,14 +24,14 @@ describe("Downloader", function()
         web.pages[adsUrl(mirror)] = fixtures.libgenAds(book.id)
     end
 
-    local saved_filepath, opened_existing
+    local saved_filepath, opened_existing, was_hidden, was_renamed
 
-    local function onResult(ok, err, path)
+    local function onResult(ok, err, path, hidden, renamed)
         table.insert(results, {
             ok = ok,
             err = err,
         })
-        saved_filepath = path
+        saved_filepath, was_hidden, was_renamed = path, hidden, renamed
     end
 
     local function onOpenExisting(path)
@@ -62,6 +62,18 @@ describe("Downloader", function()
         helper.writeFile(spawned[#spawned].path, fixtures.bookFile(book.file_type, bytes))
         if exit_code then
             helper.writeFile(spawned[#spawned].exit_file, tostring(exit_code))
+        end
+    end
+
+    -- simulate curl writing the same each time it's started, as the download carries on from there, until it's over
+    local function curlKeepsWriting(bytes, exit_code)
+        local started = 0
+        while #results == 0 do
+            if #spawned > started then
+                started = #spawned
+                curlWrote(bytes, exit_code)
+            end
+            helper.tick()
         end
     end
 
@@ -160,11 +172,12 @@ describe("Downloader", function()
         end
 
         helper.stub("ui.downloadprompt", {
-            new = function(prompt_book, prompt_filepath, on_download)
+            new = function(prompt_book, prompt_filepath, on_download, on_read)
                 return {
                     book = prompt_book,
                     filepath = prompt_filepath,
                     on_download = on_download,
+                    on_read = on_read,
                     show = function(self)
                         table.insert(prompts, self)
                     end,
@@ -201,6 +214,13 @@ describe("Downloader", function()
             end
 
             Downloader:downloadBook(book, filepath, onResult)
+            assert.are.equal(1, #prompts)
+        end)
+
+        it("does not download covers while they're turned off", function()
+            require("settings.settings"):setShowBookCovers(false)
+            Downloader:downloadBook(book, filepath, onResult)
+            assert.are.same({}, cover_downloads)
             assert.are.equal(1, #prompts)
         end)
 
@@ -255,6 +275,13 @@ describe("Downloader", function()
                 assert.are.equal("another edition of Dune", helper.readFile(filepath))
             end)
 
+            -- nor what's behind it, tapping its Cancel twice
+            it("isn't answered by a second tap on what asked it", function()
+                assert.is_true(confirm.flush_events_on_show)
+                helper.tap(confirm)
+                assert.are.equal(0.3, helper.state.input_inhibited)
+            end)
+
             it("downloads over it once told to", function()
                 confirm.ok_callback()
                 assert.are.equal(1, #spawned)
@@ -268,33 +295,25 @@ describe("Downloader", function()
                 helper.runScheduled()
                 assert.are.same({ { ok = true } }, results)
                 assert.are.equal(MB, #helper.readFile(filepath))
+                assert.is_false(was_renamed)
             end)
 
             it("keeps it when downloading over it fails", function()
                 confirm.ok_callback()
-                curlWrote(MB / 2, 28)
-                helper.runScheduled()
+                curlKeepsWriting(MB / 2, 28)
 
-                assert.are.same({ { ok = false, err = "request timed out" } }, results)
+                assert.are.same(
+                    { { ok = false, err = "Library Genesis stopped sending the book (request timed out)" } },
+                    results
+                )
                 assert.are.equal("another edition of Dune", helper.readFile(filepath))
             end)
 
-            it("can open it instead", function()
-                local read_existing = confirm.other_buttons[1][1]
-                assert.are.equal("Read existing book", read_existing.text)
-
-                read_existing.callback()
+            it("can be read from the prompt instead", function()
+                prompts[1].on_read(filepath)
                 assert.are.equal(filepath, opened_existing)
                 assert.are.equal(0, #spawned)
                 assert.are.same({}, results)
-            end)
-
-            it("only offers to open it when it can be", function()
-                Downloader:downloadBook(book, filepath, onResult)
-                prompts[#prompts].on_download(filepath)
-
-                assert.are.equal("Overwrite", helper.lastShown().ok_text)
-                assert.is_nil(helper.lastShown().other_buttons)
             end)
 
             it("doesn't ask when another folder is chosen in the prompt", function()
@@ -339,12 +358,23 @@ describe("Downloader", function()
             assert.are.same({
                 {
                     ok = false,
-                    err = "another book is already downloading as Dune.epub, so wait for it to finish, or choose "
+                    err = "“Dune.epub” is already downloading, so wait for it to finish, or choose "
                         .. "another folder",
                 },
             }, results)
             assert.are.equal(1, #spawned)
             assert.is_nil(Downloader.active_downloads[other_edition.id])
+        end)
+
+        -- as a FAT card takes them for one name, so both wrote to one .part file, leaving a damaged book
+        it("doesn't download two books to names that only differ in capitals at once", function()
+            download()
+            local other_edition = { source = "libgen", id = fixtures.MESSIAH.md5, title = "DUNE", file_type = "epub" }
+            Downloader:downloadBook(other_edition, data_dir .. "/DUNE.epub", onResult)
+            prompts[2].on_download(data_dir .. "/DUNE.epub")
+
+            assert.matches("^“DUNE%.epub” is already downloading", results[1].err)
+            assert.are.equal(1, #spawned)
         end)
 
         it("shows the progress again when a book that is already downloading is chosen", function()
@@ -418,19 +448,18 @@ describe("Downloader", function()
             end)
 
             -- whose taps would only arrive once it's over
-            it("can't be cancelled or hidden while KOReader's own HTTP holds KOReader up", function()
+            it("can't be cancelled while KOReader's own HTTP holds KOReader up, but can be hidden", function()
                 can_fetch = false
                 local enabled = {}
                 HttpUtil.getBody = function(url)
                     table.insert(enabled, progress().cancel_button.enabled)
-                    table.insert(enabled, progress().hide_button.enabled)
+                    table.insert(enabled, progress().hide_button.enabled ~= false)
                     return getBody(url)
                 end
 
                 download()
-                assert.are.same({ false, false, false, false }, enabled)
+                assert.are.same({ false, true, false, true }, enabled)
                 assert.is_true(progress().cancel_button.enabled)
-                assert.is_true(progress().hide_button.enabled)
             end)
 
             it("can be cancelled and hidden while curl looks it up in the background", function()
@@ -560,6 +589,30 @@ describe("Downloader", function()
             assert.is_truthy(helper.logged("err", "^starting the download of Dune went wrong:.*unexpected"))
         end)
 
+        -- as where it has no certificates to check sites' with, which failed the first download
+        it("downloads it with KOReader's own HTTP where curl turns out not to work", function()
+            download()
+            curlWrote(0, 77)
+            helper.tick()
+            assert.are.same({ getUrl(mirrors[1]) }, koreader_downloads)
+            assert.are.equal(2, #spawned)
+            assert.is_false(spawned[2].resume)
+
+            curlWrote(MB, 0)
+            helper.runScheduled()
+            assert.are.same({ { ok = true } }, results)
+        end)
+
+        it("fails when KOReader's own HTTP can't download it either", function()
+            download()
+            curlWrote(0, 139)
+            helper.tick()
+            curlWrote(0, 35)
+            helper.runScheduled()
+            assert.are.equal(2, #spawned)
+            assert.are.same({ { ok = false, err = "TLS/SSL connection failed" } }, results)
+        end)
+
         -- which failed every download on a device without curl, as a Kobo can be (#63)
         it("downloads with KOReader's own HTTP where curl can't", function()
             can_fetch = false
@@ -607,6 +660,22 @@ describe("Downloader", function()
             helper.runScheduled()
             assert.are.equal(MB, #helper.readFile(filepath))
             assert.is_false(helper.exists(filepath .. ".part"))
+        end)
+
+        -- e.g. by Syncthing, which was replaced without asking
+        it("keeps a file put there while the book downloads, saving the book under another name", function()
+            helper.writeFile(data_dir .. "/Dune (2).epub", "another")
+            download()
+            helper.writeFile(filepath, "my notes")
+            curlWrote(MB, 0)
+            helper.runScheduled()
+
+            assert.are.same({ { ok = true } }, results)
+            assert.are.equal("my notes", helper.readFile(filepath))
+            assert.are.equal("another", helper.readFile(data_dir .. "/Dune (2).epub"))
+            assert.are.equal(data_dir .. "/Dune (3).epub", saved_filepath)
+            assert.are.equal(MB, #helper.readFile(saved_filepath))
+            assert.is_true(was_renamed)
         end)
 
         it("fails when the book can't be moved to where it's wanted", function()
@@ -704,7 +773,7 @@ describe("Downloader", function()
             for _ = 1, 21 do
                 helper.tick()
             end
-            assert.are.equal("Stalled at 0.5 MB, retrying...", progress().status_widget.text)
+            assert.are.equal("Stalled at 512 kB, retrying...", progress().status_widget.text)
         end)
 
         -- rather than asking for it before downloading, and waiting for the answer
@@ -757,6 +826,17 @@ describe("Downloader", function()
             assert.are.equal("2.0 MB", widget.status_widget.text)
         end)
 
+        -- which showed as 0.0 / 0.1 MB
+        it("shows how much of a small book has downloaded in kB", function()
+            remote_size = 60 * 1024
+            download()
+            local widget = progress()
+
+            curlWrote(15 * 1024)
+            helper.tick()
+            assert.are.equal("25% · 15 / 60 kB", widget.status_widget.text)
+        end)
+
         it("shows how much has downloaded when the size is unknown", function()
             remote_size = nil
             download()
@@ -764,7 +844,23 @@ describe("Downloader", function()
 
             curlWrote(MB / 2)
             helper.tick()
-            assert.are.equal("0.5 MB", widget.status_widget.text)
+            assert.are.equal("512 kB", widget.status_widget.text)
+        end)
+
+        -- as with KOReader's own HTTP, which only says once it's all there
+        it("shows about how far it is by the size the site lists, when it's unknown", function()
+            remote_size = nil
+            book.file_size = "2.0 MB"
+            download()
+            local widget = progress()
+
+            curlWrote(MB / 2)
+            helper.tick()
+            assert.are.equal("25% · 0.5 of about 2.0 MB", widget.status_widget.text)
+
+            curlWrote(3 * MB)
+            helper.tick()
+            assert.are.equal("3.0 MB", widget.status_widget.text)
         end)
 
         describe("checking what arrived is the book", function()
@@ -821,10 +917,9 @@ describe("Downloader", function()
             -- which curl doesn't always notice
             it("fails when less arrived than the site said it would send", function()
                 download()
-                curlWrote(MB / 2, 0)
-                helper.runScheduled()
+                curlKeepsWriting(MB / 2, 0)
 
-                assert.are.same({ { ok = false, err = "partial file transfer (download interrupted)" } }, results)
+                assert.are.same({ { ok = false, err = "the connection dropped before all of it arrived" } }, results)
                 assert.is_false(helper.exists(filepath))
                 assert.is_truthy(helper.logged("warn", '^only 524288 of the 1048576 bytes of "Dune" arrived$'))
             end)
@@ -939,6 +1034,35 @@ describe("Downloader", function()
             assert.are.equal(getUrl(mirrors[2]), spawned[2].url)
         end)
 
+        -- which went back to the same one, as its page with the link had just answered
+        it("asks another mirror for the book first when it's tried again after one's file failed", function()
+            hasBook(mirrors[2])
+            for i, failure in ipairs({ "an error", "a web page" }) do
+                require("cache.urlcache"):clear()
+                results = {}
+                download()
+                assert.are.equal(getUrl(mirrors[1]), spawned[#spawned].url)
+                if i == 1 then
+                    helper.writeFile(spawned[#spawned].headers_file, "HTTP/2 404 \r\ncontent-length: 9\r\n\r\n")
+                    helper.writeFile(spawned[#spawned].exit_file, "22")
+                else
+                    helper.writeFile(spawned[#spawned].path, "<!DOCTYPE html><html>Too busy</html>")
+                    helper.writeFile(spawned[#spawned].exit_file, "0")
+                end
+                helper.runScheduled()
+                assert.is_false(results[1].ok, failure)
+
+                download()
+                assert.are.equal(getUrl(mirrors[2]), spawned[#spawned].url)
+                assert.are.equal(mirrors[1], UrlApi:getLibgenUrls()[#mirrors])
+                curlWrote(MB, 0)
+                helper.runScheduled()
+                os.remove(filepath)
+                -- (as if it had been long enough ago for the mirror to be tried first again)
+                helper.state.time = os.time() + 2 * 60 * 60
+            end
+        end)
+
         it("scrapes the mirrors again when every mirror fails", function()
             -- every mirror is down until they have been scraped again
             web.pages[adsUrl(mirrors[1])] = function()
@@ -968,6 +1092,17 @@ describe("Downloader", function()
             assert.are.same({}, Downloader:getActiveDownloads())
             -- the mirrors answered, so they aren't looked up again
             assert.are.equal(1, web.scrapes)
+        end)
+
+        it("says the Wi-Fi may need logging into when another site answers for every mirror", function()
+            for _, mirror in ipairs(mirrors) do
+                web.pages[adsUrl(mirror)] = function()
+                    return "<html>Welcome</html>", nil, 200, "http://hotspot.hotel/login"
+                end
+            end
+
+            download()
+            assert.are.same({ { ok = false, err = require("util.errors").WIFI_LOGIN } }, results)
         end)
 
         -- as all mirrors did with their shared database down, taken as no book, so the broken one stayed first
@@ -1071,7 +1206,7 @@ describe("Downloader", function()
             for _, mirror in ipairs(mirrors) do
                 web.pages[adsUrl(mirror)] = nil
             end
-            web.lookup_down = true
+            web.lookup_down = "failed to connect to server"
 
             download()
             assert.are.same({ { ok = false, err = "no internet connection" } }, results)
@@ -1096,7 +1231,7 @@ describe("Downloader", function()
             for _, mirror in ipairs(mirrors) do
                 web.pages[adsUrl(mirror)] = nil
             end
-            web.lookup_down = true
+            web.lookup_down = "failed to connect to server"
 
             download()
             assert.are.same({ { ok = false, err = "no internet connection" } }, results)
@@ -1114,6 +1249,177 @@ describe("Downloader", function()
             helper.stubs.network.connected = true
             helper.stubs.network.when_connected()
             assert.are.equal(getUrl(mirrors[1]), spawned[1].url)
+        end)
+
+        -- each download wrote to the same .part file, leaving a damaged book
+        it("only downloads a book once when it's chosen again before wifi is on", function()
+            helper.stubs.network.connected = false
+            download()
+            local first = helper.stubs.network.when_connected
+            download()
+            assert.are.equal(2, #prompts)
+
+            helper.stubs.network.connected = true
+            first()
+            progress():toggleVisibility()
+            helper.stubs.network.when_connected()
+            assert.are.equal(1, #spawned)
+            assert.are.same({}, results)
+            -- (showing the one that's going)
+            assert.is_true(progress().is_visible)
+        end)
+
+        it("doesn't download another book to the same name once wifi is on", function()
+            helper.stubs.network.connected = false
+            download()
+            local first = helper.stubs.network.when_connected
+            local other_edition = { source = "libgen", id = fixtures.MESSIAH.md5, title = "Dune", file_type = "epub" }
+            Downloader:downloadBook(other_edition, filepath, onResult)
+            prompts[2].on_download(filepath)
+
+            helper.stubs.network.connected = true
+            first()
+            helper.stubs.network.when_connected()
+            assert.are.equal(1, #spawned)
+            assert.matches("^“Dune%.epub” is already downloading", results[1].err)
+        end)
+
+        -- which KOReader says nothing about, so that Download seemed to do nothing
+        describe("when KOReader is set to ignore Wi-Fi being off", function()
+            before_each(function()
+                helper.state.reader_settings.wifi_enable_action = "ignore"
+                helper.stubs.network.connected = false
+                download()
+            end)
+
+            it("says it's waiting for Wi-Fi, then downloads the book once it's on", function()
+                assert.are.equal("Waiting for Wi-Fi...", progress().status_text)
+                assert.is_nil(helper.stubs.network.when_connected)
+                assert.are.equal(1, #Downloader:getActiveDownloads())
+                -- (letting the device sleep until then)
+                assert.is_nil(require("pluginshare").pause_auto_suspend)
+
+                -- however long that takes, and shown again rather than started again if the book is chosen again
+                for _ = 1, 200 do
+                    helper.tick()
+                end
+                progress():toggleVisibility()
+                download()
+                assert.is_true(progress().is_visible)
+                assert.are.equal(1, #prompts)
+                assert.are.same({}, spawned)
+
+                helper.stubs.network.connected = true
+                helper.tick()
+                assert.are.equal(1, #spawned)
+                curlWrote(MB, 0)
+                helper.runScheduled()
+                assert.are.same({ { ok = true } }, results)
+            end)
+
+            it("keeps its progress hidden where it was", function()
+                progress():toggleVisibility()
+                helper.stubs.network.connected = true
+                helper.tick()
+                assert.are.equal(1, #spawned)
+                assert.is_false(progress().is_visible)
+            end)
+
+            it("can be cancelled at once", function()
+                progress():cancel()
+                assert.are.same({ { ok = false, err = "request cancelled" } }, results)
+                assert.are.same({}, spawned)
+                assert.are.same({}, Downloader:getActiveDownloads())
+            end)
+        end)
+
+        describe("when the link can't be looked up", function()
+            local network, answers, looked_up
+
+            before_each(function()
+                network = helper.stubs.network
+                answers, looked_up = {}, 0
+                require("api.sites")[book.source].findDownloadLink = function()
+                    looked_up = looked_up + 1
+                    local answer = table.remove(answers, 1)
+                    if type(answer) == "function" then
+                        answer = answer()
+                    end
+                    return not answer and "https://books.example/dune.epub" or nil, answer
+                end
+            end)
+
+            -- rather than fail, as with the cover closed right after tapping Download
+            it("waits for Wi-Fi where it went off meanwhile, staying hidden where it was", function()
+                answers = {
+                    function()
+                        network.connected = false
+                        progress():toggleVisibility()
+                        return "Library Genesis didn't answer (failed receiving network data)"
+                    end,
+                }
+                download()
+                assert.are.same({}, results)
+                assert.are.equal("Waiting for Wi-Fi...", progress().status_text)
+                assert.is_false(progress().is_visible)
+                helper.tick()
+                assert.are.equal(1, looked_up)
+
+                network.connected = true
+                helper.tick()
+                assert.are.equal(2, looked_up)
+                assert.is_false(progress().is_visible)
+                curlWrote(MB, 0)
+                helper.runScheduled()
+                assert.are.same({ { ok = true } }, results)
+            end)
+
+            -- as names can't be yet
+            it("tries a few times more once Wi-Fi is back, or the device awake", function()
+                local err = "Library Genesis didn't answer (could not resolve host)"
+                local function wake()
+                    Downloader:onSuspend()
+                    Downloader:onResume()
+                    return err
+                end
+                answers = { wake, err, err }
+                download()
+                helper.tick()
+                helper.tick()
+                helper.tick()
+                assert.are.equal(4, looked_up)
+                assert.are.equal(1, #spawned)
+                -- (its server may not be found at first either)
+                curlWrote(0, 6)
+                helper.tick()
+                assert.are.same({}, results)
+                progress():cancel()
+
+                results = {}
+                answers = { wake, err, err, err, err }
+                download()
+                helper.runScheduled()
+                assert.are.equal(8, looked_up)
+                assert.are.same({ { ok = false, err = err } }, results)
+            end)
+
+            it("fails at once where that isn't why", function()
+                local Errors = require("util.errors")
+                answers = {
+                    function()
+                        Downloader:onSuspend()
+                        return Errors.LOGGED_OUT
+                    end,
+                }
+                download()
+                assert.are.same({ { ok = false, err = Errors.LOGGED_OUT } }, results)
+
+                results = {}
+                answers = { "Library Genesis didn't answer (request timed out)" }
+                download()
+                assert.are.equal(2, looked_up)
+                assert.are.equal(1, #results)
+            end)
         end)
 
         it("fails when curl cannot be started", function()
@@ -1148,6 +1454,8 @@ describe("Downloader", function()
         it("says when a Kindle's curl is too old to download the book, and how to update it", function()
             helper.stubCommand("curl --version", "curl 7.68.0 (arm-kindle-linux-gnueabi) libcurl/7.68.0\n")
             require("util.curlversion").forgetVersion()
+            -- (so KOReader's HTTP is what couldn't)
+            can_fetch = false
             download()
             curlWrote(0, 35)
             helper.runScheduled()
@@ -1207,7 +1515,10 @@ describe("Downloader", function()
             helper.writeFile(spawned[1].exit_file, "22")
             helper.runScheduled()
 
-            assert.are.same({ { ok = false, err = "HTTP error response (HTTP 404)" } }, results)
+            assert.are.same(
+                { { ok = false, err = "Library Genesis no longer has this book, so search for it again" } },
+                results
+            )
         end)
 
         it("fails when the downloaded file is empty", function()
@@ -1215,7 +1526,9 @@ describe("Downloader", function()
 
             curlWrote(0, 0)
             helper.runScheduled()
-            assert.are.same({ { ok = false, err = "download produced empty file" } }, results)
+            assert.are.same({ { ok = false, err = "Library Genesis sent an empty file, try again later" } }, results)
+            -- where it was to go, to try again
+            assert.are.equal(filepath, saved_filepath)
         end)
 
         -- curl can finish just after its exit code was checked, before checking whether it's running
@@ -1318,13 +1631,11 @@ describe("Downloader", function()
                 }, results)
             end)
 
-            -- however big the site said it was when sending it
-            it("fails when it's smaller than listed", function()
-                remote_size = MB
+            it("fails when it's smaller than listed, where the site sending it doesn't say its size", function()
+                remote_size = nil
                 download()
-                curlWrote(MB, 0)
-                helper.runScheduled()
-                assert.are.same({ { ok = false, err = "partial file transfer (download interrupted)" } }, results)
+                curlKeepsWriting(MB, 0)
+                assert.are.same({ { ok = false, err = "the connection dropped before all of it arrived" } }, results)
             end)
         end)
 
@@ -1432,6 +1743,28 @@ describe("Downloader", function()
             assert.are.equal("https://dl1.example/1984.epub", spawned[2].url)
         end)
 
+        -- which was said to be the book no longer being there, though trying again downloaded it
+        it("asks for another link when the one it had has run out by the time it carries on", function()
+            download()
+            require("ui/network/manager").connected = false
+            curlWrote(MB / 2, 6)
+            helper.tick()
+            require("ui/network/manager").connected = true
+            helper.tick()
+            assert.are.equal(2, #spawned)
+            serverAnswered(404)
+            helper.tick()
+
+            assert.are.equal(2, links)
+            assert.are.equal("https://dl2.example/1984.epub", spawned[3].url)
+            assert.is_truthy(
+                helper.logged("info", "^asking for another download link, as this one seems to have run out")
+            )
+            curlWrote(MB, 0)
+            helper.runScheduled()
+            assert.are.same({ { ok = true } }, results)
+        end)
+
         -- rather than showing again, as a new download's would
         it("keeps a hidden download's progress hidden while it asks for another link", function()
             download()
@@ -1476,7 +1809,10 @@ describe("Downloader", function()
             helper.runScheduled()
 
             assert.are.equal(1, links)
-            assert.are.same({ { ok = false, err = "HTTP error response (HTTP 404)" } }, results)
+            assert.are.same(
+                { { ok = false, err = "Z-Library no longer has this book, so search for it again" } },
+                results
+            )
         end)
     end)
 
@@ -1623,6 +1959,29 @@ describe("Downloader", function()
             assert.is_not_nil(Downloader.active_downloads[first.id])
         end)
 
+        -- which drained the battery while it waited, e.g. away from home
+        it("but not while every one waits for Wi-Fi", function()
+            download()
+            local first = book
+            book = { source = "libgen", id = fixtures.DUNE.md5:gsub("^.", "f"), title = "Emma", file_type = "epub" }
+            hasBook(mirrors[1])
+            filepath = data_dir .. "/Emma.epub"
+            download()
+
+            Downloader.active_downloads[first.id]:pause("Wi-Fi went off")
+            assert.are.equal(1, helper.state.standby_prevented)
+            Downloader:onNetworkDisconnected()
+            assert.are.equal(0, helper.state.standby_prevented)
+            assert.is_nil(PluginShare.pause_auto_suspend)
+            assert.are.equal("lipc-set-prop com.lab126.powerd preventScreenSaver 0", helper.state.lipc[2])
+
+            Downloader:onNetworkConnected()
+            assert.are.equal(1, helper.state.standby_prevented)
+            assert.is_true(PluginShare.pause_auto_suspend)
+            Downloader:cancelAllDownloads()
+            assert.are.equal(0, helper.state.standby_prevented)
+        end)
+
         it("putting auto-suspend back as it was, unless something else has changed it since", function()
             PluginShare.pause_auto_suspend = false
             download()
@@ -1637,6 +1996,29 @@ describe("Downloader", function()
             curlWrote(MB, 0)
             helper.runScheduled()
             assert.is_false(PluginShare.pause_auto_suspend)
+        end)
+
+        -- which its battery drained with, as nothing else undoes it until the Kindle restarts
+        it("but not after a crash, once KOReader starts again", function()
+            download()
+            Downloader:allowSleepAfterCrash()
+            assert.are.equal(1, #helper.state.lipc)
+
+            package.loaded["api.downloader"] = nil
+            local restarted = require("api.downloader")
+            restarted:allowSleepAfterCrash()
+            assert.are.equal("lipc-set-prop com.lab126.powerd preventScreenSaver 0", helper.state.lipc[2])
+            -- once
+            restarted:allowSleepAfterCrash()
+            assert.are.equal(2, #helper.state.lipc)
+        end)
+
+        it("leaving nothing to undo at the next start once books have downloaded", function()
+            download()
+            curlWrote(MB, 0)
+            helper.runScheduled()
+            Downloader:allowSleepAfterCrash()
+            assert.are.equal(2, #helper.state.lipc)
         end)
 
         it("leaving a Kindle's screensaver to Keep alive, when that's keeping it awake", function()
@@ -1722,6 +2104,61 @@ describe("Downloader", function()
             assert.are.equal(shown, #helper.state.shown)
         end)
 
+        it("say whether their progress was hidden once they're over", function()
+            download()
+            curlWrote(MB, 0)
+            helper.runScheduled()
+            assert.is_false(was_hidden)
+
+            os.remove(filepath)
+            download()
+            progress().hide_button.callback()
+            curlWrote(MB, 0)
+            helper.runScheduled()
+            assert.are.same({ { ok = true }, { ok = true } }, results)
+            assert.is_true(was_hidden)
+        end)
+
+        -- whose message would otherwise show over whatever else is being done
+        it("say so however they fail", function()
+            local HttpUtil = require("util.httputil")
+            local getBody, startDownload = HttpUtil.getBody, CurlUtil.startDownload
+            local function hide()
+                if progress().is_visible then
+                    progress().hide_button.callback()
+                end
+            end
+            local ways = {
+                ["no link is found"] = function()
+                    HttpUtil.getBody = function()
+                        hide()
+                        return nil, "request timed out"
+                    end
+                end,
+                ["curl can't be started"] = function()
+                    CurlUtil.startDownload = function()
+                        hide()
+                        return nil, "could not start curl"
+                    end
+                end,
+                ["something goes wrong"] = function()
+                    CurlUtil.createHeadersFile = function()
+                        hide()
+                        error("unexpected")
+                    end
+                end,
+            }
+            for name, breakIt in pairs(ways) do
+                HttpUtil.getBody, CurlUtil.startDownload = getBody, startDownload
+                was_hidden, results = nil, {}
+                breakIt()
+                download()
+                assert.are.equal(1, #results, name)
+                assert.is_false(results[1].ok, name)
+                assert.is_true(was_hidden, name)
+            end
+        end)
+
         it("can't have their progress shown once they're over", function()
             assert.is_false(Downloader:showDownload(book.id))
         end)
@@ -1741,6 +2178,84 @@ describe("Downloader", function()
 
             helper.runScheduled()
             assert.are.same({ { ok = false, err = "request cancelled" } }, results)
+        end)
+    end)
+
+    describe("finished downloads", function()
+        local dir
+
+        local function finish(title)
+            local path = dir .. "/" .. title .. ".epub"
+            helper.writeFile(path, title)
+            Downloader:addFinished({ id = title:lower(), title = title }, path)
+            return path
+        end
+
+        local function titles()
+            local found = {}
+            for _, finished in ipairs(Downloader:getFinishedDownloads()) do
+                table.insert(found, finished.title)
+            end
+            return found
+        end
+
+        before_each(function()
+            dir = helper.tmpdir("finished")
+            Downloader.finished_downloads = {}
+        end)
+
+        it("are listed with the last first, each once, while they're still there", function()
+            local dune = finish("Dune")
+            finish("Emma")
+            assert.are.same({ "Emma", "Dune" }, titles())
+            assert.are.same({ id = "dune", title = "Dune", filepath = dune }, Downloader:getFinishedDownloads()[2])
+
+            finish("Dune")
+            assert.are.same({ "Dune", "Emma" }, titles())
+            os.remove(dune)
+            assert.are.same({ "Emma" }, titles())
+        end)
+
+        it("say where a book is, while it's still there", function()
+            local dune = finish("Dune")
+            Downloader:addFailed({ id = "emma", title = "Emma" }, "request timed out", dir)
+            assert.are.equal(dune, Downloader:downloadedTo("dune"))
+            assert.is_nil(Downloader:downloadedTo("emma"))
+            os.remove(dune)
+            assert.is_nil(Downloader:downloadedTo("dune"))
+        end)
+
+        -- while hidden, which is said briefly then
+        it("have those that failed too, however many, until they're tried again", function()
+            finish("Dune")
+            for i = 1, 12 do
+                Downloader:addFailed({ id = "failed" .. i, title = "Failed " .. i }, "request timed out")
+            end
+            finish("Emma")
+            assert.are.equal(14, #Downloader:getFinishedDownloads())
+            local failed = Downloader:getFinishedDownloads()[2]
+            assert.are.equal("Failed 12", failed.title)
+            assert.is_true(failed.failed)
+            assert.are.equal("request timed out", failed.err)
+            assert.are.equal("failed12", failed.book.id)
+
+            Downloader:track("failed12", { book = failed.book, progress_widget = {} })
+            assert.are.equal(13, #Downloader:getFinishedDownloads())
+            Downloader:untrack("failed12")
+            for i = 1, 10 do
+                finish("Book " .. i)
+            end
+            assert.are.equal(21, #Downloader:getFinishedDownloads())
+        end)
+
+        it("are only the last 10", function()
+            for i = 1, 12 do
+                finish("Book " .. i)
+            end
+            local found = titles()
+            assert.are.equal(10, #found)
+            assert.are.equal("Book 12", found[1])
+            assert.are.equal("Book 3", found[10])
         end)
     end)
 end)

@@ -5,27 +5,30 @@ local CenterContainer = require("ui/widget/container/centercontainer")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
-local HorizontalSpan = require("ui/widget/horizontalspan")
-local HorizontalGroup = require("ui/widget/horizontalgroup")
+
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local TextWidget = require("ui/widget/textwidget")
 local ProgressWidget = require("ui/widget/progresswidget")
-local Button = require("ui/widget/button")
+local ButtonTable = require("ui/widget/buttontable")
 local Font = require("ui/font")
 local Size = require("ui/size")
 local Geom = require("ui/geometry")
 local Screen = Device.screen
 local UIManager = require("ui/uimanager")
+local BD = require("ui/bidi")
+local SecondTap = require("ui.secondtap")
+local ScreenSize = require("ui.screensize")
 local _ = require("gettext")
 
 local DownloadProgress = {}
 DownloadProgress.__index = DownloadProgress
 
--- fixed width for the whole widget's contents to prevent overdrawing
+-- fixed width for the whole widget's contents to prevent overdrawing, where the screen is as wide as that
 local CONTENT_WIDTH = Screen:scaleBySize(280)
 
--- on_cancel is called on Cancel; hidden starts it hidden, as when retrying a download whose progress was hidden
-function DownloadProgress.new(title, on_cancel, hidden)
+-- on_cancel is called on Cancel; hidden starts it hidden, as when retrying a download whose progress was hidden, and
+-- status_text is what it says at first
+function DownloadProgress.new(title, on_cancel, hidden, status_text)
     local self = setmetatable({}, DownloadProgress)
 
     self.title = title
@@ -33,7 +36,7 @@ function DownloadProgress.new(title, on_cancel, hidden)
     self.on_cancel = on_cancel
     self.is_visible = not hidden
     self.percentage = 0
-    self.status_text = ""
+    self.status_text = status_text or ""
     self:build()
 
     return self
@@ -41,11 +44,13 @@ end
 
 -- create the widgets, again whenever shown after being hidden, as KOReader frees widgets once they're closed
 function DownloadProgress:build()
+    local content_width = math.min(CONTENT_WIDTH, Screen:getWidth() - 2 * (Size.padding.large + Size.border.window))
+
     -- title
     self.text_widget = TextBoxWidget:new {
-        text = self.title,
+        text = BD.auto(self.title),
         face = Font:getFace("cfont", 18),
-        width = CONTENT_WIDTH,
+        width = content_width,
         alignment = "center",
     }
 
@@ -53,13 +58,13 @@ function DownloadProgress:build()
     self.status_widget = TextWidget:new {
         text = self.status_text,
         face = Font:getFace("cfont", 16),
-        width = CONTENT_WIDTH,
+        width = content_width,
         alignment = "center",
     }
 
     self.status_container = CenterContainer:new {
         dimen = Geom:new {
-            w = CONTENT_WIDTH,
+            w = content_width,
             -- as tall as its text, whose font is bigger on screens with more dots to the inch
             h = self.status_widget:getSize().h,
         },
@@ -67,62 +72,65 @@ function DownloadProgress:build()
     }
 
     self.bar_widget = ProgressWidget:new {
-        width = CONTENT_WIDTH,
+        width = content_width,
         height = Screen:scaleBySize(16),
         percentage = self.percentage,
     }
 
-    -- cancel button
-    self.cancel_button = Button:new {
-        text = _("Cancel"),
-        enabled = self.cancellable ~= false,
-        callback = function()
-            self:cancel()
-        end,
-        padding = Size.padding.default,
-    }
-
-    -- hide button
-    self.hide_button = Button:new {
-        text = _("Hide"),
-        enabled = self.cancellable ~= false,
-        callback = function()
-            self:toggleVisibility()
-        end,
-        padding = Size.padding.default,
-    }
-
-    -- button group
-    self.button_group = HorizontalGroup:new {
-        align = "center",
-        self.cancel_button,
-        HorizontalSpan:new {
-            width = Size.padding.default,
+    -- half its width each, as in KOReader's own dialogs, so that neither is tapped by mistake for the other
+    self.button_table = ButtonTable:new {
+        width = content_width + Size.padding.large * 2,
+        zero_sep = true,
+        buttons = {
+            {
+                {
+                    text = _("Cancel"),
+                    id = "cancel",
+                    enabled = self.cancellable ~= false,
+                    callback = function()
+                        self:cancel()
+                        SecondTap.ignore()
+                    end,
+                },
+                {
+                    text = _("Hide"),
+                    id = "hide",
+                    callback = function()
+                        self:toggleVisibility()
+                        SecondTap.ignore()
+                    end,
+                },
+            },
         },
-        self.hide_button,
     }
+    self.cancel_button = self.button_table:getButtonById("cancel")
+    self.hide_button = self.button_table:getButtonById("hide")
 
     self.frame = FrameContainer:new {
         background = Blitbuffer.COLOR_WHITE,
         bordersize = Size.border.window,
-        padding = Size.padding.large,
-        width = CONTENT_WIDTH + Size.padding.large * 2,
+        radius = Size.radius.window,
+        padding = 0,
 
         VerticalGroup:new {
             align = "center",
-            self.text_widget,
-            VerticalSpan:new {
-                width = Size.padding.default,
+            FrameContainer:new {
+                bordersize = 0,
+                padding = Size.padding.large,
+                VerticalGroup:new {
+                    align = "center",
+                    self.text_widget,
+                    VerticalSpan:new {
+                        width = Size.padding.default,
+                    },
+                    self.bar_widget,
+                    VerticalSpan:new {
+                        width = Size.padding.small,
+                    },
+                    self.status_container,
+                },
             },
-            self.bar_widget,
-            VerticalSpan:new {
-                width = Size.padding.small,
-            },
-            self.status_container,
-            VerticalSpan:new {
-                width = Size.padding.large,
-            },
-            self.button_group,
+            self.button_table,
         },
     }
 
@@ -133,7 +141,7 @@ function DownloadProgress:build()
             w = Screen:getWidth(),
             h = Screen:getHeight(),
         },
-        layout = { { self.cancel_button, self.hide_button } },
+        layout = self.button_table.layout,
         CenterContainer:new {
             dimen = Geom:new {
                 w = Screen:getWidth(),
@@ -142,6 +150,8 @@ function DownloadProgress:build()
             self.frame,
         },
     }
+    -- (which moves between them, rather than the buttons doing it too)
+    self.button_table.layout = nil
     if Device:hasKeys() then
         self.container.key_events = self.container.key_events or {}
         self.container.key_events.Close = { { Device.input.group.Back } }
@@ -152,14 +162,26 @@ function DownloadProgress:build()
         end
         return true
     end
+    -- laid out for the screen's new size, as in Android's split screen, in the window that's open
+    ScreenSize.onResize(self.container, "laying the progress out for the screen's new size", function()
+        local container = progress.container
+        progress:build()
+        container.dimen, container.layout = progress.container.dimen, progress.container.layout
+        container[1] = progress.container[1]
+        progress.container = container
+        UIManager:setDirty("all", "ui")
+    end)
+    ScreenSize.turnWith(self.container)
 end
 
 -- show the widget, refreshing only where it is, as a download refreshes it twice a second and e-ink is slow to
+-- (ignoring only a second tap on what started or showed it, so that it can be hidden right away)
 function DownloadProgress:_show()
     UIManager:show(self.container)
     UIManager:setDirty(self.container, function()
         return "ui", self.frame.dimen
     end)
+    SecondTap.ignore()
 end
 
 -- take the widget off the screen, refreshing only where it was
@@ -189,15 +211,14 @@ function DownloadProgress:toggleVisibility()
     end
 end
 
--- whether Cancel and Hide can be tapped: not while KOReader is held up (see HttpUtil.canCancel), as taps arrive after
+-- whether Cancel can be tapped: not while KOReader is held up (see HttpUtil.canCancel), as taps arrive after, when it's
+-- too late to cancel, though not to hide it
 function DownloadProgress:setCancellable(cancellable)
     self.cancellable = cancellable
-    for __, button in ipairs({ self.cancel_button, self.hide_button }) do
-        if cancellable then
-            button:enable()
-        else
-            button:disable()
-        end
+    if cancellable then
+        self.cancel_button:enable()
+    else
+        self.cancel_button:disable()
     end
     if self.is_visible and not self.closed then
         UIManager:setDirty(self.container, function()

@@ -3,7 +3,7 @@ local helper = require("helper")
 describe("Diagnostics", function()
     local Diagnostics, Settings, LogUtil, data_dir, plugin_dir
     -- what each address answers with, as getBody returns it, and the addresses asked, in order
-    local answers, asked
+    local answers, asked, asked_with
     local can_fetch
 
     before_each(function()
@@ -30,7 +30,7 @@ describe("Diagnostics", function()
                 return can_fetch
             end,
         })
-        answers, asked = {}, {}
+        answers, asked, asked_with = {}, {}, {}
         helper.stub("util.httputil", {
             CANCELLED = "request cancelled",
             canCancel = function()
@@ -40,10 +40,11 @@ describe("Diagnostics", function()
                 helper.state.trap_widget = widget
             end,
             sayStatus = function() end,
-            getBody = function(url)
+            getBody = function(url, opts)
                 table.insert(asked, url)
+                asked_with[url] = opts
                 local answer = answers[url] or { nil, "could not resolve host" }
-                return answer[1], answer[2], answer[3]
+                return answer[1], answer[2], answer[3], answer[4]
             end,
         })
 
@@ -76,9 +77,9 @@ describe("Diagnostics", function()
         it("says which versions, device and settings are in use", function()
             local report = Diagnostics.report()
 
-            assert.matches("^KindleFetch 0.8 on KOReader .*, curl 8.21.0\n", report)
+            assert.matches("^Kindle Fetch 0.8 on KOReader .*, curl 8.21.0\n", report)
             assert.matches("\nTime: %d%d%d%d%-%d%d%-%d%d %d%d:%d%d", report)
-            assert.matches("\nFetching with: curl\n", report)
+            assert.matches("\nWi-Fi: on, connected\nHTTP proxy: off\nFetching with: curl\n", report, 1, true)
             assert.matches("\nDownload folder: [^\n]+\n", report)
             -- the ones known when it was written, as none have been looked up
             assert.matches("\nLibrary Genesis mirrors: https://libgen.vg, ", report, 1, true)
@@ -86,6 +87,11 @@ describe("Diagnostics", function()
             assert.matches("\nLanguages: en\n", report, 1, true)
             assert.matches("\nEncrypted DNS: off\n", report, 1, true)
             assert.matches("\nCovers: on\n", report, 1, true)
+        end)
+
+        it("says when another version waits for KOReader to restart", function()
+            helper.writeFile(plugin_dir .. "/version.txt", "0.9\n")
+            assert.matches("^Kindle Fetch 0.8 %(0.9 once it restarts%) on KOReader ", Diagnostics.report())
         end)
 
         it("says when KOReader's own HTTP fetches, as curl can't", function()
@@ -98,10 +104,27 @@ describe("Diagnostics", function()
             LogUtil.info("downloaded", '"Dune"')
             LogUtil.warn("could not fetch", "https://libgen.vg")
 
-            local log = Diagnostics.report():match("\nRecent log:\n(.*)$")
+            local log = Diagnostics.report():match("\nRecent log, [^\n]*:\n(.*)$")
             assert.matches('%d%d:%d%d:%d%d INFO downloaded "Dune"\n', log)
             assert.matches("\n%d%d:%d%d:%d%d WARN could not fetch https://libgen.vg$", log)
             assert.is_nil(log:find("fetching a page", 1, true))
+        end)
+
+        -- which is made to be attached to an issue, for anyone to read
+        it("has the libraries added by their names in the log, rather than their addresses", function()
+            LogUtil.warn("could not fetch from", "192.168.1.10:8080", "error: failed to connect to 192.168.1.10")
+            Settings:setLibraries({
+                {
+                    id = "a1",
+                    name = "100% Mine",
+                    url = "http://192.168.1.10:8080/opds",
+                    kind = "calibre",
+                    search_url = "http://192.168.1.10:8080/opds/search/{searchTerms}",
+                },
+            })
+            local report = Diagnostics.report()
+            assert.matches("could not fetch from 100% Mine error: failed to connect to 100% Mine", report, 1, true)
+            assert.is_nil(report:find("192.168", 1, true))
         end)
 
         -- by their names and kinds, as their addresses can be someone's own, and never how they're logged into
@@ -167,6 +190,13 @@ describe("Diagnostics", function()
 
         -- where it can be copied from over USB, without showing up among the books
         it("saves the report in KOReader's folder, saying where", function()
+            -- as on e-readers, where KOReader runs from its own folder
+            require("datastorage").getDataDir = function()
+                return "."
+            end
+            require("datastorage").getFullDataDir = function()
+                return data_dir
+            end
             Diagnostics.show()
             button("Save").callback()
 
@@ -206,6 +236,29 @@ describe("Diagnostics", function()
             assert.is_nil(helper.state.trap_widget)
         end)
 
+        it("looks names up with encrypted DNS first, where that's on, as no site can be found without it", function()
+            Settings:setEncryptedDns(true)
+            answers["https://1.1.1.1/dns-query"] = { nil, "HTTP error response", 400 }
+            Diagnostics.testConnection()
+            assert.are.equal("https://1.1.1.1/dns-query", asked[1])
+            assert.matches("\n  Encrypted DNS answered (HTTP 400)\n", viewer().text, 1, true)
+        end)
+
+        -- which said that none of the sites could be found, as if they were blocked
+        it("offers to turn Wi-Fi on first, where it's off", function()
+            local network = require("ui/network/manager")
+            network.connected, network.wifi_on = false, false
+            local waiting
+            network.runWhenConnected = function(_, fn)
+                waiting = fn
+            end
+            Diagnostics.testConnection()
+            assert.are.same({}, asked)
+            waiting()
+            assert.is_true(#asked > 0)
+            assert.matches("\nWi-Fi: off, not connected\n", Diagnostics.report(), 1, true)
+        end)
+
         it("asks each library's catalogue, saying how it went by the library's name", function()
             Settings:setLibraries({
                 {
@@ -223,6 +276,62 @@ describe("Diagnostics", function()
             assert.are.equal("http://192.168.1.10:8080/opds?library_id=Books", asked[#asked])
             local tested = viewer().text:match("\nConnection test:\n(.-)\n\n")
             assert.matches("\n  Books answered %(HTTP 200%)$", tested)
+        end)
+
+        -- which said they all answered, however it was sent
+        it("says when the Wi-Fi's login page answers for the sites", function()
+            Settings:setLibraries({
+                {
+                    id = "a1",
+                    name = "Books",
+                    url = "http://192.168.1.10/opds",
+                    kind = "calibre",
+                    search_url = "http://192.168.1.10/opds/search/{searchTerms}",
+                },
+            })
+            answers["https://open-slum.org/status.json"] =
+                { "<html><form>Room</form></html>", nil, 200, "http://hotspot.hotel/login?to=open-slum.org" }
+            -- as KOReader's own HTTP says it
+            answers["https://en.wikipedia.org/wiki/Library_Genesis"] = { "moved", nil, 302 }
+            answers["https://libgen.vg/"] = { "<html><form>Room number</form></html>", nil, 200 }
+            answers["http://192.168.1.10/opds"] = { "<html><form>Log in</form></html>", nil, 200 }
+            Diagnostics.testConnection()
+
+            local tested = viewer().text:match("\nConnection test:\n(.-)\n\n")
+            assert.matches(
+                "  open-slum.org didn't answer: it was redirected to hotspot.hotel (HTTP 200)\n"
+                    .. "  en.wikipedia.org didn't answer: another page came instead (HTTP 302)\n"
+                    .. "  libgen.vg didn't answer: another page came instead (HTTP 200)\n",
+                tested,
+                1,
+                true
+            )
+            assert.matches(
+                "  Books answered %(HTTP 200%)\n  The Wi%-Fi may need logging into first, in a web browser$",
+                tested
+            )
+        end)
+
+        -- as one that has gone can redirect to whoever has its name now
+        it("doesn't put one site's redirect down to the Wi-Fi when others answer", function()
+            answers["https://open-slum.org/status.json"] = { "{}", nil, 200, "https://open-slum.org/status.json" }
+            answers["https://libgen.vg/"] = { "<html></html>", nil, 200, "https://casino.example/" }
+            answers["https://libgen.li/"] = { "<html></html>", nil, 200, "http://libgen.gl/" }
+            Diagnostics.testConnection()
+
+            local tested = viewer().text:match("\nConnection test:\n(.-)\n\n")
+            assert.matches("\n  libgen.vg didn't answer: it was redirected to casino.example ", tested, 1, true)
+            assert.matches("\n  libgen.li answered (HTTP 200)\n", tested, 1, true)
+            assert.is_nil(tested:find("Wi-Fi", 1, true))
+        end)
+
+        -- as when logging in, or it's redirected back to the same address until curl gives up
+        it("keeps the cookie Z-Library's bot check sets", function()
+            Diagnostics.testConnection()
+
+            local opts = asked_with["https://z-lib.sk/eapi/info/languages"]
+            assert.are.same({ cookies = "", trusted = { "https://z-lib.sk" } }, opts)
+            assert.is_nil(asked_with["https://libgen.vg/"])
         end)
 
         -- rather than looking them up again, or changing them

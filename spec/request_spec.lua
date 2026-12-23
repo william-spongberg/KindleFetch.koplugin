@@ -39,6 +39,32 @@ describe("Request", function()
         assert.are.equal(Request.LOCAL_CONNECT_TIMEOUT, request:connectTimeout(15))
     end)
 
+    -- as someone else on the network can answer in its place, and updates are run
+    it("only has GitHub and sites sent a login answered by the site itself", function()
+        local function checked(url, opts)
+            return Request.new(url, opts).check_certificate
+        end
+        for _, url in ipairs({
+            "https://github.com/william-spongberg/KindleFetch.koplugin/releases",
+            "https://API.github.com/repos",
+            "https://release-assets.githubusercontent.com/1",
+        }) do
+            assert.is_true(checked(url), url)
+        end
+        assert.is_true(checked("https://z-lib.example/login", { form = { { "password", "secret" } } }))
+        assert.is_true(checked("https://z-lib.example/search", { cookies = "remix_userkey=abc" }))
+        LibrarySites.add("https://books.example/opds", { username = "reader", password = "secret" })
+        assert.is_true(checked("https://books.example/opds"))
+        assert.is_true(Request.batch({ "https://books.example/cover/1" }).check_certificate)
+
+        assert.is_false(checked("https://libgen.example/index.php"))
+        assert.is_false(checked("https://github.com.evil.example/"))
+        assert.is_false(checked("https://notgithub.com/"))
+        -- http has no certificates, as on a home network
+        assert.is_false(checked("http://nas.local:8080/opds"))
+        assert.is_false(Request.batch({ "http://nas.local:8080/get/1" }).check_certificate)
+    end)
+
     describe("batch", function()
         it("gives a library's login only where every address is on its site", function()
             local covers = Request.batch({ "http://nas.local:8080/get/1", "http://nas.local:8080/get/2" })
@@ -51,6 +77,12 @@ describe("Request", function()
             assert.are.equal("http://proxy.example:3128", mixed.proxy)
             assert.is_true(mixed.encrypted_dns)
             assert.is_truthy(helper.logged("warn", "^downloading files from several sites"))
+        end)
+
+        it("leaves a library's login out where another library on its site doesn't have it", function()
+            LibrarySites.addBeside("http://nas.local:8080/comics/opds", { username = "guest", password = "guest" })
+            local urls = { "http://nas.local:8080/get/1", "http://nas.local:8080/comics/get/2" }
+            assert.is_nil(Request.batch(urls).login)
         end)
     end)
 end)

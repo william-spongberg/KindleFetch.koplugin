@@ -63,6 +63,15 @@ describe("KindleFetchSettings", function()
         )
     end)
 
+    -- which started safe mode rather than Kindle Fetch
+    it("goes back to the defaults when the file holds something other than settings", function()
+        helper.state.settings_files[data_dir .. "/settings/kindlefetch_settings.lua"] = 5
+        Settings:load()
+        assert.is_true(Settings:getShowBookCovers())
+        assert.is_true(Settings:setShowBookCovers(false))
+        assert.is_false(pluginSettings().show_book_covers)
+    end)
+
     -- which LuaSettings doesn't say, so a setting that hadn't been saved was said to have been
     it("says when a setting couldn't be saved, as when the storage is full", function()
         assert.is_true(Settings:setShowBookCovers(false))
@@ -419,6 +428,17 @@ describe("KindleFetchSettings", function()
             assert.are.equal("", libraries[2].password)
         end)
 
+        -- where KOReader keeps the settings as they were, with the login of the one removed
+        it("are forgotten from the settings as they were before once removed, too", function()
+            local backup = data_dir .. "/settings/kindlefetch_settings.lua.old"
+            Settings:setLibraries({ library })
+            helper.writeFile(backup, "return { libraries = 'secretpassword' }")
+            Settings:setLibraries({ library })
+            assert.is_true(helper.exists(backup))
+            Settings:setLibraries({})
+            assert.is_false(helper.exists(backup))
+        end)
+
         it("say when they couldn't be saved", function()
             helper.state.settings_unwritable = true
             local ok, err = Settings:setLibraries({ library })
@@ -620,10 +640,61 @@ describe("KindleFetchSettings", function()
     end)
 
     describe("load", function()
-        it("saves a usable download folder on devices without a home dir", function()
-            helper.stubs.device.home_dir = nil
+        -- which was saved as if it had been chosen, so books kept going there once a home folder was set
+        it("leaves the download folder to follow KOReader's home folder until one is chosen", function()
             Settings:load()
-            assert.are.equal(helper.ROOT, pluginSettings().download_dir)
+            assert.is_nil(pluginSettings().download_dir)
+
+            local books = helper.abs(helper.tmpdir("books"))
+            helper.state.reader_settings.home_dir = books
+            Settings:load()
+            assert.are.equal(books, Settings:getDownloadDir())
+        end)
+
+        describe("preferred languages", function()
+            local function loadIn(koreader_language)
+                helper.state.reader_settings.language = koreader_language
+                Settings:load()
+                return pluginSettings().preferred_languages
+            end
+
+            for koreader_language, languages in pairs({
+                fr = { "en", "fr" },
+                pt_BR = { "en", "pt" },
+                it_IT = { "en", "it" },
+                nb_NO = { "en", "no" },
+                zh_CN = { "en", "zh" },
+                ["zh_TW.Big5"] = { "en", "zh-Hant" },
+                en_GB = { "en" },
+                C = { "en" },
+                -- which can't be chosen
+                xx = { "en" },
+            }) do
+                it("start as English and KOReader's own, with KOReader in " .. koreader_language, function()
+                    assert.are.same(languages, loadIn(koreader_language))
+                    -- and stay so once KOReader's is another
+                    assert.are.same(languages, loadIn("de"))
+                end)
+            end
+
+            -- which left out books in it, with only English ticked
+            it("start as the phone or computer's too, where no language was chosen in KOReader", function()
+                require("gettext").current_lang = "it_IT"
+                assert.are.same({ "en", "it" }, loadIn(nil))
+            end)
+
+            -- as every version since they could be chosen has saved them the first time it started
+            it("stay as they are for those who had Kindle Fetch before, whether or not they chose them", function()
+                local path = data_dir .. "/settings/kindlefetch_settings.lua"
+                helper.state.settings_files[path] = { preferred_languages = { "en" }, last_version = "0.9" }
+                assert.are.same({ "en" }, loadIn("fr"))
+            end)
+
+            it("stay English for those with other settings saved, but not languages", function()
+                local path = data_dir .. "/settings/kindlefetch_settings.lua"
+                helper.state.settings_files[path] = { download_dir = helper.abs(data_dir) }
+                assert.are.same({ "en" }, loadIn("fr"))
+            end)
         end)
 
         -- every kind of book in every file type KOReader can open, in English

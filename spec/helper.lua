@@ -167,6 +167,13 @@ local function widgetClass()
         self.text = text
     end
 
+    -- (noting whether it's the one that keys have moved to)
+    function Widget:handleEvent(event)
+        if event.name == "Focus" or event.name == "Unfocus" then
+            self.focused = event.name == "Focus"
+        end
+    end
+
     -- laying a widget out again once what it says has changed, as KOReader's do
     function Widget:init() end
     function Widget:free() end
@@ -215,6 +222,12 @@ local function createStubs(state)
     }
 
     stubs.gettext = setmetatable({
+        -- messages translated to the user's language, by what they are in English
+        translation = {},
+        -- a message with a context, so as not to have the translation of another that's the same in English
+        pgettext = function(_, text)
+            return text
+        end,
         -- the singular or plural of a translated message, for the number
         ngettext = function(singular, plural, n)
             return n == 1 and singular or plural
@@ -246,14 +259,15 @@ local function createStubs(state)
             scaleBySize = function(_, size)
                 return size
             end,
+            -- (state.screen_size, once a test has changed it)
             getWidth = function()
-                return 600
+                return state.screen_size and state.screen_size.w or 600
             end,
             getHeight = function()
-                return 800
+                return state.screen_size and state.screen_size.h or 800
             end,
             getSize = function()
-                return { w = 600, h = 800 }
+                return state.screen_size or { w = 600, h = 800 }
             end,
         },
         isKindle = function(self)
@@ -262,6 +276,10 @@ local function createStubs(state)
         -- whether it has keys, such as Back, rather than only a touch screen
         hasKeys = function(self)
             return self.keys
+        end,
+        -- and ones to move between things with
+        hasDPad = function(self)
+            return self.dpad
         end,
         isSDL = function(self)
             return self.sdl
@@ -272,6 +290,9 @@ local function createStubs(state)
     }
 
     stubs.datastorage = {
+        getFullDataDir = function(self)
+            return self:getDataDir()
+        end,
         getDataDir = function()
             return assert(state.data_dir, "helper.state.data_dir must be set before requiring datastorage users")
         end,
@@ -292,6 +313,9 @@ local function createStubs(state)
             end
             if request == "mode" then
                 return mode
+            elseif request == "dev" then
+                -- (all on the one storage)
+                return mode and 1 or nil
             end
             return mode and { mode = mode } or nil
         end,
@@ -359,11 +383,22 @@ local function createStubs(state)
     }
 
     stubs.uimanager = {
-        show = function(_, widget)
+        -- what's on screen, the top one last, as KOReader keeps it
+        _window_stack = {},
+        show = function(self, widget)
             table.insert(state.shown, widget)
+            table.insert(self._window_stack, { widget = widget })
         end,
-        close = function(_, widget)
+        close = function(self, widget)
             table.insert(state.closed, widget)
+            for i = #self._window_stack, 1, -1 do
+                if self._window_stack[i].widget == widget then
+                    table.remove(self._window_stack, i)
+                    if widget.onCloseWidget then
+                        widget:onCloseWidget()
+                    end
+                end
+            end
         end,
         isWidgetShown = function(_, widget)
             for _, shown in ipairs(state.shown) do
@@ -416,6 +451,13 @@ local function createStubs(state)
     -- what plugins share with each other, such as whether AutoSuspend is to wait
     stubs.pluginshare = {}
 
+    stubs.random = {
+        uuid = function()
+            state.uuids = (state.uuids or 0) + 1
+            return string.format("%032X", state.uuids)
+        end,
+    }
+
     -- the parts of KOReader's ffi/util the plugin uses
     stubs.ffiutil = {
         -- a translated message with what's said in it put in place of %1, %2..., as KOReader does
@@ -426,6 +468,10 @@ local function createStubs(state)
                     return tostring(params[tonumber(i)])
                 end)
             )
+        end,
+        -- how big a folder's storage is, and how much of it is free, as state.free_space, or 0 of both where unset
+        df = function()
+            return state.free_space and 1e9 or 0, state.free_space or 0
         end,
         -- run straight away rather than in a process of its own, as if it had finished by the time it's checked on
         runInSubProcess = function(fn)
@@ -446,9 +492,18 @@ local function createStubs(state)
             state.subprocesses_collected[pid] = true
             return true
         end,
+        terminateSubProcess = function(pid)
+            table.insert(state.subprocesses_terminated, pid)
+        end,
     }
 
     stubs.inputdialog = {
+        -- the events that reach it, by the name of what handles each
+        handleEvent = function(self, event)
+            self.handled = self.handled or {}
+            table.insert(self.handled, event.handler)
+            return true
+        end,
         new = function(_, o)
             o = o or {}
             -- what's been typed, or what it was opened with
@@ -467,6 +522,9 @@ local function createStubs(state)
                                 function b:disable()
                                     self.enabled = false
                                 end
+                                function b:enableDisable(enable)
+                                    self.enabled = enable
+                                end
                                 function b:setText(text)
                                     self.text = text
                                 end
@@ -476,15 +534,41 @@ local function createStubs(state)
                     end
                 end,
             }
-            o.setInputText = function(self, text)
+            -- (its cursor staying where it was unless told to go to the start, for true, or the end, for false)
+            o.setInputText = function(self, text, _, cursor_at_start_or_end)
                 self.input_text = text
+                self.cursor_at_end = cursor_at_start_or_end == false
             end
             o.onCloseKeyboard = function(self)
+                -- (a Chinese keyboard's suggestions, e.g. "书[数树]", go with it)
+                self.input_text = self.input_text and self.input_text:gsub("%[.*%]", "")
                 self.keyboard_closed = true
             end
             o.onShowKeyboard = function(self)
-                self.keyboard_shown = true
+                self.keyboard_shown, self.keyboard_closed = true, nil
             end
+            o.isKeyboardVisible = function(self)
+                return self.keyboard_shown and not self.keyboard_closed
+            end
+            -- laid out for the screen, 100px high and 50 more for each row of buttons, in the room above its keyboard
+            -- (state.above_keyboard)
+            o._input_widget = { onCloseWidget = function() end }
+            o.addWidget = function(self, widget)
+                self.added_widget = widget
+            end
+            o.onClose = function() end
+            o.free = function() end
+            o.init = function(self)
+                self[1] = { dimen = { h = state.above_keyboard or 400 } }
+                self.dialog_frame = {
+                    -- (where it's shown)
+                    dimen = { x = 60, y = 100, w = 480, h = 250 },
+                    getSize = function()
+                        return { h = 100 + 50 * #(self.buttons or {}) }
+                    end,
+                }
+            end
+            o:init()
             return o
         end,
     }
@@ -503,12 +587,21 @@ local function createStubs(state)
             o.onShowKeyboard = function(self)
                 self.keyboard_shown = true
             end
+            o.onCloseKeyboard = function(self)
+                -- (a Chinese keyboard's suggestions, e.g. "书[数树]", go with it)
+                for _, field in ipairs(self.fields) do
+                    field.text = field.text and field.text:gsub("%[.*%]", "")
+                end
+                self.keyboard_shown = false
+            end
             return o
         end,
     }
 
     stubs.notification = {
         SOURCE_ALWAYS_SHOW = 1,
+        margin = 2,
+        padding = 5,
         notify = function(_, text)
             table.insert(state.notifications, text)
         end,
@@ -527,6 +620,15 @@ local function createStubs(state)
             end)
             text = text:gsub("&quot;", '"'):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&amp;", "&")
             return text
+        end,
+        -- (each byte that isn't part of a whole letter replaced)
+        fixUtf8 = function(text, replacement)
+            local fixed = text:gsub("[%z\1-\127\194-\244][\128-\191]*", function(char)
+                local byte = char:byte()
+                local length = byte < 0x80 and 1 or byte < 0xE0 and 2 or byte < 0xF0 and 3 or 4
+                return #char < length and replacement or char:sub(1, length)
+            end)
+            return (fixed:gsub("^[\128-\191]+", replacement))
         end,
         urlEncode = function(url)
             if url == nil then
@@ -582,6 +684,10 @@ local function createStubs(state)
             self.prompted = "turn wifi on"
             self.when_connected = callback
         end,
+        -- without asking first
+        turnOnWifiAndWaitForConnection = function(self, callback)
+            self.when_connected = callback
+        end,
     }
 
     stubs.event = {
@@ -605,6 +711,28 @@ local function createStubs(state)
     stubs.http = {
         request = function()
             error("unstubbed http request", 2)
+        end,
+    }
+    -- LuaSec, which connects luasocket to https sites, here to one that shows the certificate in state.certificate
+    stubs.https = {
+        tcp = function(params)
+            table.insert(state.secure_connections, params)
+            return function()
+                return {
+                    sock = {
+                        getpeercertificate = function()
+                            return {
+                                extensions = function()
+                                    return { ["2.5.29.17"] = state.certificate }
+                                end,
+                            }
+                        end,
+                    },
+                    connect = function()
+                        return 1
+                    end,
+                }
+            end
         end,
     }
     stubs.ltn12 = {
@@ -660,6 +788,17 @@ local function createStubs(state)
         decode = function(text)
             return (require("dkjson").decode(text))
         end,
+    }
+
+    -- marks which way text is read, invisibly: not at all here, or "<text>" where state.marks_direction is set
+    local function marked(text)
+        return state.marks_direction and "<" .. text .. ">" or text
+    end
+    stubs.bidi = {
+        auto = marked,
+        filename = marked,
+        filepath = marked,
+        dirpath = marked,
     }
 
     -- KOReader's timeouts for luasocket, kept in state.http_timeouts while they're set
@@ -726,11 +865,34 @@ local function createStubs(state)
     function stubs.Menu:onCloseWidget()
         self.close_widget_handled = true
     end
+    function stubs.Menu:onMenuSelect(item)
+        item.callback()
+        if self.close_callback then
+            self.close_callback()
+        end
+        return true
+    end
     -- show other entries, on the page with the given one, or the page that's showing for a negative one
     function stubs.Menu:switchItemTable(title, item_table, item_number)
         self.title = title or self.title
         self.item_table = item_table or self.item_table
         self.switched_to_item = item_number
+        self:updateItems(1)
+    end
+    -- its rows listed again, with the first in focus unless another is given, which the arrow keys move
+    function stubs.Menu:updateItems(select_number)
+        self.selected = { x = 1, y = select_number or 1 }
+        self.layout = {}
+        for i, item in ipairs(self.item_table or {}) do
+            self.layout[i] = { { entry = item } }
+        end
+    end
+    function stubs.Menu:moveFocusTo(x, y)
+        self.selected = { x = x, y = y }
+    end
+    function stubs.Menu:onFocusMove(args)
+        self:moveFocusTo(self.selected.x + args[1], self.selected.y + args[2])
+        return true
     end
     stubs.InputContainer = widgetClass()
     stubs.geometry = {
@@ -777,6 +939,7 @@ local MODULE_STUBS = {
     ["ui/event"] = "event",
     ["ui/widget/container/widgetcontainer"] = "widgetcontainer",
     ["socket.http"] = "http",
+    ["ssl.https"] = "https",
     ["ltn12"] = "ltn12",
     ["socketutil"] = "socketutil",
     ["ffi/sha2"] = "sha2",
@@ -787,13 +950,16 @@ local MODULE_STUBS = {
     ["ui/geometry"] = "geometry",
     ["ui/downloadmgr"] = "downloadmgr",
     ["pluginshare"] = "pluginshare",
+    ["random"] = "random",
     ["ffi/util"] = "ffiutil",
+    ["ui/bidi"] = "bidi",
 }
 
 -- widgets the plugin only builds and lays out
 local WIDGET_MODULES = {
     "ui/gesturerange",
     "ui/widget/container/centercontainer",
+    "ui/widget/container/leftcontainer",
     "ui/widget/container/framecontainer",
     "ui/widget/container/leftcontainer",
     "ui/widget/verticalgroup",
@@ -804,6 +970,7 @@ local WIDGET_MODULES = {
     "ui/widget/textwidget",
     "ui/widget/imagewidget",
     "ui/widget/button",
+    "ui/widget/checkbutton",
     "ui/widget/progresswidget",
     "ui/widget/confirmbox",
     "ui/widget/infomessage",
@@ -818,6 +985,12 @@ local CONSTANT_MODULES = {
     ["ui/font"] = {
         getFace = function(_, name, size)
             return { name = name, size = size }
+        end,
+    },
+    ["ui/rendertext"] = {
+        -- at 5px a character
+        getSubTextByWidth = function(_, text, _face, width)
+            return text:sub(1, math.floor(width / 5))
         end,
     },
     ["ui/size"] = {
@@ -850,7 +1023,10 @@ function helper.reset()
         data_dir = nil,
         time = nil, -- fixed os.time() when set
         env = {}, -- os.getenv overrides, false to unset
-        fs = {}, -- path -> "directory" | "file" | false, overrides the real filesystem
+        -- path -> "directory" | "file" | false, overrides the real filesystem (as here for KOReader's certificates)
+        fs = { ["data/ca-bundle.crt"] = "file" },
+        certificate = {}, -- the names in the certificate of the site connected to
+        secure_connections = {}, -- how LuaSec was asked to connect to each
         settings_files = {},
         reader_settings = {},
         -- curl isn't there unless a spec says it is, so pages are fetched with luasocket
@@ -870,6 +1046,7 @@ function helper.reset()
         subprocesses = {},
         subprocesses_running = {},
         subprocesses_collected = {},
+        subprocesses_terminated = {},
         executed = {},
         popen_calls = {},
         shown = {},
@@ -891,19 +1068,52 @@ function helper.reset()
     for _, module_name in ipairs(WIDGET_MODULES) do
         package.loaded[module_name] = widgetClass()
     end
+    -- KOReader's says it was dismissed whenever it closes, not only once it's tapped
+    package.loaded["ui/widget/infomessage"].onCloseWidget = function(self)
+        if self.dismiss_callback then
+            self.dismiss_callback()
+        end
+    end
     -- buttons that can't be tapped until they're enabled again, as KOReader's are dimmed
     local Button = package.loaded["ui/widget/button"]
+    function Button:init()
+        self.label_widget = package.loaded["ui/widget/textwidget"]:new { text = self.text }
+    end
     function Button:enable()
         self.enabled = true
     end
     function Button:disable()
         self.enabled = false
     end
+    -- a row of buttons for each in buttons, to move between with keys
+    local ButtonTable = package.loaded["ui/widget/buttontable"]
+    function ButtonTable:init()
+        self.layout = {}
+        for i, row in ipairs(self.buttons or {}) do
+            self.layout[i] = {}
+            for j, options in ipairs(row) do
+                self.layout[i][j] = Button:new(options)
+            end
+        end
+        self.buttons_layout = self.layout
+    end
+    function ButtonTable:getButtonById(id)
+        for _, row in ipairs(self.buttons) do
+            for _, button in ipairs(row) do
+                if button.id == id then
+                    return button
+                end
+            end
+        end
+    end
     -- its buttons, by their ids, whose text can be changed, as KOReader's
     local ButtonDialog = package.loaded["ui/widget/buttondialog"]
     function ButtonDialog:init()
         local dialog = self
+        -- (where it's shown)
+        self.movable = { dimen = helper.stubs.geometry:new { x = 100, y = 200, w = 400, h = 300 } }
         self.buttontable = {
+            refocusWidget = function() end,
             getButtonById = function(_, id)
                 for _, row in ipairs(dialog.buttons or {}) do
                     for _, b in ipairs(row) do
@@ -917,6 +1127,24 @@ function helper.reset()
                 end
             end,
         }
+    end
+    function ButtonDialog:getButtonById(id)
+        return self.buttontable:getButtonById(id)
+    end
+    function ButtonDialog:refocusWidget() end
+    function ButtonDialog:getScrolledOffset() end
+    -- a tap on one of its buttons (see helper.tap), or beside it
+    function ButtonDialog:handleEvent(event)
+        if event.tapped then
+            event.tapped()
+        end
+        return true
+    end
+    -- which closes KOReader's ConfirmBox, whichever of its buttons it was
+    package.loaded["ui/widget/confirmbox"].handleEvent = function(self, event)
+        ButtonDialog.handleEvent(self, event)
+        helper.stubs.uimanager:close(self)
+        return true
     end
     -- the characters TextBoxWidget uses for bold text
     local TextBoxWidget = package.loaded["ui/widget/textboxwidget"]
@@ -942,6 +1170,11 @@ function helper.reset()
             return helper.state.reader_settings[key]
         end,
     }
+end
+
+-- tap one of dialog's buttons, given its callback (which a ConfirmBox's Close may not have)
+function helper.tap(dialog, callback)
+    dialog:handleEvent({ handler = "onGesture", tapped = callback })
 end
 
 -- replace a module with the given table

@@ -10,10 +10,10 @@ local SearchCache = KindleFetchCache:new {
     -- each search is around 25KB, and the whole cache is read and written at once
     max_entries = 100,
 
-    -- the site (see Sites), as each finds different books, and the scope where given, as keys saved before have none
+    -- the site (see Sites), as each finds different books
     makeKey = function(...)
         LogUtil.debug("data for makeKey:", ...)
-        local source, query, page, languages, file_types, book_types, scope = ...
+        local source, query, page, languages, file_types, book_types = ...
 
         local parts = {
             source,
@@ -23,9 +23,6 @@ local SearchCache = KindleFetchCache:new {
             table.concat(file_types, ","),
             table.concat(book_types, ","),
         }
-        if scope then
-            table.insert(parts, scope)
-        end
         return table.concat(parts, "|")
     end,
 }

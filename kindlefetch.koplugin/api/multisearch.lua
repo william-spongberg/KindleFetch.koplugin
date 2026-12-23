@@ -62,7 +62,8 @@ function MultiSearch.sitesName(sources)
         return names[1] or ""
     end
     local last = table.remove(names)
-    return T(_("%1 and %2"), table.concat(names, ", "), last)
+    -- (apart from KOReader's own "%1 and %2", which some languages have as from one to another)
+    return T(_.pgettext("names of sites", "%1 and %2"), table.concat(names, ", "), last)
 end
 
 -- the sites in pages (see start), in the order they're offered
@@ -85,32 +86,27 @@ function MultiSearch.firstPages(sources)
     return pages
 end
 
--- whether the site can narrow a search down to scope, e.g. "author" (see SCOPES in Site)
-function MultiSearch.canNarrow(source, scope)
-    for __, site_scope in ipairs(Sites[source].SCOPES or {}) do
-        if site_scope == scope then
-            return true
-        end
-    end
-    return false
-end
-
--- whether each site's page (see start) is saved from an earlier search, to show straight away, even offline
-function MultiSearch.isCached(query, pages, scope)
+-- those of pages (see start) saved from an earlier search, to show straight away, even offline, and those that aren't
+function MultiSearch.savedPages(query, pages)
+    local saved, unsaved = {}, {}
     for source, page in pairs(pages) do
-        if not Sites[source]:isCached(query, page, MultiSearch.canNarrow(source, scope) and scope or nil) then
-            return false
-        end
+        local list = Sites[source]:isCached(query, page) and saved or unsaved
+        list[source] = page
     end
-    return true
+    return saved, unsaved
 end
 
--- search each site in pages from its page; handlers.on_result as each finishes, then on_done; returns it, to cancel
-function MultiSearch.start(query, pages, scope, handlers)
+-- whether every one of pages is saved (see savedPages)
+function MultiSearch.isCached(query, pages)
+    return next(select(2, MultiSearch.savedPages(query, pages))) == nil
+end
+
+-- search each site in pages from its page; handlers.on_start as each starts where it holds KOReader up, on_result as
+-- each finishes, then on_done; returns it, to cancel
+function MultiSearch.start(query, pages, handlers)
     local search = setmetatable({
         query = query,
         pages = pages,
-        scope = scope,
         handlers = handlers,
         -- the sites still being searched, those not started yet, and what calls each one's off (see searchSite)
         pending = {},
@@ -132,6 +128,17 @@ function MultiSearch.start(query, pages, scope, handlers)
         search:startNext()
     until #search.queue == 0 or not HttpUtil.canCancel()
     return search
+end
+
+-- search another site too, from page, along with those still being searched
+function MultiSearch:add(source, page)
+    self.pages[source] = page
+    self.pending[source] = true
+    table.insert(self.queue, source)
+    -- (or once those before it are done, see finish)
+    if HttpUtil.canCancel() then
+        self:startNext()
+    end
 end
 
 -- start searching the next site not started yet, once KOReader has shown what's been found so far
@@ -164,9 +171,11 @@ function MultiSearch:searchSite(source)
     }
     self.traps[source] = trap
     local what = string.format("search of %s for %q", site.NAME, self.query)
-    local scope = MultiSearch.canNarrow(source, self.scope) and self.scope or nil
+    if handlers.on_start and not HttpUtil.canCancel() then
+        handlers.on_start(source)
+    end
     BackgroundTask.run(what, trap, function()
-        return Guard.pcall(what, site.search, site, self.query, self.pages[source], scope)
+        return Guard.pcall(what, site.search, site, self.query, self.pages[source])
     end, function(ok, books, err, next_page, results_read)
         if not ok then
             books, err, next_page, results_read = nil, Errors.UNEXPECTED, nil, nil
@@ -204,6 +213,16 @@ function MultiSearch:pendingSources()
         end
     end
     return sources
+end
+
+-- whether the site is still being searched
+function MultiSearch:isPending(source)
+    return self.pending[source] ~= nil
+end
+
+-- whether sites are still being searched, and it hasn't been called off, so others can be too (see add)
+function MultiSearch:isGoing()
+    return not self.cancelled and not self:isDone()
 end
 
 function MultiSearch:isDone()

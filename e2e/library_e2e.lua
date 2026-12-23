@@ -54,7 +54,7 @@ describe("Your libraries", function()
             end)
         end)
         H.tapMenuEntry(settings, function(item)
-            return item.text and item.text:find("^Your Libraries:")
+            return item.text == "Your Libraries"
         end)
         local libraries = H.waitFor("the libraries", 10, function()
             return H.find(function(widget)
@@ -92,15 +92,8 @@ describe("Your libraries", function()
         end
 
         H.tapBook(menu, book)
-        H.waitFor("the download prompt", 60, function()
-            return H.findButton("Download")
-        end)
-        H.tapButton("Download")
-        if H.poll(2, function()
-            return H.findButton("Overwrite")
-        end) then
-            H.tapButton("Overwrite")
-        end
+        H.waitForDownloadPrompt()
+        H.confirmDownload()
         H.waitFor("the download to finish", 120, function()
             local failure = H.errorShown()
             if failure then
@@ -130,7 +123,7 @@ describe("Your libraries", function()
         H.waitFor("being told it needs logging in to", 60, function()
             return H.errorShown()
         end)
-        assert(H.errorShown():find("didn't accept the username and password", 1, true), H.errorShown())
+        assert(H.errorShown():find("needs a username and password", 1, true), H.errorShown())
         H.dismissError()
 
         -- asked again, with what was typed

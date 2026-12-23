@@ -2,6 +2,8 @@ local LogUtil = require("util.logutil")
 local HttpUtil = require("util.httputil")
 local KindleFetchSettings = require("settings.settings")
 local SearchCache = require("cache.searchcache")
+local UrlApi = require("api.urlapi")
+local Errors = require("util.errors")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
@@ -12,12 +14,14 @@ local Site = {
     SOURCE = nil,
     -- whether searches are narrowed down to the book types chosen in the settings, as Library Genesis' are
     HAS_BOOK_TYPES = false,
-    -- what a search can be narrowed down to, e.g. { "title", "author", "isbn" }, or nil where it can't be
-    SCOPES = nil,
     -- whether it can only be searched once logged into (see ZlibLogin)
     NEEDS_LOGIN = false,
     -- whether a download link can be asked for again once the server it went to fails (see Downloader)
     NEW_LINK_WHEN_SERVER_FAILS = false,
+    -- and whether they stop working after a while, so another is asked for where one has since the download was paused
+    LINKS_RUN_OUT = false,
+    -- whether it's only asked for books in the languages or file types chosen, so finds none where there are in others
+    ASKED_FOR_CHOICES = false,
     -- whether its searches are saved, to show again without a connection (not a library's, whose books change)
     SAVES_SEARCHES = true,
 }
@@ -37,24 +41,23 @@ function Site:choices()
 end
 
 -- whether a page of results is saved from an earlier search, to show straight away, even offline
-function Site:isCached(query, page, scope)
+function Site:isCached(query, page)
     if not self.SAVES_SEARCHES then
         return false
     end
     local languages, file_types, book_types = self:choices()
-    local cached = SearchCache:get(self.SOURCE, query, page, languages, file_types, book_types, scope)
+    local cached = SearchCache:get(self.SOURCE, query, page, languages, file_types, book_types)
     return cached ~= nil and cached.books ~= nil
 end
 
--- search from page, by scope where given: the books, or nil and why not, the page after or nil, and the results read
-function Site:search(query, page, scope)
+-- search from page: the books, or nil and why not, the page after or nil, and the results read
+function Site:search(query, page)
     local languages, file_types, book_types = self:choices()
     LogUtil.info(
         string.format(
-            "searching %s for %q%s from page %d, in %s, as %s%s",
+            "searching %s for %q from page %d, in %s, as %s%s",
             self.NAME,
             query,
-            scope and " by " .. scope or "",
             page,
             table.concat(languages, "/"),
             table.concat(file_types, "/"),
@@ -62,7 +65,7 @@ function Site:search(query, page, scope)
         )
     )
     if self.SAVES_SEARCHES then
-        local cached = SearchCache:get(self.SOURCE, query, page, languages, file_types, book_types, scope)
+        local cached = SearchCache:get(self.SOURCE, query, page, languages, file_types, book_types)
         if cached and cached.books then
             LogUtil.info("showing", #cached.books, "books saved from an earlier search")
             return cached.books, nil, cached.next_page
@@ -72,29 +75,32 @@ function Site:search(query, page, scope)
     local books, err, next_page, results_read = self:fetchResults({
         query = query,
         page = page,
-        scope = scope,
         languages = languages,
         file_types = file_types,
         book_types = book_types,
     })
     -- unless none were found, as the page may have been an error
     if self.SAVES_SEARCHES and books and #books > 0 then
-        SearchCache:set({
+        SearchCache:put({
             books = books,
             next_page = next_page,
-        }, self.SOURCE, query, page, languages, file_types, book_types, scope)
+        }, self.SOURCE, query, page, languages, file_types, book_types)
+        SearchCache:saveSoon()
     end
     return books, err, next_page, results_read
 end
 
--- what went wrong when the site answered with body (and status), or didn't answer at all (err)
-function Site:explainFailure(body, err, status)
-    if body and status and status >= 400 then
+-- what went wrong when the site answered with body (and status), or didn't answer at all (err), asked at url and ending
+-- up at final_url where given
+function Site:explainFailure(body, err, status, url, final_url)
+    if UrlApi.isAnotherSites(url or final_url, body, status, final_url) then
+        return Errors.WIFI_LOGIN
+    elseif body and status and status >= 400 then
         return T(_("%1 answered with an error (HTTP %2), try again later"), self.NAME, status)
     elseif body then
         return T(_("unexpected response from %1"), self.NAME)
     end
-    return T(_("%1 didn't answer (%2)"), self.NAME, err)
+    return Errors.noAnswer(self.NAME, err)
 end
 
 -- the address of the search's page of results, or nil where there's nothing to search for, or nil and why not
@@ -103,6 +109,7 @@ function Site:searchUrl()
 end
 
 -- the books on a page of results at url, how many results it had, the page after (or nil) and how many in all, or nil
+-- and why not, where it can say more than that it isn't one (see explainFailure)
 function Site:parsePage()
     error(self.NAME .. " can't read its results")
 end
@@ -137,7 +144,7 @@ function Site:fetchResults(search)
         return {}, nil, nil, 0
     end
 
-    local body, err, status = HttpUtil.getBody(url)
+    local body, err, status, final_url = HttpUtil.getBody(url)
     if err == HttpUtil.CANCELLED then
         return nil, err
     end
@@ -160,7 +167,7 @@ function Site:fetchResults(search)
                 LogUtil.excerpt(body)
             )
         end
-        return nil, self:explainFailure(body, err, status)
+        return nil, type(results) == "string" and results or self:explainFailure(body, err, status, url, final_url)
     end
 
     self:logPage(search.page, #books, results, next_page, total)
@@ -171,5 +178,8 @@ end
 function Site:findDownloadLink()
     error(self.NAME .. " can't find download links")
 end
+
+-- the file at a download link it gave couldn't be downloaded, or wasn't the book, for sites that have others to give
+function Site:linkFailed() end
 
 return Site

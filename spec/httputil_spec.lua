@@ -8,6 +8,13 @@ describe("HttpUtil", function()
         responses = { ... }
     end
 
+    -- as if KOReader, which has none before 2026.07, and the system had nothing to check certificates with
+    local function noAuthorities()
+        for _, path in ipairs(require("util.koreaderhttp").AUTHORITIES) do
+            helper.state.fs[path] = false
+        end
+    end
+
     before_each(function()
         helper.reset()
         data_dir = helper.tmpdir("data")
@@ -50,6 +57,25 @@ describe("HttpUtil", function()
         assert.is_nil(http.TIMEOUT)
     end)
 
+    it("stops at a page that's too big to hold in memory", function()
+        require("util.request").MAX_PAGE_SIZE = 20
+        local taken = {}
+        http.request = function(request)
+            for i = 1, 3 do
+                local ok, err = request.sink(("a"):rep(10))
+                if not ok then
+                    return nil, err
+                end
+                taken[i] = true
+            end
+            return 1, 200
+        end
+        local body, err = HttpUtil.getBody("https://libgen.example")
+        assert.is_nil(body)
+        assert.are.equal("the site's page is too big", err)
+        assert.are.equal(2, #taken)
+    end)
+
     it("puts KOReader's timeouts back when the request fails", function()
         respond({ "", nil, "timeout" })
         HttpUtil.getBody("https://libgen.example")
@@ -61,7 +87,7 @@ describe("HttpUtil", function()
     -- e.g. from the TLS library, which KOReader exited on, without its timeouts being put back
     it("says what went wrong when KOReader's HTTP raises it rather than returning it", function()
         http.request = function()
-            error("wantread")
+            error("tlsv1 alert protocol version")
         end
 
         local body, err = HttpUtil.getBody("https://libgen.example")
@@ -95,6 +121,20 @@ describe("HttpUtil", function()
         end
     end)
 
+    -- as a library's can have its key in it
+    it("logs the site it asks, but not the rest of the address", function()
+        respond({ "<html>books</html>", 1, 200 })
+        HttpUtil.getBody("http://nas:5000/api/opds/KEY/series?query=dune")
+        respond({ "", nil, "timeout" })
+        HttpUtil.getBody("http://nas:5000/api/opds/KEY/series?query=dune")
+        HttpUtil.downloadFile("http://nas:5000/api/opds/KEY/book.epub", data_dir .. "/book.epub")
+
+        assert.is_truthy(helper.logged("dbg", "^fetching from nas:5000$"))
+        assert.is_nil(helper.logged("dbg", "KEY"))
+        assert.is_nil(helper.logged("info", "KEY"))
+        assert.is_nil(helper.logged("warn", "KEY"))
+    end)
+
     it("returns the error when the request fails, and logs it", function()
         respond({ "", nil, "timeout" })
 
@@ -102,11 +142,30 @@ describe("HttpUtil", function()
         assert.is_nil(body)
         assert.are.equal("request timed out", err)
         assert.are.equal(
-            "could not fetch https://libgen.example error: request timed out",
+            "could not fetch from libgen.example error: request timed out",
             helper.logged("warn", "^could not fetch")
         )
         -- and what KOReader's HTTP said itself
         assert.is_truthy(helper.logged("info", "^KOReader's HTTP said: timeout"))
+    end)
+
+    it("says when it's the proxy that may have failed, naming it", function()
+        helper.stubs.http.PROXY = "http://reader:secret@proxy.example:3128"
+        respond({ "", nil, "connection refused" }, { "<html>Log in</html>", 1, 407 }, { "", nil, "timeout" })
+        local _, err = HttpUtil.getBody("https://libgen.example")
+        assert.are.equal("failed to connect to server, through the proxy http://proxy.example:3128", err)
+        -- so it isn't taken for having no connection at all, and the proxy can be changed from there
+        local looking_up = require("api.urlapi").explainLookupFailure(err)
+        assert.are_not.equal(require("api.urlapi").NO_CONNECTION_ERROR, looking_up)
+        assert.are.equal("proxy", require("util.errors").fixOf(looking_up))
+
+        local body
+        body, err = HttpUtil.getBody("https://libgen.example")
+        assert.is_nil(body)
+        assert.are.equal("the proxy needs a user name and password", err)
+
+        _, err = HttpUtil.downloadFile("https://libgen.example/file", data_dir .. "/file")
+        assert.are.equal("request timed out, through the proxy http://proxy.example:3128", err)
     end)
 
     -- which said luasocket's and its TLS library's own words, e.g. "wantread", unlike when curl fetched the page
@@ -115,8 +174,11 @@ describe("HttpUtil", function()
             ["timeout"] = "request timed out",
             ["connection refused"] = "failed to connect to server",
             ["Network is unreachable"] = "failed to connect to server",
-            ["wantread"] = "TLS/SSL connection failed",
-            ["certificate verify failed"] = "TLS certificate verification failed",
+            ["wantread"] = "request timed out",
+            ["wantwrite"] = "request timed out",
+            ["tlsv1 alert handshake failure"] = "TLS/SSL connection failed",
+            ["certificate verify failed"] = "TLS certificate verification failed, "
+                .. "as when the device's date and time are wrong",
             ["closed"] = "failed receiving network data",
             -- and as it was, when curl has no words of its own for it
             ["something else"] = "something else",
@@ -159,10 +221,11 @@ describe("HttpUtil", function()
             { ["www-authenticate"] = 'Digest realm="calibre", nonce="abc", qop="auth"' },
         }, { "<feed>books</feed>", 1, 200 })
 
-        local body, err, status = HttpUtil.getBody("http://nas:8080/opds/search/dune")
+        local body, err, status, final_url = HttpUtil.getBody("http://nas:8080/opds/search/dune")
         assert.are.equal("<feed>books</feed>", body)
         assert.is_nil(err)
         assert.are.equal(200, status)
+        assert.are.equal("http://nas:8080/opds/search/dune", final_url)
         assert.are.equal(2, #requests)
         assert.matches('^Digest username="will", realm="calibre"', requests[2].headers.Authorization)
         assert.is_false(requests[2].redirect)
@@ -192,12 +255,7 @@ describe("HttpUtil", function()
             respond({ '{"success":1}', 1, 200 })
             HttpUtil.getBody("https://z-lib.example/eapi/user/login", { form = form })
 
-            assert.is_truthy(
-                helper.logged(
-                    "dbg",
-                    "^posting email, password, languages%[%] to https://z%-lib%.example/eapi/user/login$"
-                )
-            )
+            assert.is_truthy(helper.logged("dbg", "^posting email, password, languages%[%] to z%-lib%.example$"))
             for _, log in ipairs(helper.state.logs) do
                 for i = 2, #log do
                     assert.is_nil(tostring(log[i]):find("p@ss", 1, true))
@@ -238,6 +296,22 @@ describe("HttpUtil", function()
         assert.are.equal("email=a%40b.c", requests[2].source.text)
     end)
 
+    it("doesn't send what may be a login on to another site it isn't trusted with", function()
+        local opts = { form = { { "password", "secret" } }, trusted = { "https://z-library.example" } }
+        local function redirectTo(location)
+            requests = {}
+            respond({ "", 1, 307, { location = location, ["set-cookie"] = "a=1" } }, { '{"success":1}', 1, 200 })
+            return HttpUtil.getBody("https://z-lib.example/eapi/user/login", opts)
+        end
+
+        assert.is_nil(redirectTo("https://z-lib.elsewhere.example/eapi/user/login"))
+        assert.are.equal(1, #requests)
+        assert.is_nil(redirectTo("http://z-library.example/eapi/user/login"))
+        assert.are.equal(1, #requests)
+        assert.are.equal('{"success":1}', redirectTo("https://z-library.example/eapi/user/login"))
+        assert.are.equal(2, #requests)
+    end)
+
     describe("with a curl that can fetch pages", function()
         local fetches
 
@@ -261,6 +335,47 @@ describe("HttpUtil", function()
             )
         end)
 
+        -- as an e-reader has little memory, and an older curl only stops at one whose size is said first
+        it("refuses a page that's too big, rather than read it", function()
+            require("util.request").MAX_PAGE_SIZE = 20
+            curlAnswers(function(cmd)
+                assert.matches(" --max-filesize 20 ", cmd, 1, true)
+                return ("a"):rep(21), "https://libgen.example/  200", 0
+            end)
+            local body, err = HttpUtil.getBody("https://libgen.example")
+            assert.is_nil(body)
+            assert.are.equal("the site's page is too big", err)
+            assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp"))
+
+            curlAnswers(function()
+                return ("a"):rep(20), "https://libgen.example/  200", 0
+            end)
+            assert.are.equal(("a"):rep(20), (HttpUtil.getBody("https://libgen.example")))
+        end)
+
+        -- as on a device without its libraries, or without certificates to check any site's with
+        it("stops using a curl that doesn't work, once KOReader's own HTTP fetches a page", function()
+            for exit_code, said in pairs({
+                [77] = "problem reading the TLS certificates to check sites' against",
+                [139] = "curl crashed",
+            }) do
+                requests, fetches = {}, {}
+                require("util.curlversion").forgetVersion()
+                curlAnswers(function()
+                    return nil, nil, exit_code
+                end)
+                respond({ "", nil, "connection refused" }, { "<html>results</html>", 1, 200 })
+                local _, err = HttpUtil.getBody("https://libgen.example")
+                assert.are.equal(said, err)
+                assert.is_true(require("util.curlversion").canFetch())
+                -- also from a library
+                require("util.librarysites").add("https://books.example/opds")
+                assert.are.equal("<html>results</html>", (HttpUtil.getBody("https://books.example/opds")))
+                assert.is_false(require("util.curlversion").canFetch())
+                assert.are.equal(2, #fetches)
+            end
+        end)
+
         -- which a curl built without TLS, or too old for a site's, can't, and KOReader's own HTTP was never tried
         describe("when curl can't connect securely", function()
             before_each(function()
@@ -277,7 +392,7 @@ describe("HttpUtil", function()
                 assert.are.equal(200, status)
                 assert.are.equal(1, #fetches)
                 assert.are.equal(1, #requests)
-                assert.is_truthy(helper.logged("warn", "^curl couldn't connect to libgen.example securely"))
+                assert.is_truthy(helper.logged("warn", "^curl couldn't fetch from libgen.example"))
             end)
 
             it("says curl's error when KOReader's own HTTP can't either", function()
@@ -309,6 +424,115 @@ describe("HttpUtil", function()
                 end
                 assert.are.equal(0, #requests)
                 assert.is_true(require("util.curlversion").canFetch())
+            end)
+
+            describe("as it turned the certificate down", function()
+                local LOGIN = { form = { { "email", "a@b.c" }, { "password", "secret" } } }
+
+                -- as whoever answered may not be the site, and KOReader's HTTP may not check the certificate
+                it("doesn't send a login with KOReader's own HTTP instead", function()
+                    for exit_code, said in pairs({
+                        [51] = "the site's TLS certificate isn't for its address",
+                        [60] = "TLS certificate verification failed, as when the device's date and time are wrong",
+                        [83] = "TLS certificate issuer check failed, as when the device's date and time are wrong",
+                    }) do
+                        curlAnswers(function()
+                            return nil, nil, exit_code
+                        end)
+                        for _, opts in ipairs({ LOGIN, { cookies = "remix_userid=1; remix_userkey=abc" } }) do
+                            local body, err = HttpUtil.getBody("https://z-lib.example/eapi/user/login", opts)
+                            assert.is_nil(body)
+                            assert.are.equal(said, err)
+                        end
+                    end
+                    assert.are.equal(0, #requests)
+                end)
+
+                -- nor an update, which is run
+                it("doesn't ask GitHub with KOReader's own HTTP instead", function()
+                    curlAnswers(function()
+                        return nil, nil, 60
+                    end)
+                    local body, err = HttpUtil.getBody("https://api.github.com/releases")
+                    assert.is_nil(body)
+                    assert.matches("^TLS certificate verification failed", err)
+                    assert.are.equal(0, #requests)
+                end)
+            end)
+
+            describe("until KOReader's own HTTP fetches pages from then on", function()
+                local LOGIN = { form = { { "email", "a@b.c" }, { "password", "secret" } } }
+
+                before_each(function()
+                    for i = 1, 3 do
+                        respond({ "<html>page " .. i .. "</html>", 1, 200 })
+                        HttpUtil.getBody("https://libgen.example/" .. i)
+                    end
+                    requests, fetches = {}, {}
+                end)
+
+                it("sends a login with that, checking the site's certificate", function()
+                    respond({ '{"success":1}', 1, 200 })
+                    assert.is_truthy(HttpUtil.getBody("https://z-lib.example/eapi/user/login", LOGIN))
+                    assert.are.equal(0, #fetches)
+                    assert.is_function(requests[1].create)
+                end)
+
+                it("still sends one with curl where KOReader's own HTTP can't check who answers", function()
+                    noAuthorities()
+                    HttpUtil.getBody("https://z-lib.example/eapi/user/login", LOGIN)
+                    assert.are.equal(1, #fetches)
+                    assert.are.equal(0, #requests)
+
+                    require("util.librarysites").add("https://nas.example/opds", { username = "w", password = "s" })
+                    local request = require("util.request").new("https://nas.example/get/epub/2")
+                    assert.are.equal(require("util.curltransport"), HttpUtil.transport(request))
+                end)
+            end)
+
+            describe("as it turned down the certificate of a page that could be anyone's", function()
+                before_each(function()
+                    curlAnswers(function()
+                        return nil, nil, 60
+                    end)
+                end)
+
+                -- as before logging in to a hotel's Wi-Fi, or with the clock wrong, which isn't curl's doing
+                it("doesn't count it where KOReader's own HTTP turns it down too", function()
+                    for i = 1, 4 do
+                        respond({ "", nil, "certificate verify failed" }, { "<html>page " .. i .. "</html>", 1, 200 })
+                        assert.is_truthy(HttpUtil.getBody("https://libgen.example/" .. i))
+                        assert.is_function(requests[2 * i - 1].create)
+                        assert.is_nil(requests[2 * i].create)
+                    end
+                    assert.is_true(require("util.curlversion").canFetch())
+                end)
+
+                it("doesn't count it where KOReader has nothing to check it with either", function()
+                    noAuthorities()
+                    for i = 1, 4 do
+                        respond({ "<html>page</html>", 1, 200 })
+                        assert.is_truthy(HttpUtil.getBody("https://libgen.example/" .. i))
+                    end
+                    assert.are.equal(4, #requests)
+                    assert.is_true(require("util.curlversion").canFetch())
+                end)
+
+                -- as on a device whose curl hasn't been updated for years
+                it("counts it where KOReader's own HTTP accepts it, as curl's own are out of date", function()
+                    for i = 1, 3 do
+                        respond({ "<html>page</html>", 1, 200 })
+                        assert.is_truthy(HttpUtil.getBody("https://libgen.example/" .. i))
+                    end
+                    assert.are.equal(3, #requests)
+                    assert.is_false(require("util.curlversion").canFetch())
+                end)
+
+                it("doesn't ask a third time where the site doesn't answer", function()
+                    respond({ "", nil, "timeout" }, { "<html>page</html>", 1, 200 })
+                    assert.is_nil(HttpUtil.getBody("https://libgen.example/"))
+                    assert.are.equal(1, #requests)
+                end)
             end)
 
             it("keeps fetching pages with curl when it connects in between", function()
@@ -344,6 +568,14 @@ describe("HttpUtil", function()
             assert.matches("--connect-timeout 10 --max-time 60", fetches[1], 1, true)
             -- and removes the file the page was fetched into
             assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp"))
+        end)
+
+        it("says where the page was, once redirected there", function()
+            helper.stubCommand("curl -sL -o", function(cmd)
+                helper.writeFile(cmd:match("%-o '([^']+)'"), "<feed/>")
+                return "https://nas/opds  200 0\n"
+            end)
+            assert.are.same({ "<feed/>", nil, 200, "https://nas/opds" }, { HttpUtil.getBody("http://nas/opds") })
         end)
 
         it("returns the HTTP status and page of an error", function()
@@ -422,9 +654,11 @@ describe("HttpUtil", function()
                 cookies = "remix_userid=1",
             })
             assert.are.equal('{"success":1}', body)
-            assert.are.equal(
-                'cookie = ""\nheader = "Cookie: remix_userid=1"\ndata = "email=a%40b.c&password=secret"\n',
-                config
+            assert.matches(
+                '\nheader = "Cookie: remix_userid=1"\ndata = "email=a%40b.c&password=secret"\n',
+                config,
+                1,
+                true
             )
             assert.is_nil(fetches[1]:find("secret", 1, true))
         end)
@@ -451,14 +685,99 @@ describe("HttpUtil", function()
             end)
 
             HttpUtil.getBody("https://z-lib.example/eapi/user/login", { form = { { "email", "a@b.c" } } })
-            assert.are.equal('cookie = ""\ndata = "email=a%40b.c"\n', config)
+            local cookie_file = config:match('^no%-location\ncookie = "([^"]+)"\n')
+            assert.matches('\ncookie-jar = "' .. cookie_file .. '"\ndata = "email=a%40b.c"\n', config, 1, true)
+        end)
+
+        describe("redirected with a login", function()
+            local SITE, OTHER_SITE = "https://z-lib.example", "https://z-library.example"
+            local configs, redirects
+
+            -- curl sent on from the first addresses asked at to these, each { status, url }, then answered
+            before_each(function()
+                configs, redirects = {}, {}
+                helper.stubCommand("curl -sL -o", function(cmd)
+                    table.insert(fetches, cmd:match("^%(curl %-sL %-o '[^']+' '([^']+)'"))
+                    local config_file = cmd:match("%-K '([^']+)'")
+                    table.insert(configs, helper.readFile(config_file))
+                    -- as the shell running curl does, and curl with the cookies it was sent
+                    os.remove(config_file)
+                    helper.writeFile(configs[#configs]:match('\ncookie%-jar = "([^"]+)"'), "")
+                    local redirect = redirects[#fetches]
+                    if redirect then
+                        return string.format("%s %s %d 0\n", fetches[#fetches], redirect[2], redirect[1])
+                    end
+                    helper.writeFile(cmd:match("%-o '([^']+)'"), '{"success":1}')
+                    return fetches[#fetches] .. "  200 0\n"
+                end)
+            end)
+
+            local function login()
+                return HttpUtil.getBody(SITE .. "/eapi/user/login", {
+                    form = { { "password", "secret" } },
+                    cookies = "remix_userkey=abc",
+                    trusted = { SITE, OTHER_SITE },
+                })
+            end
+
+            it("follows it on the same site, as its bot checks do, and to another it's trusted with", function()
+                redirects = { { 307, SITE .. "/eapi/user/login?checked" }, { 308, OTHER_SITE .. "/eapi/user/login" } }
+
+                assert.are.equal('{"success":1}', login())
+                assert.are.same({
+                    SITE .. "/eapi/user/login",
+                    SITE .. "/eapi/user/login?checked",
+                    OTHER_SITE .. "/eapi/user/login",
+                }, fetches)
+                for _, config in ipairs(configs) do
+                    assert.matches('\ndata = "password=secret"\n', config, 1, true)
+                    assert.matches('\nheader = "Cookie: remix_userkey=abc"\n', config, 1, true)
+                end
+                -- the cookies its bot check set kept for the next, then removed with everything else
+                assert.are.equal(configs[1], configs[2])
+                assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp"))
+            end)
+
+            it("doesn't post it again where it's sent on to see something else, as browsers don't", function()
+                redirects = { { 302, SITE .. "/profile" } }
+                login()
+                assert.is_nil(configs[2]:find("data = ", 1, true))
+            end)
+
+            it("doesn't follow it anywhere else, or where it isn't encrypted", function()
+                for _, elsewhere in ipairs({
+                    "https://z-lib.elsewhere.example/login",
+                    "https://z-lib.example.evil.example/login",
+                    "https://z-lib.example:8443/login",
+                    "http://z-lib.example/login",
+                }) do
+                    fetches, redirects = {}, { { 307, elsewhere } }
+                    local body, _, status = login()
+                    assert.is_nil(body)
+                    assert.are.equal(307, status)
+                    assert.are.equal(1, #fetches)
+                end
+                assert.is_truthy(
+                    helper.logged("warn", "^z%-lib.example redirects to z%-lib.elsewhere.example, which isn't trusted")
+                )
+            end)
+
+            it("gives up on one that never ends", function()
+                for i = 1, 10 do
+                    redirects[i] = { 307, SITE .. "/" .. i }
+                end
+                local body, _, status = login()
+                assert.is_nil(body)
+                assert.are.equal(307, status)
+                assert.are.equal(6, #fetches)
+            end)
         end)
 
         -- which was said to have been called off, so nothing was said at all, and the password was left in a file
         it("says when curl couldn't be started, rather than that it was called off", function()
             local popen = io.popen
             io.popen = function(cmd, ...)
-                if cmd:find(" -w '%{http_code}'", 1, true) then
+                if cmd:find("%{http_code}", 1, true) then
                     return nil
                 end
                 return popen(cmd, ...)
@@ -544,6 +863,10 @@ describe("HttpUtil", function()
                 assert.are.equal(HttpUtil.CANCELLED, err)
                 assert.is_nil(status)
                 assert.are.equal(1, #helper.state.trapped)
+                -- curl still has to remove what it leaves (see CurlUtil.abandonPage)
+                local left = helper.readDir(data_dir .. "/settings/tmp")
+                assert.are.equal(1, #left)
+                assert.matches("%.page%.abandoned$", left[1])
                 -- it's what was asked for, so not a warning
                 assert.is_nil(helper.logged("warn", "could not fetch"))
             end)
@@ -566,6 +889,25 @@ describe("HttpUtil", function()
             assert.are.equal("https://github.example/releases/curl-armhf", requests[1].url)
             assert.are.equal("Mozilla/5.0", requests[1].headers["User-Agent"])
             assert.is_true(requests[1].redirect)
+        end)
+
+        -- as an update is run, while curl's build is checked against the hash it's known to have
+        it("checks it's GitHub that sends it, unless its hash is known", function()
+            respond({ "zip", 1, 200 }, { "curl", 1, 200 })
+            HttpUtil.downloadFile("https://github.com/releases/kindlefetch.koplugin.zip", path)
+            HttpUtil.downloadFile("https://github.com/releases/curl-armhf", path, true)
+
+            assert.is_function(requests[1].create)
+            assert.is_nil(requests[2].create)
+        end)
+
+        it("says when who sends it can't be checked, leaving nothing behind", function()
+            noAuthorities()
+            local ok, err = HttpUtil.downloadFile("https://github.com/releases/kindlefetch.koplugin.zip", path)
+            assert.is_nil(ok)
+            assert.are.equal(require("util.errors").UNCHECKED, err)
+            assert.are.equal(0, #requests)
+            assert.is_false(helper.exists(path))
         end)
 
         -- e.g. a cover, in place of what it says when asked without the login

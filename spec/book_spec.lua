@@ -23,7 +23,7 @@ describe("Book", function()
                 },
                 Book.new("archive", {
                     id = "archive_dune",
-                    title = "Dune: Messiah (Book 2)",
+                    title = "Dune: Messiah (Ace)",
                     authors = "Frank Herbert",
                     file_type = "epub",
                 })

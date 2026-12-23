@@ -54,7 +54,6 @@ describe("Site", function()
         assert.is_false(site.HAS_BOOK_TYPES)
         assert.is_false(site.NEW_LINK_WHEN_SERVER_FAILS)
         assert.is_true(site.SAVES_SEARCHES)
-        assert.is_nil(site.SCOPES)
     end)
 
     it("searches a page of results at its address, saying how many it kept", function()
@@ -95,6 +94,22 @@ describe("Site", function()
         assert.is_nil(err)
         assert.is_nil(next_page)
         assert.is_nil(results_read)
+    end)
+
+    it("saves the searches of all a search's sites together, a while after the last answered", function()
+        local SearchCache = require("cache.searchcache")
+        local saved = 0
+        SearchCache.save = function()
+            saved = saved + 1
+        end
+        for page = 1, 3 do
+            web.pages["https://books.example/?q=austen&page=" .. page] = results({ "Emma" })
+            testSite():search("austen", page)
+        end
+        assert.are.equal(0, saved)
+        assert.is_true(testSite():isCached("austen", 3))
+        helper.runScheduled()
+        assert.are.equal(1, saved)
     end)
 
     -- as the page may have been an error
@@ -158,6 +173,14 @@ describe("Site", function()
             { site:search("persuasion", 1) }
         )
         assert.is_truthy(helper.logged("warn", "^unexpected search results from Test Site: HTTP 503 17 bytes: "))
+    end)
+
+    -- which was only an unexpected response
+    it("says the Wi-Fi may need logging into when another site answers for it", function()
+        web.pages["https://books.example/?q=emma&page=1"] = function()
+            return "<html>Welcome</html>", nil, 200, "http://hotspot.hotel/login"
+        end
+        assert.are.same({ nil, require("util.errors").WIFI_LOGIN }, { testSite():search("emma", 1) })
     end)
 
     it("passes on being called off, rather than explaining it", function()

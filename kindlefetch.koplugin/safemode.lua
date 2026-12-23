@@ -2,40 +2,62 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local UIManager = require("ui/uimanager")
 local ConfirmBox = require("ui/widget/confirmbox")
 local InfoMessage = require("ui/widget/infomessage")
-local Rollback = require("updater.rollback")
+local NetworkMgr = require("ui/network/manager")
+local logger = require("logger")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
 -- what's left when Kindle Fetch can't load or start (see main.lua), using only KOReader, as its modules may not work
 local SafeMode = {}
 
--- where the plugin is, from where this file was loaded, rather than asking PathUtil, which may be what doesn't work
-local PLUGIN_PATH = debug.getinfo(1, "S").source:match("^@(.+)/safemode%.lua$")
+local RELEASES_URL = "github.com/william-spongberg/KindleFetch.koplugin/releases"
 
--- swap back to the version before, once confirmed, then offer to restart KOReader, which loads it as it starts
-local function goBack(previous_version)
-    UIManager:show(ConfirmBox:new {
-        text = T(_("Go back to Kindle Fetch v%1?"), previous_version),
-        ok_text = _("Go back"),
-        ok_callback = function()
-            local ok, err = Rollback.goBack(PLUGIN_PATH)
-            if not ok then
-                UIManager:show(InfoMessage:new {
-                    text = T(_("Going back failed: %1"), err),
-                    icon = "notice-warning",
-                })
-                return
-            end
-            UIManager:askForRestart(
-                T(_("Kindle Fetch has gone back to v%1, which KOReader will use once it restarts."), previous_version)
-            )
-        end,
+local function warn(text)
+    UIManager:show(InfoMessage:new {
+        text = text,
+        icon = "notice-warning",
     })
+end
+
+-- say why another version can't be installed from here, and where to get one
+local function sayCopyOver(why)
+    warn(
+        T(_("Kindle Fetch can't install another version: %1\n\nCopy one over USB instead, from %2"), why, RELEASES_URL)
+    )
+end
+
+-- install the latest version, without Kindle Fetch's own updater, which doesn't work either
+local function installLatest()
+    local ok, err = xpcall(function()
+        require("updater.rescue").install(sayCopyOver)
+    end, debug.traceback)
+    if not ok then
+        logger.err("KindleFetch:", "could not install the latest version:", err)
+        sayCopyOver(_("see crash.log for why"))
+    end
+end
+
+-- install another version, with Kindle Fetch's own updater, unless that's what doesn't work
+local function chooseVersion()
+    local ok, err = xpcall(function()
+        require("updater.pluginupdater").chooseVersion()
+    end, debug.traceback)
+    if not ok then
+        logger.err("KindleFetch:", "could not list the versions to choose from:", err)
+        UIManager:show(ConfirmBox:new {
+            text = _(
+                "The versions to choose from can't be listed. Install the latest version of Kindle Fetch instead?"
+            ),
+            ok_text = _("Install"),
+            ok_callback = function()
+                NetworkMgr:runWhenConnected(installLatest)
+            end,
+        })
+    end
 end
 
 -- Kindle Fetch's menu, with only what's left, for the error it couldn't start with
 function SafeMode.addToMainMenu(menu_items, err)
-    local previous_version = PLUGIN_PATH and Rollback.previousVersion(PLUGIN_PATH)
     -- the error, without where it happened, which is in crash.log
     local reason = tostring(err):match("^[^\n]*")
     menu_items.kindlefetch = {
@@ -45,20 +67,12 @@ function SafeMode.addToMainMenu(menu_items, err)
             {
                 text = _("Kindle Fetch couldn't start"),
                 callback = function()
-                    UIManager:show(InfoMessage:new {
-                        text = T(_("Kindle Fetch couldn't start: %1\n\nSee crash.log for where."), reason),
-                        icon = "notice-warning",
-                    })
+                    warn(T(_("Kindle Fetch couldn't start: %1\n\nSee crash.log for where."), reason))
                 end,
             },
             {
-                text = previous_version and T(_("Go back to v%1"), previous_version)
-                    or _("Go back to the version before"),
-                -- one is only kept once Kindle Fetch has updated itself
-                enabled = previous_version ~= nil,
-                callback = function()
-                    goBack(previous_version)
-                end,
+                text = _("Choose another version"),
+                callback = chooseVersion,
             },
         },
     }

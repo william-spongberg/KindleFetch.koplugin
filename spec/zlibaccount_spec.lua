@@ -26,6 +26,21 @@ describe("ZlibAccount", function()
         return helper.state.settings_files[helper.state.data_dir .. "/settings/kindlefetch_settings.lua"] or {}
     end
 
+    -- none of secrets are in anything logged, nor in the lines kept for the diagnostics
+    local function assertNotLogged(...)
+        local lines = require("util.logutil").recent()
+        for _, log in ipairs(helper.state.logs) do
+            for i = 2, #log do
+                table.insert(lines, tostring(log[i]))
+            end
+        end
+        for _, secret in ipairs({ ... }) do
+            for _, line in ipairs(lines) do
+                assert.is_nil(line:find(secret, 1, true), line)
+            end
+        end
+    end
+
     before_each(function()
         helper.reset()
         helper.state.data_dir = helper.tmpdir("data")
@@ -60,12 +75,30 @@ describe("ZlibAccount", function()
             web.pages[LOGIN_URL] = fixtures.zlibLogin(42, KEY)
             ZlibAccount:login("reader@example.com", "p4ssword")
 
-            for _, log in ipairs(helper.state.logs) do
-                for i = 2, #log do
-                    assert.is_nil(tostring(log[i]):find(KEY, 1, true))
-                    assert.is_nil(tostring(log[i]):find("p4ssword", 1, true))
-                end
-            end
+            assertNotLogged(KEY, "p4ssword", "reader@example.com")
+        end)
+
+        it("doesn't log an answer with the key in it that can't be read, as it's asked for in reports", function()
+            web.pages[LOGIN_URL] = "<b>Notice</b>: x" .. fixtures.zlibLogin(42, KEY)
+            assert.are.same(
+                { false, "unexpected response from Z-Library" },
+                { ZlibAccount:login("reader@example.com", "p4ssword") }
+            )
+            web.pages[LOGIN_URL] = fixtures.zlibLogin(42, KEY):sub(1, -20)
+            ZlibAccount:login("reader@example.com", "p4ssword")
+
+            assertNotLogged(KEY, "p4ssword", "reader@example.com")
+        end)
+
+        it("doesn't log an error that says the email and password back", function()
+            web.pages[LOGIN_URL] = fixtures.zlibError("Incorrect password p4ssword for reader@example.com")
+
+            assert.are.same(
+                { false, "Z-Library says: Incorrect password p4ssword for reader@example.com" },
+                { ZlibAccount:login("reader@example.com", "p4ssword") }
+            )
+            require("util.logutil").warn("Incorrect password p4ssword for reader@example.com")
+            assertNotLogged("p4ssword", "reader@example.com")
         end)
 
         it("says why it couldn't, as Z-Library does", function()
@@ -78,6 +111,17 @@ describe("ZlibAccount", function()
                 { ZlibAccount:login("reader@example.com", "wrong") }
             )
             assert.is_false(ZlibAccount:isLoggedIn())
+        end)
+
+        -- which was taken for being logged out, asking to log in again
+        it("says there have been too many attempts, as Z-Library does", function()
+            for _, message in ipairs({ "Too many login attempts", "Please login later" }) do
+                web.pages[LOGIN_URL] = fixtures.zlibError(message)
+                assert.are.same(
+                    { false, "Z-Library says: " .. message },
+                    { ZlibAccount:login("reader@example.com", "p4ssword") }
+                )
+            end
         end)
 
         it("says when Z-Library doesn't answer", function()
@@ -96,9 +140,8 @@ describe("ZlibAccount", function()
                 { false, "Z-Library answered with an error (HTTP 502), try again later" },
                 { ZlibAccount:login("reader@example.com", "p4ssword") }
             )
-            assert.matches(
-                "Bad gateway",
-                helper.logged("warn", "^unexpected answer from z%-lib%.example to /eapi/user/login: HTTP 502")
+            assert.is_truthy(
+                helper.logged("warn", "^unexpected answer from z%-lib%.example to /eapi/user/login: HTTP 502 24 bytes")
             )
         end)
 
@@ -113,6 +156,21 @@ describe("ZlibAccount", function()
             assert.is_false(ZlibAccount:isLoggedIn())
         end)
 
+        it(
+            "says when the account couldn't be saved, rather than that it's logged in until KOReader restarts",
+            function()
+                web.pages[LOGIN_URL] = fixtures.zlibLogin(42, KEY)
+                helper.state.settings_unwritable = true
+
+                assert.are.same(
+                    { false, "Kindle Fetch's settings couldn't be saved" },
+                    { ZlibAccount:login("reader@example.com", "p4ssword") }
+                )
+                assert.is_false(ZlibAccount:isLoggedIn())
+                assert.is_nil(helper.logged("info", "^logged in to Z%-Library$"))
+            end
+        )
+
         it("passes on that it was called off", function()
             web.pages[LOGIN_URL] = function()
                 return nil, require("util.httputil").CANCELLED
@@ -121,6 +179,18 @@ describe("ZlibAccount", function()
             local logged_in, err = ZlibAccount:login("reader@example.com", "p4ssword")
             assert.is_false(logged_in)
             assert.are.equal(require("util.httputil").CANCELLED, err)
+        end)
+
+        -- which none of its other addresses would change
+        it("passes on that the login couldn't be sent safely, so wasn't", function()
+            local Errors = require("util.errors")
+            web.pages[LOGIN_URL] = function()
+                return nil, Errors.UNCHECKED
+            end
+
+            local logged_in, err = ZlibAccount:login("reader@example.com", "p4ssword")
+            assert.is_false(logged_in)
+            assert.are.equal(Errors.UNCHECKED, err)
         end)
     end)
 
@@ -132,6 +202,18 @@ describe("ZlibAccount", function()
             local data = ZlibAccount:request("/eapi/user/profile")
             assert.are.equal(1, data.user.downloads_today)
             assert.are.equal("remix_userid=42; remix_userkey=" .. KEY, web.requests[1].cookies)
+            -- which isn't sent on anywhere but Z-Library's addresses (see Request.canGoTo)
+            assert.are.same({ SITE }, web.requests[1].trusted)
+        end)
+
+        -- e.g. a search page that has them in it, as the account was logged into before KOReader was restarted
+        it("never logs the account's key or email", function()
+            loggedIn()
+            web.pages[SITE .. "/eapi/book/search"] = "<html>" .. KEY .. " reader@example.com</html>"
+            ZlibAccount:request("/eapi/book/search", { { "message", "1984" } })
+
+            assertNotLogged(KEY, "reader@example.com")
+            assert.is_truthy(helper.logged("warn", "^unexpected answer from z%-lib%.example to /eapi/book/search"))
         end)
 
         -- e.g. once it has been logged out of elsewhere
@@ -145,6 +227,25 @@ describe("ZlibAccount", function()
             assert.is_nil(data)
             assert.are.equal(ZlibAccount.LOGGED_OUT_ERROR, err)
             assert.is_false(ZlibAccount:isLoggedIn())
+            -- but its email, which was to be typed again on an e-reader's keyboard, until it's logged out of here
+            assert.is_nil(ZlibAccount:getEmail())
+            assert.are.equal("reader@example.com", ZlibAccount:getEmailToLogIn())
+            ZlibAccount:logout()
+            assert.is_nil(ZlibAccount:getEmailToLogIn())
+        end)
+
+        -- as when a search was still waiting for its answer
+        it("keeps an account logged into since it asked", function()
+            loggedIn()
+            web.pages[PROFILE_URL] = function()
+                Settings:setZlibAccount({ email = "reader@example.com", user_id = 42, user_key = "new" .. KEY })
+                return fixtures.zlibError("Please login"), nil, 400
+            end
+
+            local data, err = ZlibAccount:request("/eapi/user/profile")
+            assert.is_nil(data)
+            assert.are.equal(ZlibAccount.LOGGED_OUT_ERROR, err)
+            assert.are.equal("new" .. KEY, Settings:getZlibAccount().user_key)
         end)
 
         -- e.g. downloading a book found before logging out
@@ -161,14 +262,16 @@ describe("ZlibAccount", function()
 
         it("keeps the account when Z-Library says something else is wrong", function()
             loggedIn()
-            web.pages[PROFILE_URL] = function()
-                return fixtures.zlibError("Invalid hash"), nil, 400
-            end
+            for _, message in ipairs({ "Invalid hash", "Too many login attempts" }) do
+                web.pages[PROFILE_URL] = function()
+                    return fixtures.zlibError(message), nil, 400
+                end
 
-            local data, err = ZlibAccount:request("/eapi/user/profile")
-            assert.is_nil(data)
-            assert.are.equal("Z-Library says: Invalid hash", err)
-            assert.is_true(ZlibAccount:isLoggedIn())
+                local data, err = ZlibAccount:request("/eapi/user/profile")
+                assert.is_nil(data)
+                assert.are.equal("Z-Library says: " .. message, err)
+                assert.is_true(ZlibAccount:isLoggedIn())
+            end
         end)
     end)
 
@@ -236,13 +339,24 @@ describe("ZlibAccount", function()
 
         it("says there's no internet connection when neither its addresses nor where they're listed answer", function()
             web.pages[PROFILE_URL] = nil
-            web.lookup_down = true
+            web.lookup_down = "failed to connect to server"
 
             local data, err = ZlibAccount:request("/eapi/user/profile")
             assert.is_nil(data)
             assert.are.equal("no internet connection", err)
             -- rather than forgetting them while offline
             assert.are.same({ SITE }, addresses())
+        end)
+
+        it("says what an address answered with when they can't be looked up again", function()
+            web.pages[PROFILE_URL] = function()
+                return "<html>Internal Server Error</html>", nil, 500
+            end
+            web.lookup_down = true
+
+            local data, err = ZlibAccount:request("/eapi/user/profile")
+            assert.is_nil(data)
+            assert.are.equal("Z-Library answered with an error (HTTP 500), try again later", err)
         end)
 
         it("says Z-Library didn't answer when its addresses don't, even once looked up again", function()
@@ -257,11 +371,18 @@ describe("ZlibAccount", function()
 
     it("logs out, forgetting the account", function()
         loggedIn()
-        ZlibAccount:logout()
+        assert.is_true(ZlibAccount:logout())
 
         assert.is_false(ZlibAccount:isLoggedIn())
         assert.is_nil(ZlibAccount:getEmail())
         assert.is_nil(saved().zlib_account)
+    end)
+
+    it("says when logging out couldn't be saved", function()
+        loggedIn()
+        helper.state.settings_unwritable = true
+        assert.are.same({ nil, "Kindle Fetch's settings couldn't be saved" }, { ZlibAccount:logout() })
+        assert.is_nil(helper.logged("info", "^logged out of Z%-Library$"))
     end)
 
     -- catches Z-Library changing how it's logged into. needs an account, so it's skipped without one (as in CI)

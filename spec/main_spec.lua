@@ -8,11 +8,11 @@ describe("KindleFetch", function()
     local site_results
     -- whether Z-Library is logged into, and what to do once the login dialog shown since has logged in
     local zlib_logged_in, zlib_logins
-    local cancelled_downloads, curl_check_user_requested, leftovers_removed
+    local cancelled_downloads, curl_check_user_requested, leftovers_removed, kept_removed
     -- how many times the libraries in the settings were opened (see SettingsPage:changeLibraries)
     local libraries_shown
     -- the downloads the downloader says are in progress, and those it was asked to show the progress of
-    local active_downloads, downloads_shown
+    local active_downloads, finished_downloads, downloads_shown
     -- whether searches can be called off, and the widget that calls each one off when tapped (false without one)
     local can_cancel, trap_widgets
     -- pages of results saved from earlier searches, as "query page"
@@ -100,6 +100,19 @@ describe("KindleFetch", function()
         error("no button " .. text)
     end
 
+    -- what the buttons in each row say
+    local function rowsOf(rows)
+        local texts = {}
+        for _, row in ipairs(rows) do
+            local row_texts = {}
+            for _, b in ipairs(row) do
+                table.insert(row_texts, (b.text:gsub("\u{00A0}", " ")))
+            end
+            table.insert(texts, row_texts)
+        end
+        return texts
+    end
+
     -- the button in a dialog with the given id, e.g. the search box's Sites button
     local function buttonWithId(dialog, id)
         for _, row in ipairs(dialog.buttons) do
@@ -132,7 +145,7 @@ describe("KindleFetch", function()
 
     -- open the search dialog for the site (Library Genesis unless given) and search for query
     local function search(plugin, query, source)
-        plugin:setupUI(nil, nil, { source or "libgen" })
+        plugin:setupUI(nil, { source or "libgen" })
         plugin.search_box.input_text = query
         andSearch(button(plugin.search_box, "Search").callback)
     end
@@ -283,6 +296,11 @@ describe("KindleFetch", function()
         local trap_widget
         helper.stub("util.httputil", {
             CANCELLED = "request cancelled",
+            UNRESOLVED = "could not resolve host",
+            -- (what encrypted DNS is tried with)
+            getBody = function()
+                return nil, "HTTP error response", 400
+            end,
             canCancel = function()
                 return can_cancel
             end,
@@ -296,9 +314,8 @@ describe("KindleFetch", function()
         helper.stub("api.libgensearch", {
             NAME = "Library Genesis",
             HAS_BOOK_TYPES = true,
-            SCOPES = { "title", "author", "isbn" },
-            search = function(_, query, page, scope)
-                table.insert(searches, { query, page, scope })
+            search = function(_, query, page)
+                table.insert(searches, { query, page })
                 table.insert(trap_widgets, require("util.httputil").getTrapWidget() or false)
                 -- books, error, page to carry on from and how many results were read (or a function to run instead)
                 local result = search_results[page] or { {} }
@@ -314,9 +331,8 @@ describe("KindleFetch", function()
         -- which finds the same books, but has no book types
         helper.stub("api.iasearch", {
             NAME = "Internet Archive",
-            SCOPES = { "title", "author", "isbn" },
-            search = function(_, query, page, scope)
-                table.insert(archive_searches, { query, page, scope })
+            search = function(_, query, page)
+                table.insert(archive_searches, { query, page })
                 local result = (site_results.archive or search_results)[page] or { {} }
                 if type(result) == "function" then
                     return result()
@@ -330,8 +346,8 @@ describe("KindleFetch", function()
         helper.stub("api.zlibsearch", {
             NAME = "Z-Library",
             NEEDS_LOGIN = true,
-            search = function(_, query, page, scope)
-                table.insert(zlib_searches, { query, page, scope })
+            search = function(_, query, page)
+                table.insert(zlib_searches, { query, page })
                 local result = (site_results.zlib or search_results)[page] or { {} }
                 if type(result) == "function" then
                     return result()
@@ -345,8 +361,8 @@ describe("KindleFetch", function()
         -- which has neither book types nor ways to narrow a search down, like Z-Library, but needs no account
         helper.stub("api.gutenbergsearch", {
             NAME = "Project Gutenberg",
-            search = function(_, query, page, scope)
-                table.insert(gutenberg_searches, { query, page, scope })
+            search = function(_, query, page)
+                table.insert(gutenberg_searches, { query, page })
                 local result = (site_results.gutenberg or search_results)[page] or { {} }
                 if type(result) == "function" then
                     return result()
@@ -371,6 +387,7 @@ describe("KindleFetch", function()
         libraries_shown = 0
         curl_check_user_requested = nil
         active_downloads, downloads_shown = {}, {}
+        finished_downloads = {}
 
         refreshes, folders_shown, collections_chosen, info_shown = 0, {}, {}, {}
         FileManager = { instance = fileManager() }
@@ -405,18 +422,53 @@ describe("KindleFetch", function()
         helper.stub("apps/filemanager/filemanager", FileManager)
         helper.stub("apps/reader/readerui", ReaderUI)
         helper.stub("api.downloader", {
+            allowSleepAfterCrash = function() end,
             cancelAllDownloads = function()
                 cancelled_downloads = cancelled_downloads + 1
             end,
             getActiveDownloads = function()
                 return active_downloads
             end,
+            addFinished = function(_, finished_book, filepath)
+                table.insert(
+                    finished_downloads,
+                    { id = finished_book.id, title = finished_book.title, filepath = filepath }
+                )
+            end,
+            forgetFailed = function(_, id)
+                for i = #finished_downloads, 1, -1 do
+                    if finished_downloads[i].failed and finished_downloads[i].id == id then
+                        table.remove(finished_downloads, i)
+                    end
+                end
+            end,
+            addFailed = function(_, failed_book, err, folder)
+                table.insert(finished_downloads, {
+                    id = failed_book.id,
+                    title = failed_book.title,
+                    failed = true,
+                    err = err,
+                    book = failed_book,
+                    folder = folder,
+                })
+            end,
+            downloadedTo = function(_, id)
+                for _, finished in ipairs(finished_downloads) do
+                    if finished.id == id and not finished.failed then
+                        return finished.filepath
+                    end
+                end
+            end,
+            getFinishedDownloads = function()
+                return finished_downloads
+            end,
             showDownload = function(_, id)
                 table.insert(downloads_shown, id)
                 return true
             end,
-            downloadBook = function(_, download_book, filepath, callback, open_existing)
+            downloadBook = function(_, download_book, filepath, callback, open_existing, missing_folder)
                 table.insert(downloads, {
+                    missing_folder = missing_folder,
                     book = download_book,
                     filepath = filepath,
                     callback = callback,
@@ -427,6 +479,9 @@ describe("KindleFetch", function()
         helper.stub("ui.bookmenu", {
             isSupported = function()
                 return true
+            end,
+            onMenuSelect = function(_, entry)
+                return entry.callback()
             end,
             new = function(_, menu)
                 menu.covers_loaded = {}
@@ -458,6 +513,7 @@ describe("KindleFetch", function()
         })
         helper.stub("cache.covercache", {})
         leftovers_removed = 0
+        kept_removed = 0
         can_use_encrypted_dns = true
         helper.stub("util.curlversion", {
             getVersion = function()
@@ -465,6 +521,9 @@ describe("KindleFetch", function()
             end,
             canUseEncryptedDns = function()
                 return can_use_encrypted_dns
+            end,
+            isOutdated = function()
+                return false
             end,
         })
         helper.stub("util.curlutil", {
@@ -479,6 +538,9 @@ describe("KindleFetch", function()
             end,
         })
         helper.stub("updater.pluginupdater", {
+            removeKeptVersion = function()
+                kept_removed = kept_removed + 1
+            end,
             checkForUpdates = function(user_requested)
                 checks.plugin = checks.plugin + 1
                 checks.user_requested = user_requested
@@ -501,6 +563,16 @@ describe("KindleFetch", function()
         it("cancels downloads when KOReader restarts", function()
             assert.is_nil(openUI():onRestart())
             assert.are.equal(1, cancelled_downloads)
+        end)
+
+        -- which are otherwise saved a while after the last site of a search answered
+        it("saves the searches waiting to be when KOReader saves its settings, as it does on exit", function()
+            local searches_saved = 0
+            require("cache.searchcache").saveNow = function()
+                searches_saved = searches_saved + 1
+            end
+            assert.is_nil(openUI():onFlushSettings())
+            assert.are.equal(1, searches_saved)
         end)
 
         -- so downloads wait for the device to wake up and Wi-Fi to come back, rather than failing
@@ -527,6 +599,33 @@ describe("KindleFetch", function()
             assert.are.equal(1, cancelled_downloads)
             assert.is_truthy(helper.logged("info", "^cancelling downloads, as KOReader is closing"))
         end)
+
+        -- whose list of files doesn't pass Close on, so sharing storage over USB from it left curl writing there
+        it("cancels downloads as the file browser goes, but not to open a book", function()
+            local plugin = openUI()
+            assert.is_nil(plugin:onCloseWidget())
+            assert.are.equal(1, cancelled_downloads)
+
+            -- as KOReader's file browser says it's making way for a book
+            plugin.ui.tearing_down = true
+            plugin:onCloseWidget()
+            assert.are.equal(1, cancelled_downloads)
+        end)
+
+        it("carries on with downloads as a book closes", function()
+            local plugin = KindleFetch:new {
+                ui = {
+                    document = {},
+                    menu = {
+                        registerToMainMenu = function() end,
+                    },
+                },
+            }
+            -- as KOReader has let go of it by then
+            plugin.ui.document = nil
+            plugin:onCloseWidget()
+            assert.are.equal(0, cancelled_downloads)
+        end)
     end)
 
     -- to make sense of a crash.log from someone's device
@@ -536,12 +635,12 @@ describe("KindleFetch", function()
 
         local summaries = {}
         for _, log in ipairs(helper.state.logs) do
-            if log[1] == "info" and tostring(log[3]):find("^KindleFetch %S+ on KOReader") then
+            if log[1] == "info" and tostring(log[3]):find("^Kindle Fetch %S+ on KOReader") then
                 table.insert(summaries, log[3])
             end
         end
         assert.are.equal(1, #summaries)
-        assert.matches("KindleFetch 0.4 on KOReader .*, curl 8.17.0", summaries[1])
+        assert.matches("Kindle Fetch 0.4 on KOReader .*, curl 8.17.0", summaries[1])
     end)
 
     -- KOReader may have closed while they were running
@@ -573,6 +672,13 @@ describe("KindleFetch", function()
             assert.are.same({ search = 0, mirrors = 0 }, cleared)
         end)
 
+        -- as updating with v0.8 or v0.9 kept one to go back to, where any version can be chosen in the settings now
+        it("removes the version kept from before, once per session", function()
+            openUI()
+            openUI()
+            assert.are.equal(1, kept_removed)
+        end)
+
         it("only checks once per session", function()
             settings.last_version = "0.3"
             openUI()
@@ -584,7 +690,7 @@ describe("KindleFetch", function()
 
         it("does nothing when the installed version is unknown", function()
             settings.last_version = "0.3"
-            os.remove(plugin_dir .. "/version.txt")
+            require("updater.installedversion").running = nil
             openUI()
 
             assert.are.same({ search = 0, mirrors = 0 }, cleared)
@@ -694,6 +800,17 @@ describe("KindleFetch", function()
             assert.are.same({ curl = 1, plugin = 1, user_requested = false }, checks)
         end)
 
+        -- as an e-reader sleeps between books, rather than being turned off, when none were offered
+        it("checks for updates again a day later without KOReader restarting", function()
+            helper.state.time = 2000000
+            openUI()
+            helper.runScheduled()
+            helper.state.time = 2000000 + 24 * 60 * 60
+            openUI()
+            helper.runScheduled()
+            assert.are.same({ curl = 2, plugin = 2, user_requested = false }, checks)
+        end)
+
         it("checks for updates automatically at most once a day", function()
             helper.state.time = 2000000
             settings.last_update_check = 2000000 - 24 * 60 * 60 + 1
@@ -759,11 +876,50 @@ describe("KindleFetch", function()
             end
         end
 
-        -- which is in the settings (see SettingsPage:goBack)
-        it("doesn't offer to go back to the version before", function()
-            helper.writeFile(plugin_dir .. ".previous/main.lua", "-- v0.3")
-            helper.writeFile(plugin_dir .. ".previous/version.txt", "0.3\n")
-            assert.is_nil(menuItem(openUI(), "Go back to v0.3"))
+        describe("place", function()
+            local SEPARATOR = "----------------------------"
+            local ORDERS = { "ui/elements/filemanager_menu_order", "ui/elements/reader_menu_order" }
+
+            before_each(function()
+                helper.state.data_dir = helper.tmpdir("data")
+                for _, name in ipairs(ORDERS) do
+                    package.loaded[name] = { search = { "search_settings", SEPARATOR, "opds" } }
+                end
+            end)
+            after_each(function()
+                for _, name in ipairs(ORDERS) do
+                    package.loaded[name] = nil
+                end
+            end)
+
+            -- KOReader lists plugins last, on the second page
+            it("is first in KOReader's Search menu, in the file browser and in a book", function()
+                local plugin = openUI()
+                plugin:addToMainMenu({})
+                -- (once, though KOReader asks for the menu again each time a book closes)
+                plugin:addToMainMenu({})
+                local first = { "kindlefetch", SEPARATOR, "search_settings", SEPARATOR, "opds" }
+                assert.are.same(first, package.loaded[ORDERS[1]].search)
+                assert.are.same({ "search_settings", SEPARATOR, "opds" }, package.loaded[ORDERS[2]].search)
+
+                plugin.ui.document = {}
+                plugin:addToMainMenu({})
+                assert.are.same(first, package.loaded[ORDERS[2]].search)
+            end)
+
+            it("is left to the user's own menu order, where there is one", function()
+                local plugin = openUI()
+                helper.writeFile(helper.state.data_dir .. "/settings/filemanager_menu_order.lua", "return {}")
+                plugin:addToMainMenu({})
+                assert.are.same({ "search_settings", SEPARATOR, "opds" }, package.loaded[ORDERS[1]].search)
+            end)
+
+            it("is KOReader's to choose where it orders its menu some other way", function()
+                package.loaded[ORDERS[1]] = {}
+                local menu_items = {}
+                openUI():addToMainMenu(menu_items)
+                assert.are.equal("search", menu_items.kindlefetch.sorting_hint)
+            end)
         end)
 
         -- where a download that was hidden can be shown again, without finding its book again
@@ -779,21 +935,29 @@ describe("KindleFetch", function()
                 })
             end
 
-            it("can't be chosen while nothing is downloading", function()
-                local item = menuItem(openUI(), "Downloads")
-                assert.is_false(item.enabled_func())
+            it("says so when nothing has been downloaded", function()
+                menuItem(openUI(), "Downloads").callback()
+                assert.are.equal("Nothing downloaded since KOReader opened", helper.lastNotification())
+            end)
 
-                -- but says so if it is all the same, e.g. as the last download finishes
-                item.callback()
-                assert.are.equal("No downloads in progress", helper.lastNotification())
+            it("lists the books that have downloaded after those that are, to read them", function()
+                downloading("Emma", 0.456, "45% · 0.5 / 1.1 MB")
+                finished_downloads = { { id = "dune", title = "Dune", filepath = "/mnt/us/books/Dune.epub" } }
+                menuItem(openUI(), "Downloads (1)").callback()
+                local dialog = helper.lastShown()
+                assert.are.same({ { "Emma · 45%" }, { "Dune · Downloaded" } }, rowsOf(dialog.buttons))
+
+                dialog.buttons[2][1].callback()
+                assert.is_true(helper.wasClosed(dialog))
+                button(helper.lastShown(), "Read now").callback()
+                assert.are.same({ "openFile", "/mnt/us/books/Dune.epub" }, opened)
             end)
 
             it("says how many books are downloading", function()
                 downloading("Dune", 0.5)
                 downloading("Emma", 0.25)
 
-                local item = menuItem(openUI(), "Downloads (2)")
-                assert.is_true(item.enabled_func())
+                assert.is_table(menuItem(openUI(), "Downloads (2)"))
             end)
 
             it("shows the progress of the book that is downloading", function()
@@ -813,8 +977,8 @@ describe("KindleFetch", function()
                 local dialog = helper.lastShown()
                 assert.are.equal("Downloads", dialog.title)
                 assert.are.same(
-                    { "Dune · 45%", "Emma · Waiting for Library Genesis...", "Persuasion · 2.0 MB" },
-                    { dialog.buttons[1][1].text, dialog.buttons[2][1].text, dialog.buttons[3][1].text }
+                    { { "Dune · 45%" }, { "Emma · Waiting for Library Genesis..." }, { "Persuasion · 2.0 MB" } },
+                    rowsOf(dialog.buttons)
                 )
 
                 dialog.buttons[2][1].callback()
@@ -890,6 +1054,66 @@ describe("KindleFetch", function()
             assert.is_nil(button(plugin.search_box, "Recent").is_enter_default)
         end)
 
+        it("opens the search box ready to type in, unless what's searched for is there already", function()
+            local plugin = openUI()
+            plugin:setupUI()
+            assert.is_true(plugin.search_box.keyboard_shown)
+
+            plugin:searchFor("Jane Austen")
+            assert.is_nil(plugin.search_box.keyboard_shown)
+        end)
+
+        -- which KOReader's input dialog does by pressing the button with the id "close"
+        it("closes the search box on Back, or a tap beside it", function()
+            local plugin = openUI()
+            plugin:setupUI()
+            buttonWithId(plugin.search_box, "close").callback()
+            assert.is_true(helper.wasClosed(plugin.search_box))
+        end)
+
+        -- which stays on top of everything
+        it("closes the keyboard to show what's chosen from in the search box", function()
+            settings.recent_searches = { "emma" }
+            local plugin = openUI()
+            for _, id in ipairs({ "sites", "recent" }) do
+                plugin:setupUI()
+                buttonWithId(plugin.search_box, id).callback()
+                assert.is_true(plugin.search_box.keyboard_closed)
+                assert.are_not.equal(plugin.search_box, helper.lastShown())
+            end
+        end)
+
+        -- KOReader passes an input dialog any tap that what's over it doesn't take
+        it("only takes taps and keys while nothing is over the search box but its keyboard", function()
+            local UIManager = require("ui/uimanager")
+            local plugin = openUI()
+            plugin:setupUI()
+            local box = plugin.search_box
+            local function handles(handler)
+                box.handled = nil
+                local taken = box:handleEvent({ handler = handler })
+                assert.are.equal(taken, box.handled ~= nil)
+                return taken
+            end
+            assert.is_true(handles("onGesture"))
+
+            box._input_widget = { keyboard = {} }
+            UIManager:show(box._input_widget.keyboard)
+            UIManager:show({ toast = true })
+            assert.is_true(handles("onGesture"))
+            assert.is_true(handles("onKeyPress"))
+
+            local results = {}
+            UIManager:show(results)
+            assert.is_false(handles("onGesture"))
+            assert.is_false(handles("onKeyPress"))
+            -- but what KOReader tells every window still reaches it
+            assert.is_true(handles("onSetDimensions"))
+
+            UIManager:close(results)
+            assert.is_true(handles("onGesture"))
+        end)
+
         describe("recent searches", function()
             it("are remembered once they've found books", function()
                 search_results[1] = { { book("Dune") } }
@@ -916,7 +1140,7 @@ describe("KindleFetch", function()
                 settings.recent_searches = { "emma", "dune" }
                 search_results[1] = { { book("Emma") } }
                 local plugin = openUI()
-                plugin:setupUI(nil, nil, { "libgen" })
+                plugin:setupUI(nil, { "libgen" })
                 assert.is_true(button(plugin.search_box, "Recent").enabled)
                 button(plugin.search_box, "Recent").callback()
 
@@ -927,31 +1151,34 @@ describe("KindleFetch", function()
                 assert.is_true(helper.wasClosed(list))
                 -- in the search box too, to change it from there once the books are closed
                 assert.are.equal("emma", plugin.search_box.input_text)
+                assert.is_true(plugin.search_box.cursor_at_end)
                 assert.are.same({ { "emma", 1 } }, searches)
                 assert.are.same({ "Emma" }, itemTexts(menus[1]))
             end)
 
             it("can't be chosen before there are any", function()
                 local plugin = openUI()
-                plugin:setupUI(nil, nil, { "libgen" })
+                plugin:setupUI(nil, { "libgen" })
                 assert.is_false(button(plugin.search_box, "Recent").enabled)
 
                 -- until something has been found from the search box that's open
                 search_results[1] = { { book("Dune") } }
-                local enabled = false
-                plugin.search_box.button_table = {
-                    getButtonById = function(_, id)
-                        assert.are.equal("recent", id)
-                        return {
-                            enable = function()
-                                enabled = true
-                            end,
-                        }
-                    end,
-                }
                 plugin.search_box.input_text = "dune"
                 andSearch(button(plugin.search_box, "Search").callback)
-                assert.is_true(enabled)
+                assert.is_true(button(plugin.search_box, "Recent").enabled)
+            end)
+
+            -- as Clear Cache does, from the settings opened over the search box
+            it("can't be chosen once they've been cleared", function()
+                settings.recent_searches = { "emma" }
+                local plugin = openUI()
+                plugin:setupUI()
+                settings.recent_searches = {}
+                button(plugin.search_box, "Recent").callback()
+
+                assert.are.equal(plugin.search_box, helper.lastShown())
+                assert.are.equal("No recent searches", helper.lastNotification())
+                assert.is_false(button(plugin.search_box, "Recent").enabled)
             end)
         end)
 
@@ -959,9 +1186,18 @@ describe("KindleFetch", function()
             local plugin = openUI()
             search(plugin, "   ")
 
-            assert.is_true(plugin.search_box.keyboard_closed)
+            -- (keeping the keyboard, to type one)
+            assert.is_nil(plugin.search_box.keyboard_closed)
             assert.are.equal("Enter a search term first", helper.lastNotification())
             assert.are.equal(0, #searches)
+        end)
+
+        -- which were searched for too
+        it("leaves out the suggestions a Chinese keyboard shows in the box", function()
+            local plugin = openUI()
+            search(plugin, "书[数树输属熟…]")
+            assert.are.equal("书", searches[1][1])
+            assert.are.equal("书", plugin.search_box.input_text)
         end)
 
         it("searches the site the search box is for", function()
@@ -981,7 +1217,7 @@ describe("KindleFetch", function()
         -- e.g. once Z-Library has logged Kindle Fetch out, which can be since the search box was opened
         it("logs in to Z-Library again before searching it", function()
             local plugin = openUI()
-            plugin:setupUI(nil, nil, { "zlib" })
+            plugin:setupUI(nil, { "zlib" })
             zlib_logged_in = false
             plugin.search_box.input_text = "1984"
             andSearch(button(plugin.search_box, "Search").callback)
@@ -1024,8 +1260,8 @@ describe("KindleFetch", function()
                 assert.are.equal(0, #searches)
                 -- as the search box says when there's no search term
                 assert.are.equal(
-                    "Turn on at least one " .. preference[2] .. " in Kindle Fetch's settings first",
-                    helper.lastNotification()
+                    "Choose at least one " .. preference[2] .. " in Kindle Fetch's settings first",
+                    helper.lastShown().text
                 )
             end)
         end
@@ -1041,6 +1277,33 @@ describe("KindleFetch", function()
             assert.are.same({ "Dune" }, itemTexts(menus[1]))
         end)
 
+        -- which asked to turn Wi-Fi on instead, as one site had found nothing to save
+        it("shows the results saved for some of the sites while offline, listing the rest to search", function()
+            helper.stubs.network.connected, helper.stubs.network.wifi_on = false, false
+            settings.search_sources = { "libgen", "archive" }
+            saved["dune 1"] = true
+            search_results[1] = { { book("Dune") } }
+            local plugin = openUI()
+            plugin:setupUI()
+            plugin.search_box.input_text = "dune"
+            andSearch(button(plugin.search_box, "Search").callback)
+
+            assert.is_nil(helper.stubs.network.prompted)
+            assert.are.same({}, archive_searches)
+            assert.are.same({ "Dune", "Internet Archive couldn't be searched" }, itemTexts(menus[1]))
+            assert.are.equal("Internet Archive couldn't be searched", helper.lastNotification())
+
+            menus[1].item_table[2].callback()
+            local explanation = helper.lastShown()
+            assert.are.equal("Internet Archive: no internet connection", explanation.text)
+            assert.are.same({ { "Turn on Wi-Fi" } }, rowsOf(explanation.other_buttons))
+            explanation.other_buttons[1][1].callback()
+            helper.stubs.network.connected = true
+            site_results.archive = { { { book("Emma") } } }
+            andSearch(helper.stubs.network.when_connected)
+            assert.are.same({ "Dune", "Emma" }, itemTexts(menus[1]))
+        end)
+
         it("turns on wifi when offline, then searches once connected", function()
             helper.stubs.network.connected = false
             search_results[1] = { { book("Dune") }, nil, 2 }
@@ -1052,6 +1315,34 @@ describe("KindleFetch", function()
             andSearch(helper.stubs.network.when_connected)
             assert.are.same({ { "dune", 1 } }, searches)
             assert.are.same({ "Dune", "Load more" }, itemTexts(menus[1]))
+        end)
+
+        -- whose results opened over whatever had been gone to since, or were for half of what was being typed
+        it("doesn't search once Wi-Fi is on for what was given up on meanwhile", function()
+            local plugin = openUI()
+            helper.stubs.network.connected = false
+            search(plugin, "dune")
+            local connected = helper.stubs.network.when_connected
+            plugin.search_box.input_text = "du"
+            andSearch(connected)
+            assert.are.equal(0, #searches)
+
+            plugin.search_box.input_text = " dune "
+            require("ui/uimanager"):close(plugin.search_box)
+            andSearch(connected)
+            assert.are.equal(0, #searches)
+
+            -- nor for one that failed as Wi-Fi had dropped
+            helper.stubs.network.connected = true
+            search_results[1] = { nil, "no internet connection" }
+            search(plugin, "emma")
+            helper.stubs.network.connected, helper.stubs.network.wifi_on = false, false
+            local again = helper.lastShown().other_buttons[1][1]
+            require("ui/uimanager"):close(plugin.search_box)
+            again.callback()
+            helper.stubs.network.connected = true
+            andSearch(helper.stubs.network.when_connected or function() end)
+            assert.are.equal(1, #searches)
         end)
 
         it("shows the books found, with a way to load more", function()
@@ -1240,6 +1531,11 @@ describe("KindleFetch", function()
                 -- saying which are downloaded already, where KOReader's menu says such things
                 assert.is_nil(list.item_table[1].mandatory_func())
                 assert.is_truthy(helper.logged("warn", "^showing results as a list without covers"))
+
+                -- and still showing them, with the rest being loaded, once one has been chosen
+                search_results[2] = { { book("Emma") } }
+                andSearch(list.onMenuSelect, list, list.item_table[2])
+                assert.are.same({ "Dune", "Emma" }, itemTexts(list))
             end
         )
 
@@ -1250,6 +1546,21 @@ describe("KindleFetch", function()
 
             assert.is_true(menus[1].covers_fullscreen)
             assert.is_false(menus[1].is_popout)
+            -- and SimpleUI's home screen is left open behind it
+            assert.is_true(menus[1]._sui_keep_homescreen)
+        end)
+
+        it("fills the screen once it's been turned", function()
+            search_results[1] = { { book("Dune") } }
+            local plugin = openUI()
+            search(plugin, "dune")
+            assert.are.same({ 600, 800 }, { menus[1].width, menus[1].height })
+
+            helper.stubs.device.screen.getSize = function()
+                return { w = 800, h = 600 }
+            end
+            search(plugin, "dune")
+            assert.are.same({ 800, 600 }, { menus[2].width, menus[2].height })
         end)
 
         it("loads covers for each page shown", function()
@@ -1279,14 +1590,45 @@ describe("KindleFetch", function()
 
         -- in a message that stays, as it may come a while after the search was started
         it("says when nothing was found", function()
-            search(openUI(), "dune")
+            local plugin = openUI()
+            search(plugin, "dune")
 
             local explanation = helper.lastShown()
-            assert.are.equal("Library Genesis found no books for “dune”.", explanation.text)
+            assert.are.equal(
+                "Library Genesis found no books for “dune”. Check the spelling, or try fewer words.",
+                explanation.text
+            )
+            assert.are.same({ { "Change the search" }, { "Choose sites…" } }, rowsOf(explanation.other_buttons))
+            plugin.search_box.keyboard_shown = false
+            explanation.other_buttons[1][1].callback()
+            assert.is_true(plugin.search_box.keyboard_shown)
             assert.is_true(explanation.no_ok_button)
             assert.are.equal("Close", explanation.cancel_text)
+            helper.tap(explanation)
+            assert.are.equal(0.3, helper.state.input_inhibited)
             assert.are.equal(0, #menus)
             assert.are.equal(0, #helper.state.notifications)
+        end)
+
+        -- as a site that's only asked for books in the languages chosen doesn't say there are some in others
+        it("offers other languages when nothing was found, where a site was only asked for those chosen", function()
+            require("api.iasearch").ASKED_FOR_CHOICES = true
+            search(openUI(), "dune", "archive")
+
+            local explanation = helper.lastShown()
+            assert.are.equal(
+                "Internet Archive found no books for “dune”. "
+                    .. "Check the spelling, or choose other languages or file types.",
+                explanation.text
+            )
+            assert.are.same(
+                { { "Change the search" }, { "Languages…", "File types…" }, { "Choose sites…" } },
+                rowsOf(explanation.other_buttons)
+            )
+            explanation.other_buttons[2][1].callback()
+            search_results[1] = { { book("Dune") } }
+            andSearch(choosers[1].on_closed, true)
+            assert.are.same({ "Dune" }, itemTexts(menus[1]))
         end)
 
         describe("offering what fixes a search that failed", function()
@@ -1340,141 +1682,200 @@ describe("KindleFetch", function()
                 search_results[1] = { nil, require("util.errors").UNFOUND }
                 can_use_encrypted_dns = false
                 search(openUI(), "dune")
-                -- just the other sites
-                assert.are.equal("Search Z-Library", helper.lastShown().other_buttons[1][1].text)
+                -- just trying again, or other sites
+                assert.are.equal("Try again", helper.lastShown().other_buttons[1][1].text)
 
                 can_use_encrypted_dns = true
                 settings.encrypted_dns = true
                 search(openUI(), "dune")
-                assert.are.equal("Search Z-Library", helper.lastShown().other_buttons[1][1].text)
+                assert.are.equal("Turn off encrypted DNS", helper.lastShown().other_buttons[1][1].text)
+            end)
+
+            -- which trying again couldn't change
+            it("goes back to the search box where what's searched for is too short", function()
+                search_results[1] = { nil, require("util.errors").QUERY_TOO_SHORT }
+                local plugin = openUI()
+                search(plugin, "it")
+                local failure = helper.lastShown()
+                assert.are.same({ { "Change the search" }, { "Choose sites…" } }, rowsOf(failure.other_buttons))
+                failure.other_buttons[1][1].callback()
+                assert.is_true(plugin.search_box.keyboard_shown)
             end)
 
             it("logs in again, then searches again, once Z-Library has logged Kindle Fetch out", function()
-                search_results[1] = { nil, "Z-Library has logged Kindle Fetch out, so log in again" }
+                search_results[1] = function()
+                    zlib_logged_in = false
+                    return nil, "Z-Library has logged Kindle Fetch out, so log in again"
+                end
                 search(openUI(), "1984", "zlib")
 
                 local log_in = helper.lastShown().other_buttons[1][1]
                 assert.are.equal("Log in", log_in.text)
                 log_in.callback()
+                zlib_logged_in = true
                 andSearch(zlib_logins[1])
                 assert.are.equal(2, #zlib_searches)
             end)
         end)
 
-        describe("offering the other sites", function()
-            local function texts(row)
-                local result = {}
-                for _, b in ipairs(row) do
-                    table.insert(result, b.text)
-                end
-                return result
+        describe("choosing the sites to search", function()
+            -- the button for it in the message showing, and what it opens
+            local function chooseSites()
+                button({ buttons = helper.lastShown().other_buttons }, "Choose sites…").callback()
+                return helper.lastShown()
             end
 
-            it("searches another site for the same thing when nothing was found", function()
+            it("searches those ticked for the same thing when nothing was found", function()
                 local plugin = openUI()
                 search(plugin, "dune")
-                local first_box = plugin.search_box
-                local explanation = helper.lastShown()
-                assert.are.same(
-                    { "Search Z-Library", "Search Internet Archive", "Search Project Gutenberg" },
-                    texts(explanation.other_buttons[1])
-                )
-
-                explanation.other_buttons[1][2].callback()
-                -- once the message has closed
+                local dialog = chooseSites()
+                assert.are.equal("Sites", dialog.title)
+                assert.are.same({
+                    { "Z-Library" },
+                    { "✓ Library Genesis" },
+                    { "Internet Archive" },
+                    { "Project Gutenberg" },
+                    { "Cancel", "Search" },
+                }, rowsOf(dialog.buttons))
+                button(dialog, "Internet Archive").callback()
+                button(dialog, "✓ Library Genesis").callback()
                 assert.are.same({}, archive_searches)
-                helper.tick()
-                helper.tick()
-                assert.is_true(helper.wasClosed(first_box))
-                assert.are.equal("Sites: Internet Archive", buttonWithId(plugin.search_box, "sites").text)
-                assert.are.equal("dune", plugin.search_box.input)
+
+                andSearch(button(dialog, "Search").callback)
+                assert.is_true(helper.wasClosed(dialog))
                 assert.are.same({ { "dune", 1 } }, archive_searches)
+                assert.are.equal(1, #searches)
+                assert.are.equal("Sites: Internet Archive", buttonWithId(plugin.search_box, "sites").text)
+                -- and offers it again, however many have been searched
+                assert.are.same(
+                    { { "Change the search" }, { "Choose sites…" } },
+                    rowsOf(helper.lastShown().other_buttons)
+                )
             end)
 
-            -- as it can only be searched with an account
-            it("only offers Z-Library once logged in", function()
+            it("doesn't search when it's cancelled", function()
+                search(openUI(), "dune")
+                local dialog = chooseSites()
+                button(dialog, "Cancel").callback()
+                assert.is_true(helper.wasClosed(dialog))
+                assert.are.equal(1, #searches)
+            end)
+
+            it("goes back to choosing them once logged in to Z-Library", function()
                 zlib_logged_in = false
                 search(openUI(), "dune")
-                assert.are.same(
-                    { "Search Internet Archive", "Search Project Gutenberg" },
-                    texts(helper.lastShown().other_buttons[1])
-                )
+                local dialog = chooseSites()
+                button(dialog, "Z-Library (log in)").callback()
+                assert.is_true(helper.wasClosed(dialog))
+                zlib_logged_in = true
+                zlib_logins[1]()
+
+                dialog = helper.lastShown()
+                assert.are.equal("✓ Z-Library", dialog.buttons[1][1].text)
+                andSearch(button(dialog, "Search").callback)
+                assert.are.same({ { "dune", 1 } }, zlib_searches)
             end)
 
-            it("offers them when a search fails", function()
+            -- as Kindle Fetch may have been logged out of it since
+            it("asks for one when none of those ticked can be searched", function()
+                search(openUI(), "dune", "zlib")
+                local dialog = chooseSites()
+                zlib_logged_in = false
+                button(dialog, "Search").callback()
+                assert.are.equal("Choose at least one site to search", helper.lastNotification())
+                assert.is_false(helper.wasClosed(dialog))
+            end)
+
+            it("is offered when a search fails", function()
                 search_results[1] = { nil, "all Library Genesis mirrors failed" }
                 search(openUI(), "dune")
 
                 local failure = helper.lastShown()
                 assert.are.equal("Search failed: all Library Genesis mirrors failed", failure.text)
                 assert.are.equal("notice-warning", failure.icon)
-                assert.are.same(
-                    { "Search Z-Library", "Search Internet Archive", "Search Project Gutenberg" },
-                    texts(failure.other_buttons[1])
-                )
+                assert.are.same({
+                    -- as what went wrong may have passed
+                    { "Try again" },
+                    { "Choose sites…" },
+                }, rowsOf(failure.other_buttons))
+                andSearch(failure.other_buttons[1][1].callback)
+                assert.are.equal(2, #searches)
             end)
 
-            -- which they'd fail for too
-            it("doesn't offer them when the device isn't connected", function()
+            -- as a library on the same network may still be reached
+            it("is offered when the device isn't connected", function()
                 search_results[1] = { nil, "no internet connection" }
                 search(openUI(), "dune")
 
                 assert.are.equal("Search failed: no internet connection", helper.lastError())
-                -- just trying again (see the fixes errors offer)
-                assert.are.same({ "Try again" }, texts(helper.lastShown().other_buttons[1]))
-                assert.are.equal(1, #helper.lastShown().other_buttons)
+                assert.are.same({ { "Try again" }, { "Choose sites…" } }, rowsOf(helper.lastShown().other_buttons))
             end)
 
-            it("offers them when the site listed results, but none in the languages and file types chosen", function()
+            it("is offered when the site listed results, but none in the languages and file types chosen", function()
                 search_results[1] = { {}, nil, 2, 37 }
                 search(openUI(), "emma", "archive")
 
-                local other_buttons = helper.lastShown().other_buttons
-                assert.are.same({ "Keep searching" }, texts(other_buttons[1]))
-                assert.are.same(
-                    { "Search Z-Library", "Search Library Genesis", "Search Project Gutenberg" },
-                    texts(other_buttons[2])
-                )
+                assert.are.same({
+                    { "Languages…", "File types…" },
+                    { "Keep searching" },
+                    { "Choose sites…" },
+                }, rowsOf(helper.lastShown().other_buttons))
             end)
         end)
 
-        -- which was said to have failed, rather than offering the settings
-        it("offers the settings when the site has none of the file types chosen", function()
+        -- which was said to have failed, rather than offering to change them
+        it("offers to change the file types when the site has none of the file types chosen", function()
             search_results[1] = { nil, "none of the file types chosen in the settings" }
             search(openUI(), "emma", "archive")
 
             local explanation = helper.lastShown()
             assert.are.equal(
-                "Internet Archive doesn't have books in any of the file types chosen in Kindle Fetch's settings.",
+                "Internet Archive doesn't have books in any of the file types you've chosen.",
                 explanation.text
             )
-            assert.are.equal("Settings", explanation.ok_text)
             assert.is_nil(helper.lastError())
-            explanation.ok_callback()
-            assert.are.equal(1, settings_shown)
+            assert.are.same({ "File types…" }, rowsOf(explanation.other_buttons)[1])
+
+            -- searching again once they've been changed
+            explanation.other_buttons[1][1].callback()
+            assert.are.equal("file types", choosers[1].name)
+            andSearch(choosers[1].on_closed, true)
+            assert.are.same({ { "emma", 1 }, { "emma", 1 } }, archive_searches)
         end)
 
         -- which is why most searches that find nothing do
         describe("when Library Genesis lists results, but none in the languages and file types chosen", function()
-            it("says so, and offers the settings", function()
+            it("says so, and offers to change them, then searches again", function()
                 search_results[1] = { {}, nil, nil, 37 }
                 search(openUI(), "dune")
 
                 local explanation = helper.lastShown()
                 assert.are.equal(
-                    "Library Genesis listed 37 results, but none in the languages and file types chosen in Kindle "
-                        .. "Fetch's settings.",
+                    "Library Genesis listed 37 results, but none in the languages and file types you've chosen.",
                     explanation.text
                 )
-                assert.are.equal("Settings", explanation.ok_text)
                 assert.are.equal("Close", explanation.cancel_text)
-                -- there are no more results to look through, just the other sites
-                assert.are.equal(1, #explanation.other_buttons)
-                assert.are.equal("Search Z-Library", explanation.other_buttons[1][1].text)
+                assert.are.same({ "Languages…", "File types…" }, rowsOf(explanation.other_buttons)[1])
+                -- there are no more results to look through, just other sites to choose
+                assert.are.equal("Choose sites…", explanation.other_buttons[2][1].text)
                 assert.are.equal(0, #menus)
 
-                explanation.ok_callback()
-                assert.are.equal(1, settings_shown)
+                explanation.other_buttons[1][1].callback()
+                assert.are.equal("languages", choosers[1].name)
+                andSearch(choosers[1].on_closed, false)
+                assert.are.equal(1, #searches)
+                search_results[1] = { { book("Dune") } }
+                andSearch(choosers[1].on_closed, true)
+                assert.are.same({ "Dune" }, itemTexts(menus[1]))
+            end)
+
+            it("says so of only one", function()
+                search_results[1] = { {}, nil, nil, 1 }
+                search(openUI(), "dune")
+                assert.are.equal(
+                    "Library Genesis listed 1 result, but it isn't in the languages and file types you've chosen.",
+                    helper.lastShown().text
+                )
             end)
 
             it("says which site listed them", function()
@@ -1482,8 +1883,7 @@ describe("KindleFetch", function()
                 search(openUI(), "emma", "archive")
 
                 assert.are.equal(
-                    "Internet Archive listed 37 results, but none in the languages and file types chosen in Kindle "
-                        .. "Fetch's settings.",
+                    "Internet Archive listed 37 results, but none in the languages and file types you've chosen.",
                     helper.lastShown().text
                 )
             end)
@@ -1493,7 +1893,7 @@ describe("KindleFetch", function()
                 search_results[6] = { { book("Dune") }, nil, 7, 100 }
                 search(openUI(), "dune")
 
-                local keep_searching = helper.lastShown().other_buttons[1][1]
+                local keep_searching = helper.lastShown().other_buttons[2][1]
                 assert.are.equal("Keep searching", keep_searching.text)
 
                 andSearch(keep_searching.callback)
@@ -1508,7 +1908,7 @@ describe("KindleFetch", function()
                 search(openUI(), "dune")
                 helper.stubs.network.connected = false
 
-                helper.lastShown().other_buttons[1][1].callback()
+                helper.lastShown().other_buttons[2][1].callback()
                 assert.are.equal("turn wifi on", helper.stubs.network.prompted)
                 assert.are.same({ { "dune", 1 } }, searches)
 
@@ -1532,14 +1932,6 @@ describe("KindleFetch", function()
             plugin:setupUI()
             plugin.search_box.input_text = query
             andSearch(button(plugin.search_box, "Search").callback)
-        end
-
-        local function texts(row)
-            local result = {}
-            for _, b in ipairs(row) do
-                table.insert(result, b.text)
-            end
-            return result
         end
 
         it("searches every site ticked, saying which it's searching", function()
@@ -1574,6 +1966,54 @@ describe("KindleFetch", function()
             assert.are.equal(1, #menus)
         end)
 
+        -- as on a Kindle whose curl hasn't been updated, where only the first site's were found
+        it("shows every site's books where KOReader's HTTP searches them in turn, without a Cancel", function()
+            can_cancel = false
+            search_results[1] = { { book("Dune") } }
+            site_results.archive = { { { book("Emma") } } }
+            searchSites("x")
+
+            assert.is_true(helper.wasClosed(helper.state.shown[2]))
+            assert.are.same({ "Dune", "Emma" }, itemTexts(menus[1]))
+
+            -- nor loaded more from than the first
+            search_results[1], site_results.archive[1] = { { book("Dune") }, nil, 2 }, { { book("Emma") }, nil, 2 }
+            search_results[2], site_results.archive[2] = { { book("Dune Messiah") } }, { { book("Persuasion") } }
+            searchSites("y")
+            local items = menus[2].item_table
+            andSearch(items[#items].callback)
+            assert.are.same({ "Dune", "Emma", "Dune Messiah", "Persuasion" }, itemTexts(menus[2]))
+        end)
+
+        -- when the first site's books looked ready, and a tap made meanwhile opened one found since
+        it("says which site it's searching over the books found, where that holds KOReader up", function()
+            can_cancel = false
+            local shown_meanwhile
+            search_results[1] = { { book("Dune") } }
+            site_results.archive = {
+                function()
+                    shown_meanwhile = helper.lastShown()
+                    helper.state.input_inhibited = nil
+                    return { book("Emma") }
+                end,
+            }
+            searchSites("x")
+
+            assert.are.equal("Searching Internet Archive...", shown_meanwhile.text)
+            assert.is_true(helper.wasClosed(shown_meanwhile))
+            assert.are.equal(0.3, helper.state.input_inhibited)
+        end)
+
+        it("calls off the sites not searched yet once the message is closed, without a Cancel", function()
+            can_cancel = false
+            search_results[1] = function()
+                require("ui/uimanager"):close(helper.state.shown[2])
+                return { book("Dune") }
+            end
+            searchSites("x")
+            assert.are.same({}, archive_searches)
+        end)
+
         it("says which site each book was found on", function()
             local dune, emma = book("Dune"), book("Emma")
             dune.source, emma.source = "libgen", "archive"
@@ -1585,13 +2025,118 @@ describe("KindleFetch", function()
             assert.are.equal("Internet Archive", menus[1].source_name(emma))
         end)
 
-        it("says over the books found when a site fails", function()
+        it("lists a site that failed after the books found, saying why once tapped, and searching it again", function()
             search_results[1] = { { book("Dune") } }
             site_results.archive = { { nil, "request timed out" } }
             searchSites("x")
 
-            assert.are.same({ "Dune" }, itemTexts(menus[1]))
-            assert.are.equal("Searching Internet Archive failed: request timed out", helper.lastError())
+            local function tapFailed()
+                local items = menus[1].item_table
+                assert.are.same({ "Dune", "Internet Archive couldn't be searched" }, itemTexts(menus[1]))
+                items[#items].callback()
+                return helper.lastShown()
+            end
+            assert.are.equal("Internet Archive couldn't be searched", helper.lastNotification())
+            local failure = tapFailed()
+            assert.are.equal("Internet Archive: request timed out", failure.text)
+            assert.are.same({ { "Try again" } }, rowsOf(failure.other_buttons))
+
+            -- failing again
+            site_results.archive = { { nil, "no response" } }
+            andSearch(failure.other_buttons[1][1].callback)
+            assert.are.equal("Internet Archive: no response", helper.lastError())
+            failure = tapFailed()
+            assert.are.equal("Internet Archive: no response", failure.text)
+
+            site_results.archive = { { { book("Emma") } } }
+            andSearch(failure.other_buttons[1][1].callback)
+            assert.are.same({ "Dune", "Emma" }, itemTexts(menus[1]))
+            assert.are.same({ { "x", 1 }, { "x", 1 }, { "x", 1 } }, archive_searches)
+            -- and only that site
+            assert.are.equal(1, #searches)
+        end)
+
+        describe("while another site is still being searched", function()
+            local answer
+
+            before_each(function()
+                site_results.libgen = nil
+                search_results[1] = { nil, "request timed out" }
+                site_results.zlib = { { { book("Dune") } } }
+                settings.search_sources = { "zlib", "libgen", "archive" }
+                -- as KOReader does, so a search can wait
+                require("ui/trapper").wrap = function(_, fn)
+                    return coroutine.wrap(fn)()
+                end
+                require("api.sites").archive.search = function(_, query, page)
+                    table.insert(archive_searches, { query, page })
+                    local waiting = coroutine.running()
+                    answer = function(...)
+                        coroutine.resume(waiting, ...)
+                    end
+                    return coroutine.yield()
+                end
+                searchSites("x")
+            end)
+
+            -- which called off the others, whose books never came
+            it("tries a site that failed again alongside it", function()
+                local menu = menus[1]
+                assert.are.same(
+                    { "Dune", "Library Genesis couldn't be searched", "Still searching Internet Archive…" },
+                    itemTexts(menu)
+                )
+                menu.item_table[2].callback()
+                search_results[1] = { { book("Dune Messiah") }, nil, 2 }
+                local again = helper.lastShown().other_buttons[1][1]
+                assert.are.equal("Try again", again.text)
+                again.callback()
+                assert.are.same({ "Dune", "Still searching Library Genesis and Internet Archive…" }, itemTexts(menu))
+                andSearch(helper.runScheduled)
+                assert.are.same({ "Dune", "Dune Messiah", "Still searching Internet Archive…" }, itemTexts(menu))
+                assert.are.equal(1, #archive_searches)
+                answer({ book("Emma") }, nil, 2)
+                assert.are.same({ "Dune", "Dune Messiah", "Emma", "Load more" }, itemTexts(menu))
+            end)
+
+            it("leaves it to Load more where another search is made, and finds nothing", function()
+                plugin:changeChoices(require("settings.settingspage").changeLanguages)
+                site_results.zlib = { { {}, nil, nil, 0 } }
+                search_results[1] = { {}, nil, nil, 0 }
+                require("api.sites").archive.search = function()
+                    return {}, nil, nil, 0
+                end
+                andSearch(choosers[1].on_closed, true)
+                assert.is_false(helper.wasClosed(menus[1]))
+                assert.are.same({ "Dune", "Library Genesis couldn't be searched", "Load more" }, itemTexts(menus[1]))
+            end)
+        end)
+
+        it("lists a site that failed loading more after the books, leaving it out of the next", function()
+            search_results[1] = { { book("Dune") }, nil, 2 }
+            search_results[2] = { { book("Dune Messiah") }, nil, 3 }
+            site_results.archive = { { { book("Emma") }, nil, 2 }, { nil, "request timed out" } }
+            searchSites("x")
+            local items = menus[1].item_table
+            andSearch(items[#items].callback)
+
+            assert.are.equal("Internet Archive couldn't be searched", helper.lastNotification())
+            assert.are.same(
+                { "Dune", "Emma", "Dune Messiah", "Internet Archive couldn't be searched", "Load more" },
+                itemTexts(menus[1])
+            )
+            items = menus[1].item_table
+            search_results[3] = { { book("Children of Dune") } }
+            andSearch(items[#items].callback)
+            assert.are.equal(2, #archive_searches)
+
+            -- which carries on from the page that failed
+            items = menus[1].item_table
+            items[#items].callback()
+            site_results.archive[2] = { { book("Persuasion") } }
+            andSearch(helper.lastShown().other_buttons[1][1].callback)
+            assert.are.same({ "x", 2 }, archive_searches[3])
+            assert.are.same({ "Dune", "Emma", "Dune Messiah", "Children of Dune", "Persuasion" }, itemTexts(menus[1]))
         end)
 
         -- as it can be one that's only there at home, say
@@ -1600,13 +2145,13 @@ describe("KindleFetch", function()
             search_results[1] = { { book("Dune") } }
             site_results.archive = { { nil, unreachable }, { nil, unreachable } }
             searchSites("x")
-            assert.are.equal("Searching Internet Archive failed: " .. unreachable, helper.lastError())
+            assert.are.equal("Internet Archive couldn't be searched", helper.lastNotification())
 
-            local shown = #helper.state.shown
+            local notified = #helper.state.notifications
             searchSites("y")
-            for i = shown + 1, #helper.state.shown do
-                assert.are_not.equal("notice-warning", helper.state.shown[i].icon)
-            end
+            assert.are.equal(notified, #helper.state.notifications)
+            -- just listing it
+            assert.are.same({ "Dune", "Internet Archive couldn't be searched" }, itemTexts(menus[2]))
         end)
 
         -- once there are books to say so over
@@ -1615,29 +2160,73 @@ describe("KindleFetch", function()
             site_results.archive = { { { book("Emma") } } }
             searchSites("x")
 
-            assert.are.same({ "Emma" }, itemTexts(menus[1]))
-            assert.are.equal("Searching Library Genesis failed: request timed out", helper.lastError())
+            assert.are.same({ "Emma", "Library Genesis couldn't be searched" }, itemTexts(menus[1]))
+            assert.are.equal("Library Genesis couldn't be searched", helper.lastNotification())
         end)
 
-        it("says why each site failed, when none found books, offering the sites that weren't searched", function()
+        -- rather than a line for each site, as if each had something of its own wrong with it
+        it("says what went wrong for all of them once", function()
+            local Errors = require("util.errors")
+            local unreachable = Errors.noAnswer("Internet Archive", "could not resolve host")
+            local unanswered = Errors.noAnswer("Internet Archive", "request timed out")
+            for i, errors in ipairs({
+                { Errors.WIFI_LOGIN, Errors.WIFI_LOGIN, ": " .. Errors.WIFI_LOGIN },
+                -- only one of which knows there's no connection
+                { Errors.NO_CONNECTION, unreachable, ": no internet connection" },
+                -- or how to tell, as with only these two searched
+                {
+                    Errors.noAnswer("Library Genesis", "could not resolve host"),
+                    unreachable,
+                    ": no internet connection, or this network is blocking the sites",
+                },
+                {
+                    Errors.noAnswer("Library Genesis", "request timed out"),
+                    unanswered,
+                    ": none of the sites answered (request timed out)",
+                },
+                {
+                    "none of Library Genesis' sites can be found",
+                    unanswered,
+                    ":\nNone of Library Genesis' sites can be found\n"
+                        .. "Internet Archive didn't answer (request timed out)",
+                },
+                -- but not where one answered
+                {
+                    Errors.NO_CONNECTION,
+                    "Internet Archive answered with HTTP 500",
+                    ":\nLibrary Genesis: no internet connection\nInternet Archive answered with HTTP 500",
+                },
+            }) do
+                search_results[1] = { nil, errors[1] }
+                site_results.archive = { { nil, errors[2] } }
+                searchSites("search " .. i)
+                assert.are.equal("Search failed" .. errors[3], helper.lastShown().text)
+            end
+        end)
+
+        it("says why each site failed, when none found books", function()
             search_results[1] = { nil, "request timed out" }
-            site_results.archive = { { nil, "no response" } }
+            -- (after its name, unless it says that)
+            site_results.archive = { { nil, "Internet Archive answered with HTTP 500" } }
             searchSites("x")
 
             local failure = helper.lastShown()
             assert.are.equal(
-                "Search failed:\nLibrary Genesis: request timed out\nInternet Archive: no response",
+                "Search failed:\nLibrary Genesis: request timed out\nInternet Archive answered with HTTP 500",
                 failure.text
             )
-            assert.are.same({ "Search Z-Library", "Search Project Gutenberg" }, texts(failure.other_buttons[1]))
+            assert.are.same({
+                { "Try again" },
+                { "Choose sites…" },
+            }, rowsOf(failure.other_buttons))
             assert.are.equal(0, #menus)
         end)
 
         it("says none of them found any books", function()
             searchSites("x")
             local explanation = helper.lastShown()
-            assert.are.equal("Library Genesis and Internet Archive found no books for “x”.", explanation.text)
-            assert.are.same({ "Search Z-Library", "Search Project Gutenberg" }, texts(explanation.other_buttons[1]))
+            assert.matches("^Library Genesis and Internet Archive found no books for “x”%. ", explanation.text)
+            assert.are.same({ { "Change the search" }, { "Choose sites…" } }, rowsOf(explanation.other_buttons))
         end)
 
         it(
@@ -1650,11 +2239,11 @@ describe("KindleFetch", function()
                 local explanation = helper.lastShown()
                 assert.are.equal(
                     "Library Genesis and Internet Archive listed 75 results, but none in the languages and file types "
-                        .. "chosen in Kindle Fetch's settings.",
+                        .. "you've chosen.",
                     explanation.text
                 )
                 search_results[2] = { { book("Dune") } }
-                andSearch(explanation.other_buttons[1][1].callback)
+                andSearch(explanation.other_buttons[2][1].callback)
                 assert.are.same({ { "x", 1 }, { "x", 2 } }, searches)
                 assert.are.equal(1, #archive_searches)
                 assert.are.same({ "Dune" }, itemTexts(menus[1]))
@@ -1763,7 +2352,7 @@ describe("KindleFetch", function()
             local plugin = openUI()
             plugin:setupUI()
             local menu = sitesMenu(plugin)
-            assert.are.equal("Search on", menu.title)
+            assert.are.equal("Sites", menu.title)
             assert.are.same(
                 { "Z-Library", "✓ Library Genesis", "Internet Archive", "Project Gutenberg" },
                 rowTexts(menu)
@@ -1809,8 +2398,8 @@ describe("KindleFetch", function()
             local library_searches = {}
             require("api.multisearch").addSite("library_1", {
                 NAME = "Home library",
-                search = function(_, query, page, scope)
-                    table.insert(library_searches, { query, page, scope })
+                search = function(_, query, page)
+                    table.insert(library_searches, { query, page })
                     return {}, nil, nil, 0
                 end,
                 isCached = function()
@@ -1837,6 +2426,36 @@ describe("KindleFetch", function()
             andSearch(button(plugin.search_box, "Search").callback)
             assert.are.same({ { "emma", 1 } }, library_searches)
             assert.are.same({ { "emma", 1 } }, searches)
+        end)
+
+        -- from the settings, opened over the search box
+        it("ticks a site added while the search box is open, keeping it ticked as others are", function()
+            local plugin = openUI()
+            plugin:setupUI()
+            local library_searches = addLibrary()
+            settings.search_sources = { "libgen", "library_1" }
+            plugin.search_box.onKindleFetchLibrariesChanged()
+            assert.matches("^Sites: .+ and Library Genesis$", buttonWithId(plugin.search_box, "sites").text)
+            sitesMenu(plugin).buttons[5][1].callback()
+            assert.are.same({ "library_1", "libgen", "gutenberg" }, settings.search_sources)
+
+            plugin.search_box.input_text = "emma"
+            andSearch(button(plugin.search_box, "Search").callback)
+            assert.are.same({ { "emma", 1 } }, library_searches)
+        end)
+
+        it("asks for a site to search, where the only one ticked has been removed since", function()
+            settings.search_sources = { "library_1" }
+            local plugin = openUI()
+            local library_searches = addLibrary()
+            plugin:setupUI()
+            require("api.multisearch").removeSite("library_1")
+            plugin.search_box.input_text = "emma"
+            andSearch(button(plugin.search_box, "Search").callback)
+
+            assert.are.equal("Choose at least one site to search", helper.lastNotification())
+            assert.are.equal(plugin.search_box, helper.lastShown())
+            assert.are.same({}, library_searches)
         end)
 
         it("offers the libraries in the settings once KOReader has started", function()
@@ -1914,54 +2533,6 @@ describe("KindleFetch", function()
         end)
     end)
 
-    -- e.g. only the books' authors, on the sites that can be
-    describe("narrowing a search down", function()
-        it("searches what's chosen in the search box", function()
-            local plugin = openUI()
-            plugin:setupUI(nil, nil, { "libgen" })
-            local scope = button(plugin.search_box, "Search in: All")
-            assert.are.equal("scope", scope.id)
-
-            scope.callback()
-            local chooser = helper.lastShown()
-            assert.are.equal("✓ All", chooser.buttons[1][1].text)
-            assert.are.equal("Author", chooser.buttons[1][3].text)
-            chooser.buttons[1][3].callback()
-            assert.is_true(helper.wasClosed(chooser))
-            assert.are.equal("Search in: Author", scope.text)
-
-            plugin.search_box.input_text = "herbert"
-            andSearch(button(plugin.search_box, "Search").callback)
-            assert.are.same({ { "herbert", 1, "author" } }, searches)
-        end)
-
-        -- which can't be
-        it("searches everything on Z-Library", function()
-            andSearch(openUI().setupUI, openUI(), "1984", "author", { "zlib" }, true)
-            assert.are.same({ { "1984", 1 } }, zlib_searches)
-        end)
-
-        it("searches the other sites narrowed down as this one was, where they can be", function()
-            local plugin = openUI()
-            andSearch(plugin.setupUI, plugin, "herbert", "author", { "libgen" }, true)
-            local explanation = helper.lastShown()
-            -- Internet Archive, after Z-Library
-            explanation.other_buttons[1][2].callback()
-            helper.tick()
-            helper.tick()
-            assert.are.same({ { "herbert", 1, "author" } }, archive_searches)
-            assert.are.equal("Search in: Author", button(plugin.search_box, "Search in: Author").text)
-        end)
-
-        it("searches the authors' names for more by an author", function()
-            local plugin = openUI()
-            plugin:searchFor("Frank Herbert", "author")
-            assert.are.equal("Search in: Author", buttonWithId(plugin.search_box, "scope").text)
-            andSearch(button(plugin.search_box, "Search").callback)
-            assert.are.same({ { "Frank Herbert", 1, "author" } }, searches)
-        end)
-    end)
-
     describe("searching from books", function()
         local function texts(row)
             local result = {}
@@ -1995,6 +2566,20 @@ describe("KindleFetch", function()
             assert.are.equal(string.rep("é", 50), plugin.search_box.input)
             plugin:searchFor("a" .. string.rep("é", 60))
             assert.are.equal("a" .. string.rep("é", 49), plugin.search_box.input)
+        end)
+
+        -- which pushed the message's Cancel off the screen, and how many books were found out of the results' title
+        it("searches for what's typed or pasted as it does what's highlighted, on one line and cut short", function()
+            search_results[1] = { { book("Dune") } }
+            local plugin = openUI()
+            search(plugin, "  the spice\n\nmust   flow " .. string.rep("and flow ", 60))
+            local query = plugin.search_box.input_text
+            assert.are.equal("the spice must flow and flow", query:sub(1, 28))
+            assert.is_true(#query <= 100)
+            assert.are.same({ { query, 1 } }, searches)
+            local title = menus[1].title
+            assert.are.equal("… · 1 book", title:sub(-#"… · 1 book"))
+            assert.is_true(#title < 80)
         end)
 
         it("doesn't search for nothing", function()
@@ -2035,7 +2620,19 @@ describe("KindleFetch", function()
                 assert.are.same({ "More by this author" }, texts(row))
                 row[1].callback()
                 assert.are.equal("Frank Herbert", helper.lastShown().input)
-                assert.are.equal("Search in: Author", buttonWithId(helper.lastShown(), "scope").text)
+            end)
+
+            -- which were all searched for at once, only finding the books they wrote together
+            it("offers more by the first of the authors of a book that has them in one", function()
+                openUI()
+                for authors, first in pairs({
+                    ["Austen, Jane; Someone Else"] = "Austen, Jane",
+                    ["Terry Pratchett & Neil Gaiman"] = "Terry Pratchett",
+                    ["; Frank Herbert"] = "Frank Herbert",
+                }) do
+                    added[1].row_func("/books/Dune.epub", true, { authors = authors })[1].callback()
+                    assert.are.equal(first, helper.lastShown().input)
+                end
             end)
 
             it("closes the dialog it's in", function()
@@ -2108,7 +2705,7 @@ describe("KindleFetch", function()
             }
             local menu_texts, items = menuTexts(reading)
             -- after Search
-            assert.are.equal("More by Frank Herbert", menu_texts[2])
+            assert.are.equal("More by this author", menu_texts[2])
             items[2].callback()
             assert.are.equal("Frank Herbert", helper.lastShown().input)
 
@@ -2123,14 +2720,58 @@ describe("KindleFetch", function()
         end)
     end)
 
+    -- where KOReader gives plugins the page it shows as their view
+    describe("searching from inside a book", function()
+        local plugin
+
+        before_each(function()
+            settings.search_sources = { "libgen", "archive" }
+            plugin = KindleFetch:new {
+                view = { name = "ReaderView" },
+                ui = {
+                    document = {},
+                    menu = {
+                        registerToMainMenu = function() end,
+                    },
+                },
+            }
+            plugin:setupUI()
+            plugin.search_box.input_text = "x"
+        end)
+
+        it("says a site that failed did once books are found, carrying on meanwhile", function()
+            search_results[1] = { nil, "request timed out" }
+            site_results.archive = { { { book("Emma") } } }
+            andSearch(button(plugin.search_box, "Search").callback)
+
+            assert.is_nil(helper.lastError())
+            assert.are.equal("Library Genesis couldn't be searched", helper.lastNotification())
+            assert.are.same({ "Emma", "Library Genesis couldn't be searched" }, itemTexts(menus[1]))
+        end)
+
+        it("says once why each site failed, when none found books", function()
+            search_results[1] = { nil, "request timed out" }
+            site_results.archive = { { nil, "no response" } }
+            local shown = #helper.state.shown
+            andSearch(button(plugin.search_box, "Search").callback)
+
+            -- after the message saying it's searching
+            assert.are.equal(shown + 2, #helper.state.shown)
+            assert.are.equal(
+                "Search failed:\nLibrary Genesis: request timed out\nInternet Archive: no response",
+                helper.lastShown().text
+            )
+        end)
+    end)
+
     describe("changing what the books found can be in, from the results", function()
         local plugin
 
-        -- the results' menu's Search again, offering what can be changed, from the menu that's open
+        -- what the results' menu's Change sites, languages or file types offers, from the menu that's open
         local function searchAgain(menu)
             menu:onLeftButtonTap()
             local results_menu = helper.lastShown()
-            button(results_menu, "Search again…").callback()
+            button(results_menu, "Change sites, languages or file types…").callback()
             assert.is_true(helper.wasClosed(results_menu))
             return helper.lastShown()
         end
@@ -2162,6 +2803,28 @@ describe("KindleFetch", function()
             assert.is_true(helper.wasClosed(menus[1]))
             assert.are.same({ { "orwell", 1 }, { "orwell", 1 } }, searches)
             assert.are.same({ "Nineteen Eighty-Four" }, itemTexts(menus[2]))
+        end)
+
+        it("searches the sites chosen, in place of the results", function()
+            button(searchAgain(menus[1]), "Choose sites…").callback()
+            local dialog = helper.lastShown()
+            button(dialog, "Internet Archive").callback()
+            search_results[1] = { { book("1984") } }
+            site_results.archive = { { { book("Homage to Catalonia") } } }
+            andSearch(button(dialog, "Search").callback)
+
+            assert.is_true(helper.wasClosed(menus[1]))
+            assert.are.same({ "1984", "Homage to Catalonia" }, itemTexts(menus[2]))
+        end)
+
+        -- which was said to have found no books, as the results before were taken to still be open
+        it("says why it failed, where it does", function()
+            button(searchAgain(menus[1]), "Languages…").callback()
+            search_results[1] = { nil, "request timed out" }
+            andSearch(choosers[1].on_closed, true)
+
+            assert.are.equal("Search failed: request timed out", helper.lastShown().text)
+            assert.are.same({ { "Try again" }, { "Choose sites…" } }, rowsOf(helper.lastShown().other_buttons))
         end)
 
         it("leaves the results as they are when nothing has changed", function()
@@ -2230,6 +2893,19 @@ describe("KindleFetch", function()
             assert.are.equal("dystopia · 3+ books", menus[1].title)
         end)
 
+        it("goes back to the search box, ready to change what was searched for, from the menu", function()
+            menus[1]:onLeftButtonTap()
+            local results_menu = helper.lastShown()
+            button(results_menu, "Search for something else…").callback()
+
+            assert.is_true(helper.wasClosed(results_menu))
+            assert.is_true(helper.wasClosed(menus[1]))
+            assert.is_false(helper.wasClosed(plugin.search_box))
+            assert.are.equal("dystopia", plugin.search_box:getInputText())
+            assert.is_true(plugin.search_box.cursor_at_end)
+            assert.is_true(plugin.search_box.keyboard_shown)
+        end)
+
         it("says when none of the books have the text, leaving them as they were", function()
             menus[1].search_callback("orwell")
             menus[1].search_callback("tolkien")
@@ -2248,14 +2924,15 @@ describe("KindleFetch", function()
             assert.is_true(helper.wasClosed(results_menu))
             local dialog = helper.lastShown()
             assert.is_true(dialog.keyboard_shown)
-            dialog.input_text = "huxley"
+            -- (without what a Chinese keyboard suggests)
+            dialog.input_text = "huxley[赫胥黎…]"
             button(dialog, "Look through").callback()
             assert.is_true(helper.wasClosed(dialog))
             assert.are.same({ "Brave New World", "Load more" }, itemTexts(menus[1]))
 
             menus[1]:onLeftButtonTap()
             -- with what's being looked for, to change it
-            button(helper.lastShown(), "Look through the books found…").callback()
+            button(helper.lastShown(), "Looking for “huxley”…").callback()
             assert.are.equal("huxley", helper.lastShown().input)
             menus[1]:onLeftButtonTap()
             button(helper.lastShown(), "Show all 3 books").callback()
@@ -2352,12 +3029,13 @@ describe("KindleFetch", function()
 
         it("offers to show only the books from some of the sites, languages and file types found", function()
             assert.are.same({
+                "Search for something else…",
                 "Look through the books found…",
                 "Sites: All",
                 "Languages: All",
                 "File types: All",
                 "Downloaded: All",
-                "Search again…",
+                "Change sites, languages or file types…",
             }, (resultsMenu()))
 
             filterButton("Sites:").callback()
@@ -2367,7 +3045,7 @@ describe("KindleFetch", function()
             -- each with how many of the books have it, in the order the sites are offered
             assert.are.same({ "Z-Library (2)", "Library Genesis (1)", "Internet Archive (1)" }, choiceTexts(list))
             assert.are.same({ "zlib", "libgen", "archive" }, list.ticked)
-            assert.are.equal("That would hide every book found.", list.none_text)
+            assert.are.equal("That would hide every book", list.none_text)
 
             -- the most common first, each site's spelling of a language as the same, and books that don't say last
             filterButton("Languages:").callback()
@@ -2432,10 +3110,11 @@ describe("KindleFetch", function()
                 { { siteBook("Dune", "libgen", "English"), siteBook("Dune Messiah", "libgen", "English") } }
             search(plugin, "dune")
             assert.are.same({
+                "Search for something else…",
                 "Look through the books found…",
                 -- which takes looking in the download folder to know
                 "Downloaded: All",
-                "Search again…",
+                "Change sites, languages or file types…",
             }, (resultsMenu()))
         end)
 
@@ -2447,11 +3126,12 @@ describe("KindleFetch", function()
             search_results[1] = { { dune, messiah } }
             search(plugin, "dune")
             assert.are.same({
+                "Search for something else…",
                 "Look through the books found…",
                 "Years: All",
                 "Sizes: All",
                 "Downloaded: All",
-                "Search again…",
+                "Change sites, languages or file types…",
             }, (resultsMenu()))
 
             show("Years:", { "2000" })
@@ -2469,19 +3149,25 @@ describe("KindleFetch", function()
             tick_lists[1].on_closed(true)
             assert.are.same({ "Dune Messiah", "Children of Dune", "Emma", "Load more" }, itemTexts(menus[1]))
             assert.are.equal("Downloaded: No", filterButton("Downloaded:").text)
+
+            -- which stayed listed as not downloaded, however many were since
+            helper.state.fs["/mnt/us/documents/Emma.epub"] = "file"
+            local shown = #menus[1].item_table
+            plugin:markDownloaded()
+            assert.are.equal(shown - 1, #menus[1].item_table)
         end)
 
         -- as nothing was said about what they have, which wasn't there to untick
-        it("shows the books of the sites that finish later, but for what's hidden", function()
+        it("shows the books of the sites that finish later where they're in the languages picked", function()
             site_results.archive = {
                 function()
                     -- once Z-Library's and Library Genesis' books are showing
                     show("Languages:", { "english" })
-                    return { siteBook("Emma", "archive", "German"), siteBook("Madame Bovary", "archive", "French") }
+                    return { siteBook("Emma", "archive", "German"), siteBook("Persuasion", "archive", "English") }
                 end,
             }
             searchDune()
-            assert.are.same({ "Dune", "Children of Dune", "Emma", "Load more" }, itemTexts(menus[2]))
+            assert.are.same({ "Dune", "Children of Dune", "Persuasion", "Load more" }, itemTexts(menus[2]))
             assert.are.equal("dune · 3 of 5 books", menus[2].title)
         end)
 
@@ -2548,8 +3234,12 @@ describe("KindleFetch", function()
         end)
 
         it("says it's loading more until they're found, with a button to call it off", function()
-            search_results[2] = { { book("Children of Dune") }, nil, 4 }
             local shown = #helper.state.shown
+            local can_call_off
+            search_results[2] = function()
+                can_call_off = helper.state.shown[shown + 1].dismiss_callback ~= nil
+                return { book("Children of Dune") }, nil, 4
+            end
             loadMore()
 
             local message = helper.state.shown[shown + 1]
@@ -2557,7 +3247,7 @@ describe("KindleFetch", function()
             assert.are.equal("Cancel", message.buttons[1][1].text)
             assert.is_true(helper.wasClosed(message))
             -- which calls it off through the stand-in it waits with (see MultiSearch)
-            assert.are.equal(message.dismiss_callback ~= nil, true)
+            assert.is_true(can_call_off)
             assert.are_not.equal(message, trap_widgets[2])
         end)
 
@@ -2567,6 +3257,8 @@ describe("KindleFetch", function()
 
             assert.are.equal(1, #menus)
             assert.is_false(helper.wasClosed(menus[1]))
+            -- without saying anything
+            assert.are.equal("Loading more books...", helper.lastShown().title)
             assert.are.equal(0, #helper.state.notifications)
 
             -- and can be asked for again
@@ -2629,6 +3321,16 @@ describe("KindleFetch", function()
             helper.stubs.network.connected = true
             andSearch(helper.stubs.network.when_connected)
             assert.are.same({ "dune", 2 }, searches[2])
+        end)
+
+        it("doesn't load them once connected where the results were closed meanwhile", function()
+            helper.stubs.network.connected = false
+            loadMore()
+            menus[1]:onCloseAllMenus()
+
+            helper.stubs.network.connected = true
+            andSearch(helper.stubs.network.when_connected)
+            assert.are.equal(1, #searches)
         end)
 
         it("loads the next books without wifi when they're saved from an earlier search", function()
@@ -2710,6 +3412,7 @@ describe("KindleFetch", function()
 
         before_each(function()
             search_results[1] = { { book("Dune"), book("AC/DC", "pdf") } }
+            helper.state.fs["/mnt/us/novels"] = "directory"
             plugin = openUI()
             search(plugin, "dune")
         end)
@@ -2730,6 +3433,19 @@ describe("KindleFetch", function()
             assert.is_true(menus[1].is_downloaded(book("Dune")))
         end)
 
+        -- as KOReader makes another copy of the plugin for each book opened, which it wasn't marked in
+        it("marks a book in the results open now, where its download began before a book was opened", function()
+            selectBook("Dune")
+            search_results[2] = { { book("Dune") } }
+            search(openUI(), "dune")
+            assert.is_false(menus[2].is_downloaded(book("Dune")))
+            helper.state.fs["/mnt/us/documents/Dune.epub"] = "file"
+            downloads[1].callback(true, nil, "/mnt/us/documents/Dune.epub", true)
+
+            assert.are.equal(1, menus[2].redrawn)
+            assert.is_true(menus[2].is_downloaded(book("Dune")))
+        end)
+
         it("downloads the selected book into the download folder", function()
             selectBook("Dune")
             assert.are.equal("Dune", downloads[1].book.title)
@@ -2739,6 +3455,15 @@ describe("KindleFetch", function()
         it("uses a safe file name", function()
             selectBook("AC/DC")
             assert.are.equal("/mnt/us/documents/AC_DC.pdf", downloads[1].filepath)
+        end)
+
+        -- which said "nilDownloaded"
+        it("offers to read it without bold on KOReader too old for that", function()
+            package.loaded["ui/widget/textboxwidget"].PTF_HEADER = nil
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
+            helper.tick()
+            assert.are.equal("Downloaded\nDune\n\nWould you like to read it now?", helper.lastShown().title)
         end)
 
         it("offers to read the book once it has downloaded", function()
@@ -2761,7 +3486,32 @@ describe("KindleFetch", function()
             assert.is_true(helper.wasClosed(plugin.search_box))
         end)
 
-        -- chosen when asked whether to download over it
+        -- as something else is being done, e.g. reading another book, or typing, whose keyboard would cover it
+        it("only says the book has downloaded where its progress was hidden, listing it in Downloads", function()
+            selectBook("Dune")
+            local shown = #helper.state.shown
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub", true)
+            helper.tick()
+
+            assert.are.equal("Downloaded “Dune”", helper.lastNotification())
+            assert.are.equal(shown, #helper.state.shown)
+            assert.are.equal(1, #finished_downloads)
+            assert.are.equal("/mnt/us/books/Dune.epub", finished_downloads[1].filepath)
+        end)
+
+        -- as a file with its name was put there while it downloaded
+        it("says which file the book was saved as where it couldn't have its own name", function()
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune (2).epub", true, true)
+            helper.tick()
+            assert.are.equal("Downloaded “Dune (2).epub”", helper.lastNotification())
+
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune (2).epub", false, true)
+            helper.tick()
+            assert.matches("Dune (2).epub", helper.lastShown().title, 1, true)
+        end)
+
+        -- chosen from the prompt
         it("opens a book that's already there, in place of downloading it again", function()
             selectBook("Dune")
             downloads[1].open_existing("/mnt/us/documents/Dune.epub")
@@ -2769,6 +3519,19 @@ describe("KindleFetch", function()
             assert.are.same({ "openFile", "/mnt/us/documents/Dune.epub" }, opened)
             assert.is_true(helper.wasClosed(menus[1]))
             assert.is_true(helper.wasClosed(plugin.search_box))
+        end)
+
+        -- which opened the book, or chose another from the results behind
+        it("ignores a tap meant for the progress before it, and a second one as it closes", function()
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
+            helper.state.input_inhibited = nil
+            helper.tick()
+            assert.are.equal(1.2, helper.state.input_inhibited)
+
+            local offer = helper.lastShown()
+            helper.tap(offer, button(offer, "Not now").callback)
+            assert.are.equal(0.3, helper.state.input_inhibited)
         end)
 
         it("closes the offer to read the book when it isn't wanted now", function()
@@ -2789,6 +3552,8 @@ describe("KindleFetch", function()
             selectBook("Dune")
             downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
             assert.are.equal(1, refreshes)
+            -- with its own cover, rather than that of a book it was downloaded over
+            assert.are.equal("InvalidateMetadataCache", helper.state.broadcasts[#helper.state.broadcasts])
         end)
 
         it("offers what KOReader's file browser has for the book, beneath the question's answers", function()
@@ -2836,6 +3601,34 @@ describe("KindleFetch", function()
             -- which would otherwise hide it
             assert.is_true(helper.wasClosed(menus[1]))
             assert.is_true(helper.wasClosed(plugin.search_box))
+        end)
+
+        -- which looked as if nothing had happened
+        it("shows it from behind a list the search was made from, e.g. KOReader's history", function()
+            local UIManager = require("ui/uimanager")
+            local history = { name = "history" }
+            UIManager:show(FileManager.instance)
+            UIManager:show(history)
+            search_results[2] = { { book("Dune") } }
+            search(plugin, "herbert")
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
+            helper.tick()
+            button(helper.lastShown(), "Show folder").callback()
+            assert.is_true(helper.wasClosed(history))
+            assert.is_false(helper.wasClosed(FileManager.instance))
+        end)
+
+        -- rather than that it found no books, as if these results were still open
+        it("says why the next search failed, once the folder has been shown", function()
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
+            helper.tick()
+            button(helper.lastShown(), "Show folder").callback()
+
+            search_results[1] = { nil, "request timed out" }
+            search(plugin, "emma")
+            assert.are.equal("Search failed: request timed out", helper.lastShown().text)
         end)
 
         it("adds the downloaded book to collections from what's open by then", function()
@@ -2897,6 +3690,31 @@ describe("KindleFetch", function()
             assert.are.same({ "switchDocument", "/mnt/us/books/Dune.epub" }, opened)
         end)
 
+        -- which would show again once the book is closed, and keep KOReader open once exited
+        it("closes what's open over the file browser to read the book, hiding other downloads' progress", function()
+            local UIManager = require("ui/uimanager")
+            UIManager:show(FileManager.instance)
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
+            helper.tick()
+            local question = helper.lastShown()
+
+            local settings_menu, notice, progress = {}, { toast = true }, { is_visible = true }
+            function progress:toggleVisibility()
+                self.is_visible = not self.is_visible
+            end
+            UIManager:show(settings_menu)
+            UIManager:show(notice)
+            active_downloads = { { id = "emma", title = "Emma", widget = progress } }
+            question.buttons[1][2].callback()
+
+            assert.is_true(helper.wasClosed(settings_menu))
+            assert.is_false(helper.wasClosed(notice))
+            assert.is_false(helper.wasClosed(FileManager.instance))
+            assert.is_false(progress.is_visible)
+            assert.are.same({ "openFile", "/mnt/us/books/Dune.epub" }, opened)
+        end)
+
         -- hidden downloads can outlast what started them; opening the book from a closed reader crashed KOReader
         it("opens the book from what's open by then, rather than what the download was started from", function()
             selectBook("Dune")
@@ -2913,6 +3731,17 @@ describe("KindleFetch", function()
             helper.tick()
             helper.lastShown().buttons[1][2].callback()
             assert.are.same({ "openFile", "/mnt/us/books/Dune.epub" }, opened)
+        end)
+
+        -- which has no openFile
+        it("opens the book from the file browser of KOReader before v2024.01", function()
+            FileManager.instance.openFile = nil
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
+            helper.tick()
+
+            button(helper.lastShown(), "Read now").callback()
+            assert.are.same({ "showReader", "/mnt/us/books/Dune.epub" }, opened)
         end)
 
         it("opens the book when neither a book nor the file manager is open", function()
@@ -2935,6 +3764,133 @@ describe("KindleFetch", function()
             assert.are.equal(0, refreshes)
         end)
 
+        -- as a message took the next tap, e.g. on Hide or to turn a page, and there was one for each of many books
+        it("only says a hidden download failed, saying why and trying it again from Downloads", function()
+            selectBook("Dune")
+            local shown = #helper.state.shown
+            downloads[1].callback(false, "request timed out", nil, true)
+            assert.are.equal("Couldn't download “Dune”", helper.lastNotification())
+            assert.are.equal(shown, #helper.state.shown)
+
+            plugin:showDownloads()
+            local dialog = helper.lastShown()
+            assert.are.same({ { "Dune · Failed" } }, rowsOf(dialog.buttons))
+            dialog.buttons[1][1].callback()
+            assert.are.equal("Download failed: request timed out", helper.lastShown().text)
+            local try_again = helper.lastShown().other_buttons[1][1]
+            assert.are.equal("Try again", try_again.text)
+            try_again.callback()
+            assert.are.equal(2, #downloads)
+            assert.are.equal(downloads[1].book, downloads[2].book)
+        end)
+
+        -- which it was tried in over and over, as nothing said it was gone until then
+        it("tries again with the settings' folder where the one it was for is gone", function()
+            plugin:downloadBook(book("Emma"), "/gone")
+            assert.are.equal("/mnt/us/documents/Emma.epub", downloads[1].filepath)
+            assert.are.equal("/gone", downloads[1].missing_folder)
+
+            helper.state.fs["/mnt/us/elsewhere"] = "directory"
+            plugin:downloadBook(book("Emma"), "/mnt/us/elsewhere")
+            assert.are.equal("/mnt/us/elsewhere/Emma.epub", downloads[2].filepath)
+            assert.is_nil(downloads[2].missing_folder)
+        end)
+
+        -- which covered the list, and said no more than it does
+        it("says nothing of hidden downloads while Downloads is open", function()
+            for _, title in ipairs({ "Dune", "Emma", "Kim" }) do
+                plugin:downloadBook(book(title))
+            end
+            downloads[1].callback(false, "request timed out", nil, true)
+            local said = #helper.state.notifications
+            plugin:showDownloads()
+            local list = helper.lastShown()
+            downloads[2].callback(true, nil, "/mnt/us/books/Emma.epub", true)
+            downloads[3].callback(false, "request timed out", nil, true)
+            assert.are.equal(said, #helper.state.notifications)
+
+            helper.stubs.uimanager:close(list)
+            downloads[2].callback(true, nil, "/mnt/us/books/Emma.epub", true)
+            assert.are.equal(said + 1, #helper.state.notifications)
+        end)
+
+        -- as it was gone from there once it failed again
+        it("keeps a book that fails while it's watched in Downloads, once", function()
+            selectBook("Dune")
+            for _ = 1, 2 do
+                downloads[1].callback(false, "request timed out")
+            end
+            plugin:showDownloads()
+            assert.are.same({ { "Dune · Failed" } }, rowsOf(helper.lastShown().buttons))
+        end)
+
+        -- rather than going to the usual one without a word
+        it("tries again in the folder chosen for the book", function()
+            selectBook("Dune")
+            for i, hidden in ipairs({ false, true }) do
+                downloads[i].callback(false, "request timed out", "/mnt/us/novels/Dune.epub", hidden)
+                if hidden then
+                    plugin:showDownloads()
+                    helper.lastShown().buttons[1][1].callback()
+                end
+                helper.lastShown().other_buttons[1][1].callback()
+                assert.are.equal("/mnt/us/novels/Dune.epub", downloads[i + 1].filepath)
+            end
+        end)
+
+        it("offers a book downloaded to another folder there, rather than again", function()
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/novels/Dune (1).epub")
+            helper.tick()
+            selectBook("Dune")
+            assert.are.equal("/mnt/us/novels/Dune (1).epub", downloads[2].filepath)
+        end)
+
+        describe("a set on Internet Archive, e.g. of volumes", function()
+            local SEVERAL_BOOKS, set, volumes
+
+            before_each(function()
+                SEVERAL_BOOKS = require("util.errors").SEVERAL_BOOKS
+                set, volumes = book("Dune"), { book("Dune Vol 1"), book("Dune Vol 2") }
+                set.source = "archive"
+                require("api.sites").archive.booksIn = function(found)
+                    return found == set and volumes
+                end
+                plugin:downloadBook(set)
+            end)
+
+            local function chooseSecond()
+                local menu = helper.lastShown()
+                assert.are.equal("Choose one of these 2 to download", menu.title)
+                assert.are.equal("Dune Vol 2", menu.item_table[2].text)
+                menu.item_table[2].callback()
+                assert.is_true(helper.wasClosed(menu))
+                assert.are.equal(volumes[2], downloads[2].book)
+                assert.are.equal("/mnt/us/novels/Dune Vol 2.epub", downloads[2].filepath)
+            end
+
+            it("asks which to download", function()
+                downloads[1].callback(false, SEVERAL_BOOKS, "/mnt/us/novels/Dune.epub")
+                assert.are.equal(0.3, helper.state.input_inhibited)
+                chooseSecond()
+            end)
+
+            -- as the list opened over the book being read, where the next tap to turn the page chose from it
+            it("asks from Downloads where it was hidden", function()
+                local shown = #helper.state.shown
+                downloads[1].callback(false, SEVERAL_BOOKS, "/mnt/us/novels/Dune.epub", true)
+                assert.are.equal(shown, #helper.state.shown)
+                assert.are.equal("Choose which book in “Dune” to download, in Downloads", helper.lastNotification())
+
+                plugin:showDownloads()
+                local dialog = helper.lastShown()
+                assert.are.same({ { "Dune · Choose which" } }, rowsOf(dialog.buttons))
+                dialog.buttons[1][1].callback()
+                chooseSecond()
+                assert.are.equal(0, #finished_downloads)
+            end)
+        end)
+
         -- rather than its link being looked up, only for Z-Library to say so
         it("logs in to Z-Library first, to download a book found there once logged out", function()
             local zlib_book = book("1984")
@@ -2952,6 +3908,7 @@ describe("KindleFetch", function()
         describe("offering what fixes it when it fails", function()
             it("logs in again, then downloads the book again, once Z-Library has logged Kindle Fetch out", function()
                 selectBook("Dune")
+                zlib_logged_in = false
                 downloads[1].callback(false, "Z-Library has logged Kindle Fetch out, so log in again")
 
                 local failure = helper.lastShown()
@@ -2962,6 +3919,7 @@ describe("KindleFetch", function()
                 assert.are.equal("notice-warning", failure.icon)
                 assert.are.equal("Log in", failure.other_buttons[1][1].text)
                 failure.other_buttons[1][1].callback()
+                zlib_logged_in = true
                 zlib_logins[1]()
                 assert.are.equal(2, #downloads)
                 assert.are.equal("Dune", downloads[2].book.title)
@@ -2996,7 +3954,7 @@ describe("KindleFetch", function()
         it("says a download was cancelled, rather than that it failed", function()
             selectBook("Dune")
             downloads[1].callback(false, "request cancelled")
-            assert.are.equal("Download cancelled", helper.lastNotification())
+            assert.are.equal("Cancelled “Dune”", helper.lastNotification())
             assert.is_nil(helper.lastError())
         end)
     end)

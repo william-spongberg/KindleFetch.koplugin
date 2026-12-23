@@ -37,6 +37,35 @@ describe("StringUtil", function()
         assert.are.equal("dune", StringUtil.trim("  \tdune \n"))
     end)
 
+    it("tells a title from its author at the last “by”", function()
+        for text, expected in pairs({
+            ["Dracula by Bram Stoker"] = { "Dracula", "Bram Stoker" },
+            ["Stand by Me BY  Stephen King"] = { "Stand by Me", "Stephen King" },
+            ["by Bram Stoker"] = { "", "Bram Stoker" },
+            ["Dracula"] = {},
+            ["Bygones Lullaby"] = {},
+            ["Stand by "] = {},
+        }) do
+            local title, author = StringUtil.titleAndAuthor(text)
+            assert.are.same(expected, { title and StringUtil.trim(title), author })
+        end
+    end)
+
+    it("makes text plain to look for it however it's typed", function()
+        for text, plain in pairs({
+            ["Emily Brontë"] = "emily bronte",
+            ["Les Misérables"] = "les miserables",
+            -- as files from a Mac have it, with the accent as a character of its own
+            ["Mise\u{301}rables"] = "miserables",
+            ["Don’t Look “Now”"] = 'don\'t look "now"',
+            ["Nguyễn, æsop & Weiß"] = "nguyen, aesop & weiss",
+            ["ёлка"] = "елка",
+            ["三体"] = "三体",
+        }) do
+            assert.are.equal(plain, StringUtil.plain(text))
+        end
+    end)
+
     it("collapses repeated whitespace, dots and dashes", function()
         assert.are.equal("a b c", StringUtil.collapseWhitespace("a  \t b\n\nc"))
         assert.are.equal("a.b.c", StringUtil.collapseDots("a...b..c"))
@@ -51,6 +80,29 @@ describe("StringUtil", function()
         assert.are.equal("Dune", StringUtil.removeParentheses("Dune (Dune Chronicles 1) [Ace, 1990]"))
     end)
 
+    describe("plural", function()
+        local gettext
+
+        before_each(function()
+            gettext = require("gettext")
+            -- a language without plurals, such as Japanese, for which KOReader always picks the first form
+            gettext.ngettext = function(singular, plural)
+                return gettext.translation[singular] and gettext.translation[singular][0] or singular, plural
+            end
+        end)
+
+        it("goes by English's rule for what isn't translated", function()
+            assert.are.equal("1 book", StringUtil.plural("1 book", "%1 books", 1))
+            assert.are.equal("%1 books", StringUtil.plural("1 book", "%1 books", 7))
+            assert.are.equal("%1 books", StringUtil.plural("1 book", "%1 books", 0))
+        end)
+
+        it("goes by the language's for what is", function()
+            gettext.translation["1 book"] = { [0] = "%1冊" }
+            assert.are.equal("%1冊", (StringUtil.plural("1 book", "%1 books", 7)))
+        end)
+    end)
+
     describe("cleanTitle", function()
         it("leaves a title as it's written, unlike a file name", function()
             assert.are.equal("Dune: Messiah / What if?", StringUtil.cleanTitle("Dune: Messiah / What if?"))
@@ -60,6 +112,59 @@ describe("StringUtil", function()
         it("leaves out what's in brackets, and the space around it", function()
             assert.are.equal("Dune", StringUtil.cleanTitle("  Dune (Dune Chronicles, Book 1) [1965] "))
             assert.are.equal("Dune - House Atreides", StringUtil.cleanTitle("Dune - House Atreides(Boom 2020)"))
+        end)
+
+        -- without which volume 2 was taken for volume 1, already downloaded
+        it("keeps what tells books with the same title apart in brackets", function()
+            for _, title in ipairs({
+                "Les Misérables (Volume 2)",
+                "Les Misérables [Tome II]",
+                "Memorie delle Famiglie Nobili (Vol6)",
+                "Der Herr der Ringe (2. Band)",
+                "Calculus (3rd Edition)",
+                "Physics (Std12 - English Medium)",
+                "Adam Magazine (Volume 4, Number 4)",
+                "The Count of Monte Cristo (The Wild and Wanton Edition Volume 1)",
+                "Life and Character (Part One)",
+                "Life and Character (Book 2)",
+                "Life and Character (1 of 3)",
+                "Battle Angel Alita (1–9)",
+                "ノルウェイの森 (上)",
+                "ノルウェイの森 (下巻)",
+                "ノルウェイの森 (講談社文庫 下)",
+                "三体 (下册)",
+                "토지 (하)",
+                "Война и мир (т. 2)",
+                "Война и мир (том второй)",
+                "Buddenbrooks (Zweiter Band)",
+                "Les Misérables (Tome deuxième)",
+                "Don Quijote (Segunda parte)",
+                "I promessi sposi (Volume secondo)",
+                "Emma (Volume the Second)",
+                "ألف ليلة وليلة (الجزء 2)",
+                "Suç ve Ceza (Cilt 2)",
+            }) do
+                assert.are.equal(title, StringUtil.cleanTitle(title .. " [Penguin, 1990]"))
+                assert.are.equal(title, StringUtil.cleanFileName(title))
+            end
+        end)
+
+        it("leaves out series, years and all else", function()
+            for _, bracket in ipairs({
+                "(Dune Chronicles 1)",
+                "(Dune Chronicles #1)",
+                "(1965)",
+                "(1646-1668)",
+                "(Part of the Dune Saga)",
+                "(Boxed Set)",
+                "(講談社文庫)",
+                "(The Penguin Classics)",
+                "[COMPLETE]",
+                "()",
+            }) do
+                assert.are.equal("Dune", StringUtil.cleanTitle("Dune " .. bracket))
+                assert.are.equal("Dune", StringUtil.cleanFileName("Dune " .. bracket))
+            end
         end)
 
         it("keeps a title that is all in brackets", function()
@@ -98,7 +203,7 @@ describe("StringUtil", function()
     end)
 
     it("makes titles safe to use as file names", function()
-        assert.are.equal("Dune- Messiah", StringUtil.cleanFileName("Dune: Messiah (Book 2)"))
+        assert.are.equal("Dune- Messiah", StringUtil.cleanFileName("Dune: Messiah (Ace)"))
         -- which was left empty, naming the book's file only for its type, which hid it
         assert.are.equal("[Poems]", StringUtil.cleanFileName("[Poems]"))
         assert.are.equal("(Untitled) [2020]", StringUtil.cleanFileName(" (Untitled) [2020] "))
@@ -199,6 +304,98 @@ describe("StringUtil", function()
         it("is nil without a web address to go from", function()
             assert.is_nil(StringUtil.absoluteUrl("/opds", "x"))
             assert.is_nil(StringUtil.absoluteUrl(base, nil))
+        end)
+    end)
+
+    describe("shorten", function()
+        it("keeps what fits as it is", function()
+            assert.are.equal("Dune", StringUtil.shorten("Dune", 4))
+            assert.are.equal("Les Misérables", StringUtil.shorten("Les Misérables", 14))
+            assert.are.equal("", StringUtil.shorten("", 4))
+        end)
+
+        it("ends what doesn't in an ellipsis, without cutting a letter in half or leaving a space before it", function()
+            assert.are.equal("Dun…", StringUtil.shorten("Dune Messiah", 4))
+            assert.are.equal("Dune…", StringUtil.shorten("Dune Messiah", 6))
+            assert.are.equal("Les Mis…", StringUtil.shorten("Les Misérables", 8))
+            assert.are.equal("Les Misé…", StringUtil.shorten("Les Misérables", 9))
+        end)
+
+        it("counts letters that are twice as wide as two", function()
+            assert.are.equal("吾輩は猫", StringUtil.shorten("吾輩は猫", 8))
+            assert.are.equal("吾輩は…", StringUtil.shorten("吾輩は猫である", 8))
+        end)
+    end)
+
+    describe("shortenTitle", function()
+        it("shortens a title as shorten does", function()
+            assert.are.equal("Dune", StringUtil.shortenTitle("Dune", 4))
+            assert.are.equal("Dune…", StringUtil.shortenTitle("Dune Messiah", 6))
+            assert.are.equal("吾輩は…", StringUtil.shortenTitle("吾輩は猫である", 8))
+            assert.are.equal("", StringUtil.shortenTitle("", 4))
+        end)
+
+        -- which made each volume of a set look the same
+        it("keeps the number of the volume it ends in", function()
+            for _, titles in ipairs({
+                { "The Decline and Fall of the Roman Empire, Volume 3", "The Decline and Fall… Volume 3" },
+                { "The Decline and Fall of the Roman Empire (Vol. 12)", "The Decline and Fall… (Vol. 12)" },
+                { "The Decline and Fall of the Roman Empire – Part II", "The Decline and Fall o… Part II" },
+                { "The Decline and Fall of the Roman Empire, 2nd Edition", "The Decline and Fa… 2nd Edition" },
+                { "The Decline and Fall and Decline (Book 1 of 3)", "The Decline and… (Book 1 of 3)" },
+                { "Der Untergang des Abendlandes und noch mehr, Band 2", "Der Untergang des Abend… Band 2" },
+                {
+                    "源氏物語源氏物語源氏物語源氏物語源氏物語 上",
+                    "源氏物語源氏物語源氏物語源… 上",
+                },
+                {
+                    "源氏物語源氏物語源氏物語源氏物語源氏物語下巻",
+                    "源氏物語源氏物語源氏物語源…下巻",
+                },
+                {
+                    "源氏物語源氏物語源氏物語源氏物語源氏物語第3巻",
+                    "源氏物語源氏物語源氏物語…第3巻",
+                },
+            }) do
+                assert.are.equal(titles[2], StringUtil.shortenTitle(titles[1], 31))
+            end
+        end)
+
+        it("doesn't take other endings for one", function()
+            for _, title in ipairs({
+                "The Strange Case of Doctor Jekyll and of the",
+                "The Strange Case of Doctor Jekyll and Mr Hyde",
+                "Volume 3: The Strange Case of Doctor Jekyll",
+            }) do
+                assert.are.equal(StringUtil.shorten(title, 30), StringUtil.shortenTitle(title, 30))
+            end
+        end)
+
+        it("cuts it off where there's hardly room for more", function()
+            assert.are.equal("Dune, Vo…", StringUtil.shortenTitle("Dune, Volume 3 of the third edition 12", 9))
+            assert.are.equal("Dune,…", StringUtil.shortenTitle("Dune, Volume 3", 7))
+        end)
+    end)
+
+    describe("lower", function()
+        it("puts text in small letters", function()
+            assert.are.equal("dune messiah", StringUtil.lower("Dune MESSIAH"))
+        end)
+
+        -- which has no util.stringLower, and so closed on looking through the books found
+        it("does before KOReader v2026.03 too, with text that isn't all UTF-8", function()
+            local util = require("util")
+            util.stringLower = nil
+            util.fixUtf8 = function(text, replacement)
+                return (text:gsub("\255", replacement))
+            end
+            helper.stub("ffi/utf8proc", {
+                lowercase = function(text)
+                    assert(not text:find("\255"), "KOReader would exit on it")
+                    return (text:lower():gsub("É", "é"))
+                end,
+            })
+            assert.are.equal("les misérables ?", StringUtil.lower("LES MISÉRABLES \255"))
         end)
     end)
 

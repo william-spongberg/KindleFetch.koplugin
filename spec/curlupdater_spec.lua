@@ -54,6 +54,17 @@ describe("CurlUpdater", function()
             assert.matches("curl v7.68.0 is installed.\nMinimum required: v8.21.0", dialog.input, 1, true)
             -- saying what it's needed for
             assert.matches("searches are slower", dialog.input, 1, true)
+            -- ignoring a tap meant for the page being read
+            assert.are.equal(1, helper.state.input_inhibited)
+        end)
+
+        it("closes the offer on Back or a tap outside, without turning it down", function()
+            installedCurl("7.68.0")
+            CurlUpdater.checkVersion()
+            local prompt = helper.lastShown()
+            assert.is_true(prompt:onCloseDialog())
+            assert.is_true(helper.wasClosed(prompt))
+            assert.is_nil(require("settings.settings"):getCurlUpdateDeclined())
         end)
 
         describe("once updating curl is turned down", function()
@@ -347,10 +358,11 @@ describe("CurlUpdater", function()
         -- with KOReader's own HTTP, as the Kindle's own curl is too old to connect to GitHub (#57)
         it("downloads the static curl build into the plugin's tmp dir, saying why it couldn't", function()
             local download
-            HttpUtil.downloadFile = function(url, filepath)
+            HttpUtil.downloadFile = function(url, filepath, hash_known)
                 download = {
                     url = url,
                     filepath = filepath,
+                    hash_known = hash_known,
                 }
                 return nil, "could not resolve host"
             end
@@ -362,6 +374,8 @@ describe("CurlUpdater", function()
             assert.are.same({
                 url = "https://github.com/moparisthebest/static-curl/releases/download/v8.21.0/curl-armhf",
                 filepath = data_dir .. "/cache/kindlefetch/curl-armhf",
+                -- so also where GitHub's certificate can't be checked, which a newer curl is what's needed for
+                hash_known = true,
             }, download)
             assert.are.equal(
                 "Updating curl failed: curl couldn't be downloaded (could not resolve host)",

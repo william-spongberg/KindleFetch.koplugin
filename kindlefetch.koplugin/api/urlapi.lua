@@ -1,7 +1,9 @@
+local NetworkMgr = require("ui/network/manager")
 local HttpUtil = require("util.httputil")
 local CurlUtil = require("util.curlutil")
 local UrlCache = require("cache.urlcache")
 local LogUtil = require("util.logutil")
+local StringUtil = require("util.stringutil")
 local Errors = require("util.errors")
 local JSON = require("json")
 local T = require("ffi/util").template
@@ -52,35 +54,43 @@ local function parseLibgenUrls(html)
     return #urls > 0 and urls or nil
 end
 
--- whether a site is named as Z-Library's are, as anyone can edit Wikipedia and logging in sends it the password (and
--- as Open Slum lists pages that only link to them, e.g. go-to-library.sk)
+-- what Z-Library names its sites, which it keeps as it moves between endings, e.g. z-lib.sk and z-lib.gl
+local ZLIB_NAMES = { ["z-lib"] = true, ["z-library"] = true, ["1lib"] = true, ["singlelogin"] = true }
+
+-- whether a site has one of those names, not just part of one, e.g. free-z-lib.sk, as anyone can edit Wikipedia and
+-- logging in sends it the password (and as Open Slum lists pages that only link to them, e.g. go-to-library.sk)
 local function isZlibName(domain)
     local name = domain:match("^([%w%-]+)%.%a+$")
-    if not name then
-        return false
-    end
-    name = name:lower()
-    return name:find("z%-?lib") ~= nil or name:find("1lib", 1, true) ~= nil or name:find("singlelogin", 1, true) ~= nil
+    return name ~= nil and ZLIB_NAMES[name:lower()] == true
 end
 
--- Z-Library's web addresses from the infobox's website row, not those on Tor or I2P, and only sites, not pages on them
+-- Z-Library's web addresses from the infobox's website row, not those on Tor or I2P, and only sites, not pages on them,
+-- after those known when this was written, so the password only goes to one anyone could have added if those are gone
 local function parseZlibUrls(html)
     local row = html:match('class="infobox%-label"[^>]*>%s*Website%s*</th>(.-)</tr>')
     if not row then
         return nil
     end
 
-    local urls, seen = {}, {}
+    local urls, seen, listed = {}, {}, false
+    for __, url in ipairs(ZLIB_FALLBACK_URLS) do
+        seen[url] = true
+        table.insert(urls, url)
+    end
     for domain in row:gmatch('href="https://([%w%.%-]+)/?"') do
         domain = domain:lower()
-        if not seen[domain] and isZlibName(domain) then
-            seen[domain] = true
-            table.insert(urls, "https://" .. domain)
-            LogUtil.debug("new Z-Library URL", domain)
+        if isZlibName(domain) then
+            listed = true
+            local url = "https://" .. domain
+            if not seen[url] then
+                seen[url] = true
+                table.insert(urls, url)
+                LogUtil.debug("new Z-Library URL", domain)
+            end
         end
     end
 
-    return #urls > 0 and urls or nil
+    return listed and urls or nil
 end
 
 -- a parser of the sites Open Slum lists for one library, by its id, that are allowed (see isZlibName), those it found
@@ -200,10 +210,14 @@ function UrlApi:getUrls(key, pages, refresh, name)
     return nil, err, answered or false
 end
 
--- why the mirrors couldn't be looked up: no connection if the pages can't be found or reached, else e.g. a wrong clock
+-- why the mirrors couldn't be looked up: no connection if the pages can't be reached, or that the network may be
+-- blocking them if they can't be found on it, else e.g. a wrong clock
 function UrlApi.explainLookupFailure(err)
     if err == HttpUtil.CANCELLED then
         return err
+    end
+    if err == HttpUtil.UNRESOLVED and NetworkMgr:isConnected() then
+        return Errors.unansweredAs(Errors.SITES_UNFOUND, err)
     end
     if
         err == nil
@@ -213,7 +227,9 @@ function UrlApi.explainLookupFailure(err)
     then
         return UrlApi.NO_CONNECTION_ERROR
     end
-    if CurlUtil.isTlsFailure(err) then
+    if CurlUtil.isCertificateFailure(err) then
+        return T(_("the sites the mirrors are looked up on couldn't be connected to securely (%1)"), err)
+    elseif CurlUtil.isTlsFailure(err) then
         return T(
             _(
                 "the sites the mirrors are looked up on couldn't be connected to securely (%1): check the "
@@ -222,7 +238,9 @@ function UrlApi.explainLookupFailure(err)
             err
         )
     end
-    return T(_("the mirrors couldn't be looked up (%1)"), err)
+    local message = T(_("the mirrors couldn't be looked up (%1)"), err)
+    -- (rather than a page having answered with something else)
+    return Errors.fixOf(err) == "proxy" and Errors.unansweredAs(message, err) or message
 end
 
 -- a site's urls without looking them up: those found before, however long ago, else fallback, and whether they were
@@ -250,7 +268,7 @@ function UrlApi:getSiteUrls(key, pages, fallback, refresh, name)
         if looked_up then
             LogUtil.warn("using the mirrors looked up before, as no page they're listed on could be reached:", err)
         else
-            LogUtil.warn("using the mirrors known when KindleFetch was written, as no page could be reached:", err)
+            LogUtil.warn("using the mirrors known when Kindle Fetch was written, as no page could be reached:", err)
         end
         -- kept for as long as any others would be, as they're looked up again as soon as they fail
         UrlCache:set(known, key)
@@ -258,7 +276,7 @@ function UrlApi:getSiteUrls(key, pages, fallback, refresh, name)
     end
 
     -- no page listed any: these are kept like any others, rather than asking again for every page searched
-    LogUtil.warn("using the mirrors known when KindleFetch was written, as no page listed any:", err)
+    LogUtil.warn("using the mirrors known when Kindle Fetch was written, as no page listed any:", err)
     local fallback_urls = {}
     for __, fallback_url in ipairs(fallback) do
         table.insert(fallback_urls, fallback_url)
@@ -298,6 +316,16 @@ function UrlApi:restLibgenUrl(url)
     return restUrl(url, LIBGEN_KEY)
 end
 
+-- the same for the mirror a link is on, once the file at it couldn't be downloaded, though its pages answer
+function UrlApi:restLibgenLink(link)
+    for __, url in ipairs(self:peekLibgenUrls()) do
+        if link:sub(1, #url + 1) == url .. "/" then
+            LogUtil.info("trying mirror", LogUtil.site(url), "after the others for a while, as its file failed")
+            return restUrl(url, LIBGEN_KEY)
+        end
+    end
+end
+
 -- Z-Library's addresses, which it moves between as they're taken down, looked up again on refresh (see getUrls)
 function UrlApi:getZlibUrls(refresh)
     return self:getSiteUrls(ZLIB_KEY, ZLIB_PAGES, ZLIB_FALLBACK_URLS, refresh, "Z-Library")
@@ -322,6 +350,39 @@ end
 function UrlApi:restZlibUrl(url)
     LogUtil.info("trying Z-Library's address", LogUtil.site(url), "after the others for a while, as it didn't answer")
     return restUrl(url, ZLIB_KEY)
+end
+
+-- the name a web address's site goes by at any of its addresses, e.g. "libgen" for libgen.li and "archive" for
+-- www.archive.org
+local function siteName(url)
+    local host = (StringUtil.siteOf(url) or ""):match("://(.*):%d+$") or ""
+    return isZlibName(host) and "z-lib" or host:match("([^.]+)%.%a[^.]*$") or host
+end
+
+-- what a page asking to log into the Wi-Fi has, or goes on to one with, which an error page hasn't
+local LOGIN_SIGNS = { "<form", "<input", "<button", "http%-equiv=[\"']?refresh", "location%.", "log ?in", "wi%-?fi" }
+
+-- whether what answered for url isn't its site, as when Wi-Fi sends its own page for every site until it's logged into:
+-- redirected to another (not another of its addresses), or a page asking for something that doesn't name the site
+function UrlApi.isAnotherSites(url, body, status, final_url)
+    -- (511 is for just this)
+    if status == 511 or final_url and siteName(final_url) ~= siteName(url) then
+        return true
+    end
+    -- KOReader's own HTTP doesn't follow a redirect from a secure site to one that isn't, nor say where it was to
+    if status and status >= 300 then
+        return status < 400
+    end
+    local page = body and body:lower() or ""
+    if not page:find("<html", 1, true) or page:find(siteName(url), 1, true) then
+        return false
+    end
+    for __, sign in ipairs(LOGIN_SIGNS) do
+        if page:find(sign) then
+            return true
+        end
+    end
+    return false
 end
 
 return UrlApi

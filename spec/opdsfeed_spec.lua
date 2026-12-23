@@ -57,6 +57,34 @@ describe("OpdsFeed", function()
         assert.are.equal("Dune & more", feed.entries[1].title)
     end)
 
+    -- as only its tag saying it's HTML makes them tags
+    it("keeps what's in angle brackets where it's only text", function()
+        local feed = OpdsFeed.parse(
+            "<feed><title><![CDATA[Will's <3 Books>]]></title><entry><title>Know &lt;How&gt; &amp; Why</title>"
+                .. '<author><name>A &lt;B&gt; Smith</name></author></entry><entry><title type="text">'
+                .. "a &lt; b</title></entry></feed>"
+        )
+        assert.are.equal("Will's <3 Books>", feed.title)
+        assert.are.equal("Know <How> & Why", feed.entries[1].title)
+        assert.are.same({ "A <B> Smith" }, feed.entries[1].authors)
+        assert.are.equal("a < b", feed.entries[2].title)
+    end)
+
+    it("reads a feed in Windows' encoding, or Latin-1, where it says it's in it", function()
+        for _, encoding in ipairs({ "ISO-8859-1", "windows-1252" }) do
+            local feed = OpdsFeed.parse(
+                '<?xml version="1.0" encoding="'
+                    .. encoding
+                    .. '"?><feed><title>Biblioth\232que \150 \128 \191\159</title></feed>'
+            )
+            assert.are.equal("Bibliothèque – € ¿Ÿ", feed.title)
+        end
+        assert.are.equal(
+            "Bibliothèque",
+            OpdsFeed.parse('<?xml version="1.0" encoding="UTF-8"?><feed><title>Bibliothèque</title></feed>').title
+        )
+    end)
+
     it("leaves out what's in comments", function()
         local feed = OpdsFeed.parse(
             "<feed><!-- <entry><title>Hidden</title></entry> --><entry><title>Shown</title></entry></feed>"
@@ -100,6 +128,9 @@ describe("LanguageCodes", function()
         end
         assert.are.equal("German", LanguageCodes.find("ger", languages).text)
         assert.are.equal("German", LanguageCodes.find("deu", languages).text)
+        for _, value in ipairs({ "tgl", "tl", "Tagalog", "fil" }) do
+            assert.are.equal("Filipino", LanguageCodes.find(value, languages).text)
+        end
     end)
 
     it("doesn't find one the settings don't offer", function()

@@ -31,9 +31,59 @@ describe("KindleFetchCache", function()
         assert.is_nil(cache:get("missing"))
     end)
 
+    -- as books found in a library have its address, which can have a key in it
+    it("logs what's looked up, but not what's stored", function()
+        local cache = newCache()
+        local books = { { image_url = "http://nas:5000/api/opds/KEY/cover.jpg" } }
+        cache:set(books, "dune")
+        cache:get("dune")
+        assert.is_truthy(helper.logged("dbg", "^cache hit for key: dune$"))
+        for _, log in ipairs(helper.state.logs) do
+            for i = 3, #log do
+                assert.are_not.equal("table", type(log[i]))
+            end
+        end
+    end)
+
     it("saves entries to its settings file", function()
         newCache():set("value", "key")
         assert.are.same({ key = { timestamp = 1000000, seq = 1, value = "value" } }, cacheFile())
+    end)
+
+    -- as the whole file is written each time, which held KOReader up for each site of a search
+    describe("saving soon", function()
+        local cache, saved
+
+        before_each(function()
+            cache = newCache()
+            saved = 0
+            local save = cache.save
+            cache.save = function(...)
+                saved = saved + 1
+                return save(...)
+            end
+            for _, key in ipairs({ "libgen", "archive", "gutenberg" }) do
+                cache:put("books", key)
+                cache:saveSoon()
+            end
+        end)
+
+        it("saves once for all that's stored until then", function()
+            assert.are.equal("books", cache:get("libgen"))
+            assert.are.equal(0, saved)
+            helper.runScheduled()
+            assert.are.equal(1, saved)
+            assert.are.equal("books", cacheFile().libgen.value)
+            assert.are.equal("books", cacheFile().gutenberg.value)
+        end)
+
+        it("can be done now instead, and isn't then done again", function()
+            cache:saveNow()
+            assert.are.equal("books", cacheFile().gutenberg.value)
+            cache:saveNow()
+            helper.runScheduled()
+            assert.are.equal(1, saved)
+        end)
     end)
 
     it("loads entries saved by an earlier session", function()

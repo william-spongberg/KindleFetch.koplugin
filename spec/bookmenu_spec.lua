@@ -43,7 +43,7 @@ describe("BookMenu", function()
 
         local menu = BookMenu:new {
             item_table = items,
-            available_height = 500, -- room for 4 books of 125px
+            available_height = 520, -- room for 5 rows of 100px, with a little over
             page = 1,
             dimen = helper.stubs.geometry:new { w = 600, h = 800 },
             inner_dimen = helper.stubs.geometry:new { w = 580, h = 780 },
@@ -59,6 +59,11 @@ describe("BookMenu", function()
         }
         menu:setupItemHeights()
         return menu
+    end
+
+    -- what's in a book's row: its cover, where it has one, then its title, authors and details, with spaces before each
+    local function rowOf(menu, b, height)
+        return menu:createBookItemWidget(b, height or 100)[1][1]
     end
 
     local function cacheCover(id)
@@ -81,17 +86,20 @@ describe("BookMenu", function()
     after_each(helper.cleanup)
 
     describe("pages", function()
-        it("fit as many books as the screen allows, plus one", function()
+        it("fit as many books as the screen allows", function()
             local menu = newMenu(11)
-            assert.are.equal(4, menu:getNumberBooksPerPage())
+            assert.are.equal(5, menu:getRowsPerPage())
             assert.are.same({ { 1, 2, 3, 4, 5 }, { 6, 7, 8, 9, 10 }, { 11, 12 } }, menu.page_items)
         end)
 
-        it("give every item the height of a cover", function()
+        -- which left a blank strip beneath them, and cut the bottom of each off
+        it("share out the height between the rows, with covers that fit in theirs", function()
             local menu = newMenu(2)
             for _, item in ipairs(menu.item_table) do
-                assert.are.equal(100, item.height)
+                assert.are.equal(104, item.height)
             end
+            cacheCover("book-1")
+            assert.are.equal(100, rowOf(menu, book(1), 104)[2][1].height)
         end)
 
         it("are empty without any items", function()
@@ -141,6 +149,21 @@ describe("BookMenu", function()
             assert.are.equal(2, menu.select_number)
         end)
 
+        -- which KOReader moves the end of to its start in Hebrew, as for "Proof: 100%"
+        it(
+            "shows the title, authors and details in their own direction, whichever KOReader's language is read in",
+            function()
+                helper.state.marks_direction = true
+                local menu = newMenu(1)
+                menu:updateItems()
+                local content = menu.item_group[1][1][1][1]
+                content = content[#content]
+                assert.are.equal("<Book 1>", content[1].text)
+                assert.matches("^<.+>$", content[3].text)
+                assert.matches("^<.+>$", content[5].text)
+            end
+        )
+
         it("does nothing for pages that do not exist", function()
             local menu = newMenu(2)
             menu.page = 5
@@ -151,13 +174,13 @@ describe("BookMenu", function()
 
     describe("book items", function()
         local function details(widget)
-            local content = widget[1][#widget[1]]
+            local content = widget[1][1][#widget[1][1]]
             return content[1].text, content[3].text, content[5].text
         end
 
         it("show the title, authors and details", function()
             local menu = newMenu(1)
-            local title, authors, info = details(menu:createBookItemWidget(book(1)))
+            local title, authors, info = details(menu:createBookItemWidget(book(1), 100))
 
             assert.are.equal("Book 1", title)
             assert.are.equal("Author 1", authors)
@@ -173,19 +196,19 @@ describe("BookMenu", function()
             })
 
             -- 580px wide, less the padding around the book and beside the cover, and the cover (or its placeholder)
-            local content = menu:createBookItemWidget(long)[1]
+            local content = rowOf(menu, long)
             content = content[#content]
             assert.are.equal(string.rep("Мастер и Маргарита ", 10), content[1].text)
-            assert.are.equal(494, content[1].max_width)
-            assert.are.equal(494, content[3].max_width)
+            assert.are.equal(496, content[1].max_width)
+            assert.are.equal(496, content[3].max_width)
             -- and the details wrap in that room, rather than running off the edge of the screen
-            assert.are.equal(494, content[5].width)
+            assert.are.equal(496, content[5].width)
             -- each line is only as wide as its text, so they'd be centred otherwise
             assert.are.equal("left", content.align)
 
             -- with more room when the book has no cover
             long.image_url = nil
-            content = menu:createBookItemWidget(long)[1]
+            content = rowOf(menu, long)
             content = content[#content]
             assert.are.equal(560, content[1].max_width)
             assert.are.equal(560, content[3].max_width)
@@ -195,7 +218,7 @@ describe("BookMenu", function()
         -- gray text is hard to read on e-ink screens (#3)
         it("show authors and details in black", function()
             local menu = newMenu(1)
-            local content = menu:createBookItemWidget(book(1))[1]
+            local content = rowOf(menu, book(1))
             content = content[#content]
 
             assert.are.equal("black", content[3].fgcolor)
@@ -208,12 +231,12 @@ describe("BookMenu", function()
             menu.is_downloaded = function(b)
                 return b.id == "book-1"
             end
-            local _, _, info = details(menu:createBookItemWidget(book(1)))
+            local _, _, info = details(menu:createBookItemWidget(book(1), 100))
             assert.are.equal(
                 "\u{FFF1}1990 · English [en] · Book (fiction) · epub · 1.2MB · \u{FFF2}Downloaded\u{FFF3}",
                 info
             )
-            _, _, info = details(menu:createBookItemWidget(book(2)))
+            _, _, info = details(menu:createBookItemWidget(book(2), 100))
             assert.are.equal("1990 · English [en] · Book (fiction) · epub · 1.2MB", info)
         end)
 
@@ -223,7 +246,7 @@ describe("BookMenu", function()
             menu.source_name = function()
                 return "Internet Archive"
             end
-            local _, _, info = details(menu:createBookItemWidget(book(1)))
+            local _, _, info = details(menu:createBookItemWidget(book(1), 100))
             assert.are.equal("1990 · English [en] · Book (fiction) · epub · 1.2MB · Internet Archive", info)
         end)
 
@@ -231,25 +254,25 @@ describe("BookMenu", function()
             local menu = newMenu(1)
             local b = book(1, { year = "" })
             b.file_size = nil
-            local _, _, info = details(menu:createBookItemWidget(b))
+            local _, _, info = details(menu:createBookItemWidget(b, 100))
             assert.are.equal("English [en] · Book (fiction) · epub", info)
         end)
 
         it("show a placeholder while the cover downloads", function()
             local menu = newMenu(1)
-            local item = menu:createBookItemWidget(book(1))[1]
+            local item = rowOf(menu, book(1))
 
-            assert.are.equal(3, #item)
-            assert.is_true(item[1][1].is_cover_placeholder)
+            assert.are.equal(4, #item)
+            assert.is_true(item[2][1].is_cover_placeholder)
         end)
 
         it("show the cover once it has been downloaded", function()
             local menu = newMenu(1)
             cacheCover("book-1")
-            local item = menu:createBookItemWidget(book(1))[1]
+            local item = rowOf(menu, book(1))
 
-            assert.are.equal(3, #item)
-            assert.are.equal(CoverCache:getPath("book-1"), item[1][1].file)
+            assert.are.equal(4, #item)
+            assert.are.equal(CoverCache:getPath("book-1"), item[2][1].file)
         end)
 
         it("leave the cover out when the book doesn't have one", function()
@@ -257,7 +280,7 @@ describe("BookMenu", function()
             local b = book(1)
             b.image_url = nil
 
-            assert.are.equal(2, #menu:createBookItemWidget(b)[1])
+            assert.are.equal(2, #rowOf(menu, b))
         end)
 
         it("leave the cover out when it couldn't be downloaded", function()
@@ -267,14 +290,14 @@ describe("BookMenu", function()
             end
             CoverCache:downloadMultiple({ book(1) }, 6)
 
-            assert.are.equal(2, #menu:createBookItemWidget(book(1))[1])
+            assert.are.equal(2, #rowOf(menu, book(1)))
         end)
 
         it("leave out placeholders when covers are turned off", function()
             local menu = newMenu(1)
             require("settings.settings"):setShowBookCovers(false)
 
-            assert.are.equal(2, #menu:createBookItemWidget(book(1))[1])
+            assert.are.equal(2, #rowOf(menu, book(1)))
         end)
 
         it("leave out covers already downloaded when covers are turned off", function()
@@ -282,7 +305,7 @@ describe("BookMenu", function()
             cacheCover("book-1")
             require("settings.settings"):setShowBookCovers(false)
 
-            assert.are.equal(2, #menu:createBookItemWidget(book(1))[1])
+            assert.are.equal(2, #rowOf(menu, book(1)))
         end)
     end)
 
@@ -356,12 +379,28 @@ describe("BookMenu", function()
             assert.are.equal(2, #helper.state.refreshes)
         end)
 
+        -- which wasn't shown, so what the arrow keys were on couldn't be told
+        it("keeps the border around the row the arrow keys are on", function()
+            local menu = newMenu(11)
+            menu:updateItems()
+            local row = menu.item_group[2]
+            row:onFocus()
+            assert.is_true(row[1].inner_bordersize > 0)
+
+            cacheCover("book-2")
+            menu:onKindleFetchCoversDownloaded()
+            assert.is_true(row[1].inner_bordersize > 0)
+
+            row:onUnfocus()
+            assert.are.equal(0, row[1].inner_bordersize)
+        end)
+
         -- KOReader doesn't catch errors in it, and covers arrive several times a page
         it("only logs what goes wrong redrawing", function()
             local menu = newMenu(11)
             menu:updateItems()
             cacheCover("book-2")
-            menu.updateItems = function()
+            menu.createBookItemWidget = function()
                 error("unexpected")
             end
 
@@ -469,7 +508,7 @@ describe("BookMenu", function()
         end)
 
         -- covers another search started downloading still show up once they download
-        it("redraws the page showing once covers have downloaded", function()
+        it("redraws only the rows whose covers have downloaded", function()
             local menu = newMenu(11)
             menu.page = 3
             menu:updateItems()
@@ -482,6 +521,8 @@ describe("BookMenu", function()
             -- once, and without the flash of a full refresh
             assert.are.equal(1, #helper.state.refreshes)
             assert.are.equal("ui", helper.state.refreshes[1][1])
+            assert.are.equal(menu.item_group[1].dimen, helper.state.refreshes[1][2])
+            assert.are.equal(CoverCache:getPath("book-11"), menu.item_group[1][1][1][1][2][1].file)
 
             -- and not again, once they're all there
             menu:onKindleFetchCoversDownloaded()

@@ -5,6 +5,7 @@ local HttpUtil = require("util.httputil")
 local CurlUtil = require("util.curlutil")
 local OpdsFeed = require("util.opdsfeed")
 local LanguageCodes = require("util.languagecodes")
+local LibrarySites = require("util.librarysites")
 local KindleFetchSettings = require("settings.settings")
 local Site = require("api.site")
 local Book = require("api.book")
@@ -36,6 +37,8 @@ local MIME_TYPES = {
     ["application/x-fictionbook+xml"] = "fb2",
     ["application/fb2"] = "fb2",
     ["text/fb2+xml"] = "fb2",
+    -- (which KOReader opens zipped too)
+    ["application/fb2+zip"] = "fb2",
     ["application/x-cbz"] = "cbz",
     ["application/vnd.comicbook+zip"] = "cbz",
     ["application/x-cbr"] = "cbr",
@@ -78,12 +81,12 @@ local IMAGES = {
 -- how big a thumbnail to ask Calibre's content server for (whose own are 60 by 80), for the covers in the results
 local CALIBRE_THUMBNAIL_SIZE = "200x300"
 
--- a library's site as source, from its name, url, kind and search_url (see discover); only Calibre's can be narrowed
+-- a library's site as source, from its name, url, kind and search_url (see discover)
 function OpdsSearch.new(source, library)
     local site = setmetatable({
         NAME = library.name,
         SOURCE = source,
-        SCOPES = library.kind == OpdsSearch.CALIBRE and { "title", "author", "isbn" } or nil,
+        ASKED_FOR_CHOICES = library.kind == OpdsSearch.CALIBRE,
         library = library,
         -- the addresses of later pages of results, by search (see searchKey), as each page links to the next
         next_urls = {},
@@ -107,25 +110,28 @@ local function calibreQuoted(word)
     return '"' .. word:gsub('[\\"]', "\\%0") .. '"'
 end
 
--- the Calibre search for query, narrowed to scope, in the file types and languages chosen (or unknown), or nil
-function OpdsSearch.calibreSearch(query, scope, languages, file_types)
-    local search
-    if scope == "isbn" then
-        local isbn = query:upper():gsub("[^%dX]", "")
-        if isbn == "" then
-            return nil
-        end
-        search = string.format('identifiers:"=isbn:%s"', isbn)
-    else
-        local field = ({ title = "title:", author = "authors:" })[scope] or ""
-        local terms = {}
-        for word in query:gmatch("%S+") do
-            table.insert(terms, field .. calibreQuoted(word))
-        end
-        if #terms == 0 then
-            return nil
-        end
-        search = table.concat(terms, " and ")
+-- add a term to terms for each word in text, to be in field, e.g. "title:", or anywhere where that's empty
+local function addWords(terms, text, field)
+    for word in text:gmatch("%S+") do
+        table.insert(terms, field .. calibreQuoted(word))
+    end
+end
+
+-- the Calibre search for query, in the file types and languages chosen (or unknown), or nil
+function OpdsSearch.calibreSearch(query, languages, file_types)
+    local words = {}
+    addWords(words, query, "")
+    if #words == 0 then
+        return nil
+    end
+    local search = table.concat(words, " and ")
+    -- for "Emma by Jane Austen", also that title by that author, as few books have the "by" anywhere
+    local title, author = StringUtil.titleAndAuthor(query)
+    if author then
+        local by_author = {}
+        addWords(by_author, title, "title:")
+        addWords(by_author, author, "authors:")
+        search = "(" .. search .. ") or (" .. table.concat(by_author, " and ") .. ")"
     end
     local clauses = { "(" .. search .. ")" }
 
@@ -151,7 +157,7 @@ end
 
 -- what's searched for, for the address of the page after (see next_urls in new)
 local function searchKey(search, page)
-    return table.concat({ search.query, search.scope or "", tostring(page) }, "\n")
+    return table.concat({ search.query, tostring(page) }, "\n")
 end
 
 -- the search's address from its OpenSearch template (words and first page filled in, the rest empty), or nil
@@ -160,13 +166,13 @@ function OpdsSearch:searchUrl(search)
         local url = self.next_urls[searchKey(search, search.page)]
         if not url then
             LogUtil.warn("there's no address for page", search.page, "of", self.NAME .. "'s results")
-            return nil, Errors.UNEXPECTED
+            return nil, Errors.LIBRARY_CHANGED
         end
         return url
     end
     local terms
     if self.library.kind == OpdsSearch.CALIBRE then
-        terms = OpdsSearch.calibreSearch(search.query, search.scope, search.languages, search.file_types)
+        terms = OpdsSearch.calibreSearch(search.query, search.languages, search.file_types)
     else
         terms = StringUtil.trim(search.query)
     end
@@ -187,15 +193,24 @@ function OpdsSearch:searchUrl(search)
     )
 end
 
--- the file type of a file a link's title says it is, as Calibre-Web's say, e.g. "EPUB", where its MIME type doesn't
-local function titleFileType(title)
-    local file_type = type(title) == "string" and title:lower():match("^%s*(%w+)%s*$")
+-- the file type chosen that a catalogue calls name, e.g. "EPUB", or nil
+local function namedFileType(name)
+    local file_type = type(name) == "string" and name:lower():match("^%s*(%w+)%s*$")
     file_type = FILE_TYPE_NAMES[file_type] or file_type
     for __, known in ipairs(KindleFetchSettings:getPreferredFileTypes()) do
         if known == file_type then
             return file_type
         end
     end
+end
+
+-- the file type of the file a link is to, by its MIME type, or its title where that doesn't say, as Calibre-Web's can;
+-- Calibre's by its format in its address, as it gives some MIME types of their own, and PRCs MOBI's
+local function linkFileType(kind, link)
+    local calibre_format = kind == OpdsSearch.CALIBRE and link.href:match("/get/([^/]+)/%d+")
+    return namedFileType(calibre_format)
+        or MIME_TYPES[(link.type or ""):match("^[^;%s]+") or ""]
+        or namedFileType(link.title)
 end
 
 -- the year a book was published: its issued date, or published date (not Calibre's, which is when it was added)
@@ -208,12 +223,13 @@ end
 
 -- the book in a feed entry, in the first file type chosen it's in and a language wanted, where it says, or nil
 function OpdsSearch:parseBook(entry, base_url, wanted, file_types)
+    local kind = self.library.kind
     local files, thumbnail, image = {}, nil, nil
     for __, link in ipairs(entry.links) do
         local url = StringUtil.absoluteUrl(base_url, link.href)
         if url and StringUtil.isSafeUrl(url) then
             if ACQUISITIONS[link.rel] then
-                local file_type = MIME_TYPES[(link.type or ""):match("^[^;%s]+") or ""] or titleFileType(link.title)
+                local file_type = linkFileType(kind, link)
                 if file_type and not files[file_type] then
                     files[file_type] = { url = url, bytes = link.length }
                 end
@@ -249,12 +265,6 @@ function OpdsSearch:parseBook(entry, base_url, wanted, file_types)
         return nil
     end
 
-    local kind = self.library.kind
-    -- Calibre gives the authors' names as one, e.g. "Terry Pratchett & Neil Gaiman"
-    local authors = table.concat(entry.authors, ", ")
-    if kind == OpdsSearch.CALIBRE then
-        authors = authors:gsub(" & ", ", ")
-    end
     if thumbnail and kind == OpdsSearch.CALIBRE and thumbnail:find("/get/thumb/", 1, true) then
         thumbnail = thumbnail .. (thumbnail:find("?", 1, true) and "&" or "?") .. "sz=" .. CALIBRE_THUMBNAIL_SIZE
     end
@@ -264,28 +274,47 @@ function OpdsSearch:parseBook(entry, base_url, wanted, file_types)
     return Book.new(self.SOURCE, {
         id = id,
         title = entry.title,
-        authors = authors,
+        -- (Calibre gives them as one, e.g. "Terry Pratchett & Neil Gaiman", where any could have an & of their own)
+        authors = table.concat(entry.authors, ", "),
         year = yearOf(kind, entry),
         language = #languages > 0 and table.concat(languages, ", ") or nil,
         file_type = file_type,
         file_size = Book.formatSize(file.bytes),
         bytes = file.bytes,
         download_url = file.url,
+        -- to tell when it has moved since (see movedUrl)
+        library_url = self.library.url,
         image_url = thumbnail or image,
         full_image_url = image,
     }, id)
 end
 
--- the feed's books in the file types and languages chosen, its number of entries and next page's address, or nil
+-- whether a feed only has entries that open another, e.g. each series a search found, and none with a file (even one
+-- that can't be downloaded here, see ACQUISITIONS)
+local function hasOnlyFolders(feed)
+    local has_folder = false
+    for __, entry in ipairs(feed.entries) do
+        for __, link in ipairs(entry.links) do
+            if (link.rel or ""):find("http://opds-spec.org/acquisition", 1, true) then
+                return false
+            end
+            has_folder = has_folder or (link.type or ""):find("application/atom+xml", 1, true) ~= nil
+        end
+    end
+    return has_folder
+end
+
+-- the feed's books in the file types and languages chosen, its number of entries and next page's address, or nil (and
+-- why not, where it's a feed)
 function OpdsSearch:parseResults(body, url, languages, file_types)
     local feed = OpdsFeed.parse(body)
     if not feed then
         return nil
     end
-    local wanted = {}
-    for __, code in ipairs(languages) do
-        wanted[code] = true
+    if hasOnlyFolders(feed) then
+        return nil, Errors.LIBRARY_SERIES
     end
+    local wanted = LanguageCodes.wanted(languages)
     local books = {}
     for __, entry in ipairs(feed.entries) do
         local book = self:parseBook(entry, url, wanted, file_types)
@@ -314,23 +343,29 @@ end
 
 -- what went wrong when the library answered with body, or didn't answer (err)
 local function explainFailure(name, body, err, status)
-    if status == 401 then
+    if Errors.isRefusal(err) then
+        return err
+    elseif status == 401 then
         return Errors.LIBRARY_LOGIN
     elseif status == 403 and body and body:find("Too many login attempts", 1, true) then
         -- as Calibre's content server says, once it's set up to
         return Errors.LIBRARY_LOCKED_OUT
-    elseif body and status and status >= 400 then
+    elseif status and status >= 400 then
         return T(_("%1 answered with an error (HTTP %2)"), name, status)
-    elseif body then
+    elseif body or status then
+        -- (or an empty one)
         return T(_("unexpected response from %1"), name)
     elseif isUnreachable(err) then
         return Errors.LIBRARY_UNREACHABLE
     end
-    return T(_("%1 didn't answer (%2)"), name, err)
+    return Errors.noAnswer(name, err)
 end
 
 -- what went wrong when the library answered with body (and status), or didn't answer at all (err)
 function OpdsSearch:explainFailure(body, err, status)
+    if status == 401 and not StringUtil.assertValidString(self.library.username) then
+        return Errors.LIBRARY_NEEDS_LOGIN
+    end
     return explainFailure(self.NAME, body, err, status)
 end
 
@@ -339,11 +374,11 @@ function OpdsSearch:foundNothing(status)
     return status == 404 and self.library.kind == OpdsSearch.CALIBRE
 end
 
--- the books on a page of the library's results, how many entries it had and the page after, or nil if it isn't a feed
+-- the books on a page of the library's results, how many entries it had and the page after, or nil (see parseResults)
 function OpdsSearch:parsePage(body, url, search)
     local books, results, next_url = self:parseResults(body, url, search.languages, search.file_types)
     if not books then
-        return nil
+        return nil, results
     end
     local next_page
     if next_url then
@@ -353,7 +388,18 @@ function OpdsSearch:parsePage(body, url, search)
     return books, results, next_page
 end
 
--- the book's download link from its catalogue entry, then nil, nil and its listed size, as Site says
+-- the book's download link from its catalogue entry, not its size, as Calibre puts its details in the file as it's sent
+-- the address of a book's file, on the library's site now, where that has another address since the book was found, as
+-- once the router has given a computer at home another
+function OpdsSearch:movedUrl(book)
+    local from, to = StringUtil.siteOf(book.library_url), StringUtil.siteOf(self.library.url)
+    if not from or not to or from == to or StringUtil.siteOf(book.download_url) ~= from then
+        return book.download_url
+    end
+    LogUtil.info(self.NAME, "has moved since the book was found, so downloading it from there")
+    return to .. book.download_url:match("^%a+://[^/?#]*(.*)$")
+end
+
 function OpdsSearch:findDownloadLink(book)
     if not StringUtil.isSafeUrl(book.download_url) then
         return nil, T(_("%1 doesn't have this book as %2"), self.NAME, tostring(book.file_type):upper())
@@ -367,27 +413,81 @@ function OpdsSearch:findDownloadLink(book)
             tostring(book.bytes or "unknown")
         )
     )
-    return book.download_url, nil, nil, { bytes = book.bytes }
+    return self:movedUrl(book)
 end
 
--- the feed at url, or nil and why not where known (a login needed, or no answer), or nil alone for e.g. a web page
+-- url over https, where asking for it ended up at final_url, on the same host over https, otherwise nil
+local function secureUrl(url, final_url)
+    local host = (StringUtil.siteOf(url) or ""):match("^http://(.*):%d+$")
+    local site = StringUtil.siteOf(final_url) or ""
+    if host and site:match("^https://(.*):%d+$") == host then
+        return site:gsub(":443$", "") .. url:match("^http://[^/?#]*(.*)$")
+    end
+end
+
+-- whether what's at an http address may only answer over https, as it's there but didn't answer, or said so
+local function mayNeedHttps(url, body, err, status)
+    if not url:find("^http://") then
+        return false
+    end
+    if not (body or status) then
+        return not isUnreachable(err)
+    end
+    local said = status == 400 and body and body:upper() or ""
+    return (said:find("HTTPS", 1, true) or said:find("SSL", 1, true) or said:find("TLS", 1, true)) ~= nil
+end
+
+-- whether what's at an https address may only answer over http, as most of those at home do
+local function mayNeedHttp(url, err)
+    return url:find("^https://") ~= nil and err == CurlUtil.getErrorMeaning(35)
+end
+
+-- the feed at url, or nil and why not where known, then its address, maybe https's now, but where nothing else at its
+-- site would answer either, as it turned the login down or didn't answer
 local function fetchFeed(url)
-    local body, err, status = HttpUtil.getBody(url)
+    local body, err, status, final_url = HttpUtil.getBody(url)
+    local secure_url = secureUrl(url, final_url)
+    if secure_url then
+        -- asked again there, as a login isn't sent on with a redirect
+        LogUtil.info(LogUtil.site(url), "redirects to https, so using", LogUtil.site(secure_url))
+        LibrarySites.add(secure_url, LibrarySites.loginFor(url))
+        url = secure_url
+        body, err, status = HttpUtil.getBody(url)
+    end
     if err == HttpUtil.CANCELLED then
         return nil, err
     end
-    if status == 401 or status == 403 then
-        return nil, explainFailure(_("The library"), body, err, status)
+    if status == 401 then
+        -- (without where to put them right, unlike a search's, as it's asked for where they're typed in)
+        return nil,
+            LibrarySites.loginFor(url) and _("it didn't accept the username and password") or _(
+                "it needs a username and password"
+            )
     end
-    if not body then
-        return nil, explainFailure(LogUtil.site(url), body, err, status)
+    local feed = body and not (status and status >= 400) and OpdsFeed.parse(body)
+    if feed then
+        return feed, nil, url
     end
-    local feed = not (status and status >= 400) and OpdsFeed.parse(body)
-    if not feed then
-        LogUtil.info(LogUtil.site(url), "answered with something other than an OPDS catalogue: HTTP", status)
-        return nil
+    local why = explainFailure((body or status) and _("The library") or LogUtil.site(url), body, err, status)
+    if mayNeedHttps(url, body, err, status) then
+        why = T(_("%1. Try its address with https:// in front"), why)
+    elseif mayNeedHttp(url, err) then
+        why = T(_("%1. Try its address with http:// in front"), why)
+    elseif why == Errors.LIBRARY_UNREACHABLE then
+        -- (which may be the address typed in, unlike a search's, as that has been found before)
+        why = T(
+            _(
+                "nothing answered at %1. Check the address, that the library is running, and that this device is on "
+                    .. "its network"
+            ),
+            LogUtil.site(url)
+        )
     end
-    return feed
+    if not (body or status) or why == Errors.LIBRARY_LOCKED_OUT then
+        return nil, why
+    end
+    LogUtil.info(LogUtil.site(url), "answered with something other than an OPDS catalogue: HTTP", status)
+    return nil, status and status >= 400 and status ~= 404 and why or nil, url
 end
 
 -- the catalogue's search address: the template its feed gives, or failing that, its OpenSearch description's, or nil
@@ -415,14 +515,15 @@ end
 
 -- the catalogue at url (or its /opds) as it's searched, or nil and why not, logging in as LibrarySites says
 function OpdsSearch.discover(url)
-    local feed, err = fetchFeed(url)
-    if not feed and not err and not url:find("/opds", 1, true) then
-        url = url:gsub("/*$", "") .. "/opds"
-        feed, err = fetchFeed(url)
+    local feed, err, feed_url = fetchFeed(url)
+    if not feed and feed_url and not url:find("/opds", 1, true) then
+        local path, asked = feed_url:match("^([^?]*)(.*)$")
+        feed, err, feed_url = fetchFeed(path:gsub("/*$", "") .. "/opds" .. asked)
     end
     if not feed then
         return nil, err or _("there's no OPDS catalogue at that address")
     end
+    url = feed_url
     local search_url = findSearch(feed, url)
     if not search_url or not StringUtil.isSafeUrl((search_url:gsub("[{}]", ""))) then
         return nil, _("the OPDS catalogue at that address can't be searched")

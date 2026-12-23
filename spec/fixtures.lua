@@ -52,7 +52,8 @@ function fixtures.fakeWeb(helper)
     end
     HttpUtil.getBody = function(url, opts)
         table.insert(web.fetched, url)
-        table.insert(web.requests, { url = url, form = opts and opts.form, cookies = opts and opts.cookies })
+        opts = opts or {}
+        table.insert(web.requests, { url = url, form = opts.form, cookies = opts.cookies, trusted = opts.trusted })
         if isLookupPage(url) then
             -- (saying what went wrong, when it's given)
             local down = web.lookup_down or (url:find("open-slum.org", 1, true) and web.slum_down)
@@ -74,12 +75,12 @@ function fixtures.fakeWeb(helper)
         if web.live then
             return fetchWithLuasocket(url, opts)
         end
-        local page, err, status = web.pages[url], nil, nil
+        local page, err, status, final_url = web.pages[url], nil, nil, nil
         if type(page) == "function" then
-            page, err, status = page(opts or {})
+            page, err, status, final_url = page(opts)
         end
         if page or err then
-            return page, err, status
+            return page, err, status, final_url
         end
         return nil, "failed to connect to server"
     end
@@ -96,10 +97,16 @@ local BOOK_STARTS = {
     mobi = string.rep("\0", 60) .. "BOOKMOBI",
 }
 
--- what stands in for a book of the file type, starting as books in it do, as many bytes as given
+-- and end
+local BOOK_ENDS = {
+    epub = "PK\5\6" .. string.rep("\0", 18),
+    pdf = "%%EOF\n",
+}
+
+-- what stands in for a book of the file type, starting and ending as books in it do, as many bytes as given
 function fixtures.bookFile(file_type, bytes)
-    local start = BOOK_STARTS[file_type] or ""
-    return (start .. string.rep("x", bytes)):sub(1, bytes)
+    local start, ending = BOOK_STARTS[file_type] or "", BOOK_ENDS[file_type] or ""
+    return (start .. string.rep("x", bytes - #start - #ending) .. ending):sub(1, bytes)
 end
 
 -- add a downloaded cover for the book with the id to the cover cache
@@ -298,6 +305,13 @@ function fixtures.libgenNoResults(files)
         .. "</span></a> </li></ul></body></html>"
 end
 
+-- Library Genesis' page for a search of only words too short or common, e.g. "a" or "the", with no tab counting files
+function fixtures.libgenTooShort()
+    return "<html><head><title>Library Genesis</title><style>#tablelibgen td { margin: 0; }</style></head><body>"
+        .. '<ul class="nav nav-tabs "><div class="alert alert-danger" role="alert">The length of the search string '
+        .. "must be greater than or equal to 1 characters</div> </ul></body></html>"
+end
+
 -- what Library Genesis' mirrors send in place of results (with HTTP 500) while very busy, word for word
 fixtures.LIBGEN_BUSY = "\u{FEFF} Could not connect to the database 3306. User 'libgen_read' has exceeded the "
     .. "'max_user_connections' resource (current value: 300) <a href=''>Report an error</a>."
@@ -360,6 +374,14 @@ fixtures.ARCHIVE_EMMA = {
     language = "eng",
     format = { "Abbyy GZ", "DjVuTXT", "Djvu XML", "EPUB", "Item Tile", "Metadata", "Text PDF" },
 }
+
+-- the start of the picture Project Gutenberg's search gives recordings, and of the one it gives books
+fixtures.GUTENBERG_RECORDING_ICON = "iVBORw0KGgoAAAANSUhEUgAAABYAAAAWCAYAAADEtGw7AAAABGdBTUEAAK/INwWK6QAAAA"
+    .. "ZiS0dEAP8A/wD/oL2nkwAAAAlwSFlzAAAASAAAAEgARslrPgAABNtJREFUeNq1lUtsXFcZx3/n3HMfc+dhz9gZ221tx00ndjMpad"
+    .. "00pkJASUBJhITaRm0WrYooRQJVapUNRSKqWFRiw2vRIIEEEhISDwkFdQGqgkhoQlqJGpOkSWgaT1rnMZ5x/Zj33Ln3nsPCuCBV1G"
+fixtures.GUTENBERG_BOOK_ICON = "iVBORw0KGgoAAAANSUhEUgAAABYAAAAWCAYAAADEtGw7AAAABGdBTUEAAK/INwWK6QAAAB"
+    .. "l0RVh0U29mdHdhcmUAQWRvYmUgSW1hZ2VSZWFkeXHJZTwAAATbSURBVHjaYvz//z8DDDBZzGVg/POP4R8LKwMrEyMDI8M/BmZODg"
+    .. "ZGRkaG/x+/Mvzj4tBW15YvenNz14dn+5rrGVi4v4A1/vkKNwNmHkAAMTHgAoxA/Pcfw+9ffxl+ffttpGmpPLe8zPHQ3Ik2SY6WCs"
 
 -- Z-Library's answer to logging in, with the user id and key that log in as the account from then on
 function fixtures.zlibLogin(user_id, user_key)

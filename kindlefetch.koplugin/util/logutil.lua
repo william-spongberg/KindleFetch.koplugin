@@ -73,16 +73,20 @@ function LogUtil.debug(...)
     logger.dbg("KindleFetch:", masked(...))
 end
 
--- the site a url is on, to log which mirror was used without the rest of it (download links carry a temporary key)
+-- the site a url is on, to log which mirror was used without the rest of it (download links carry a temporary key, and
+-- a library's can have a login or its own key)
 function LogUtil.site(url)
     if type(url) ~= "string" then
         return tostring(url)
     end
-    return url:match("^%a+://([^/?#]+)") or url
+    local site = url:match("^%a+://([^/?#]+)")
+    return site and site:gsub("^.*@", "") or url
 end
 
 -- the start of a page a site answered with, as text without its tags, to log what it said when it can't be used
 function LogUtil.excerpt(html)
+    -- (before it's cut short, as part of what's hidden wouldn't be found)
+    html = masked(html)
     return (html:gsub("<[^>]+>", " "):gsub("%s+", " "):sub(1, 200))
 end
 

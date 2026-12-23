@@ -38,6 +38,57 @@ describe("DownloadProgress", function()
         assert.are.equal(0, cancels)
     end)
 
+    it("is laid out in the same window as the screen changes size, with how far along it is", function()
+        widget:show()
+        widget:setCancellable(false)
+        local container, buttons = widget.container, widget.button_table
+        widget.percentage = 0.5
+        helper.state.screen_size = { w = 200, h = 300 }
+        container:onScreenResize()
+
+        assert.are.equal(container, widget.container)
+        assert.are_not.equal(buttons, widget.button_table)
+        assert.are.equal(widget.frame, container[1][1])
+        assert.are.equal(200, container.dimen.w)
+        assert.is_true(widget.bar_widget.width < 200)
+        assert.are.equal(0.5, widget.bar_widget.percentage)
+        assert.is_false(widget.cancel_button.enabled)
+        assert.is_true(widget.hide_button.enabled ~= false)
+        assert.are.same({ { widget.cancel_button, widget.hide_button } }, container.layout)
+        assert.are.equal(1, #helper.state.shown)
+    end)
+
+    -- ignoring them for as long as KOReader's own dialogs do lost a tap on Hide that came right away
+    it("ignores a second tap on Download, but no more than that, so it can be hidden right away", function()
+        widget:show()
+        assert.are.equal(0.3, helper.state.input_inhibited)
+
+        widget:toggleVisibility()
+        helper.state.input_inhibited = nil
+        widget:toggleVisibility()
+        assert.are.equal(0.3, helper.state.input_inhibited)
+    end)
+
+    it("says what it's given at first, before it's shown", function()
+        widget = require("ui.downloadprogress").new("Dune", nil, false, "Finding a download link...")
+        assert.are.equal("Finding a download link...", widget.status_widget.text)
+    end)
+
+    it("ignores taps for a moment once cancelled or hidden with one, but not keys once hidden with Back", function()
+        widget:show()
+        widget.hide_button.callback()
+        assert.are.equal(0.3, helper.state.input_inhibited)
+
+        widget:toggleVisibility()
+        helper.state.input_inhibited = nil
+        widget.container:onClose()
+        assert.is_nil(helper.state.input_inhibited)
+
+        widget:toggleVisibility()
+        widget.cancel_button.callback()
+        assert.are.equal(0.3, helper.state.input_inhibited)
+    end)
+
     -- a fixed height cut the text off on screens with more dots to the inch, where its font is bigger
     it("makes room for its status, whatever the screen", function()
         assert.are.equal(widget.status_widget:getSize().h, widget.status_container.dimen.h)

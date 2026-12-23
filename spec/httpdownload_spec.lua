@@ -87,7 +87,12 @@ describe("HttpDownload", function()
             ["timeout"] = 28,
             ["host not found"] = 6,
             ["connection refused"] = 7,
-            ["wantread"] = 35,
+            -- (which a download is tried again for, see Transfer)
+            ["wantread"] = 28,
+            ["wantwrite"] = 28,
+            ["certificate verify failed"] = 60,
+            ["the certificate isn't for libgen.example"] = 51,
+            ["No space left on device"] = 23,
             ["something else"] = 56,
         }) do
             answer(nil, nil, luasocket_err)
@@ -107,6 +112,18 @@ describe("HttpDownload", function()
         answer("epub data", 1, 200)
         local _, exit_file = HttpDownload.start("https://libgen.example/get.php", data_dir .. "/missing/Dune.epub")
         assert.are.equal(23, require("util.backgroundprocess").getExitCode(exit_file))
+    end)
+
+    -- as over https, a library's site may not be who answers
+    it("doesn't ask with a library's login where KOReader can't check its certificate, saying so", function()
+        for _, authorities in ipairs(require("util.koreaderhttp").AUTHORITIES) do
+            helper.state.fs[authorities] = false
+        end
+        require("util.librarysites").add("https://books.example/opds", { username = "will", password = "secret" })
+        local pid, err = HttpDownload.start("https://books.example/get/epub/1", path)
+        assert.is_nil(pid)
+        assert.are.equal(require("util.errors").UNCHECKED, err)
+        assert.are.equal(0, #helper.state.subprocesses)
     end)
 
     it("says when its process couldn't be started", function()
@@ -129,8 +146,9 @@ describe("HttpDownload", function()
         local pid, exit_file, config_file =
             HttpDownload.startMultiple({ "https://covers.example/a.jpg", "https://covers.example/b.jpg" }, covers)
         assert.is_not_nil(pid)
-        local results = CurlUtil.getTransferResults(CurlUtil.getResultsFile(config_file))
+        local results, statuses = CurlUtil.getTransferResults(CurlUtil.getResultsFile(config_file))
         assert.are.same({ [covers[1]] = 0, [covers[2]] = 28 }, results)
+        assert.are.same({ [covers[1]] = 200, [covers[2]] = 0 }, statuses)
         assert.are.equal("jpeg", helper.readFile(covers[1]))
         assert.is_false(helper.exists(covers[2]))
         assert.are.equal(28, require("util.backgroundprocess").getExitCode(exit_file))

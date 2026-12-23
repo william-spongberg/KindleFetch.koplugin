@@ -4,12 +4,12 @@ describe("MultiSearch", function()
     local MultiSearch, sites, searches, results, statuses, done, can_cancel
 
     -- a site whose searches wait as curl's do (see Trapper:dismissablePopen) until answered (see answer) or called off
-    local function fakeSite(name, scopes)
-        local site = { NAME = name, SCOPES = scopes }
-        function site:search(query, page, scope)
+    local function fakeSite(name)
+        local site = { NAME = name }
+        function site:search(query, page)
             local waiting = coroutine.running()
             local trap = require("util.httputil").getTrapWidget()
-            table.insert(searches, { site = name, query = query, page = page, scope = scope, trap = trap })
+            table.insert(searches, { site = name, query = query, page = page, trap = trap })
             trap.dismiss_callback = function()
                 coroutine.resume(waiting, false)
             end
@@ -77,8 +77,8 @@ describe("MultiSearch", function()
             end,
         })
         sites = {
-            libgen = fakeSite("Library Genesis", { "title", "author" }),
-            archive = fakeSite("Internet Archive", { "title", "author" }),
+            libgen = fakeSite("Library Genesis"),
+            archive = fakeSite("Internet Archive"),
             zlib = fakeSite("Z-Library"),
         }
         helper.stub("api.sites", sites)
@@ -98,7 +98,7 @@ describe("MultiSearch", function()
     end
 
     it("searches each site at once, passing on each one's books as soon as it has them", function()
-        MultiSearch.start("dune", { libgen = 1, archive = 2 }, nil, handlers)
+        MultiSearch.start("dune", { libgen = 1, archive = 2 }, handlers)
         assert.are.equal(0, #searches)
         helper.runScheduled()
         assert.are.equal(1, #searched("Library Genesis"))
@@ -116,16 +116,26 @@ describe("MultiSearch", function()
         assert.are.equal(1, done)
     end)
 
-    -- e.g. only the books' authors, while a site that can't still searches everything
-    it("narrows the search down on the sites that can be", function()
-        MultiSearch.start("herbert", { libgen = 1, zlib = 1 }, "author", handlers)
+    -- as one that failed is tried again
+    it("searches another site along with those still being searched", function()
+        local search = MultiSearch.start("dune", { libgen = 1, archive = 1 }, handlers)
         helper.runScheduled()
-        assert.are.equal("author", searched("Library Genesis")[1].scope)
-        assert.is_nil(searched("Z-Library")[1].scope)
+        sites.libgen.answer(nil, "request timed out")
+        search:add("libgen", 2)
+        assert.is_true(search:isPending("libgen"))
+        helper.runScheduled()
+        assert.are.equal(2, searched("Library Genesis")[2].page)
+
+        sites.archive.answer({ "Dune" })
+        assert.are.equal(0, done)
+        sites.libgen.answer({ "Emma" })
+        assert.is_false(search:isPending("libgen"))
+        assert.are.equal(3, #results)
+        assert.are.equal(1, done)
     end)
 
     it("calls off the sites still being searched, each saying so", function()
-        local search = MultiSearch.start("dune", { libgen = 1, archive = 1 }, nil, handlers)
+        local search = MultiSearch.start("dune", { libgen = 1, archive = 1 }, handlers)
         helper.runScheduled()
         sites.archive.answer({ "Dune" })
 
@@ -141,7 +151,7 @@ describe("MultiSearch", function()
 
     -- as Library Genesis does, from the pages it had read
     it("passes on what a site had found by the time it was called off", function()
-        local search = MultiSearch.start("dune", { libgen = 1 }, nil, handlers)
+        local search = MultiSearch.start("dune", { libgen = 1 }, handlers)
         helper.runScheduled()
         sites.libgen.found_by_then = { "Dune" }
 
@@ -157,7 +167,7 @@ describe("MultiSearch", function()
         end)
 
         it("starts the next site once the one before has finished", function()
-            MultiSearch.start("dune", { libgen = 1, archive = 1, zlib = 1 }, nil, handlers)
+            MultiSearch.start("dune", { libgen = 1, archive = 1, zlib = 1 }, handlers)
             helper.runScheduled()
             assert.are.same({ "Z-Library" }, { searches[1].site })
             assert.are.equal(1, #searches)
@@ -168,8 +178,19 @@ describe("MultiSearch", function()
             assert.are.equal("Library Genesis", searches[2].site)
         end)
 
+        it("starts one added while another is being searched once that has finished", function()
+            local search = MultiSearch.start("dune", { libgen = 1 }, handlers)
+            helper.runScheduled()
+            search:add("archive", 1)
+            helper.runScheduled()
+            assert.are.equal(0, #searched("Internet Archive"))
+            sites.libgen.answer({ "Dune" })
+            helper.runScheduled()
+            assert.are.equal(1, #searched("Internet Archive"))
+        end)
+
         it("doesn't start the sites not started yet once called off", function()
-            local search = MultiSearch.start("dune", { libgen = 1, archive = 1 }, nil, handlers)
+            local search = MultiSearch.start("dune", { libgen = 1, archive = 1 }, handlers)
             helper.runScheduled()
             search:cancel()
             helper.runScheduled()
@@ -182,7 +203,7 @@ describe("MultiSearch", function()
     end)
 
     it("says which sites are still being searched", function()
-        local search = MultiSearch.start("dune", { zlib = 1, libgen = 1, archive = 1 }, nil, handlers)
+        local search = MultiSearch.start("dune", { zlib = 1, libgen = 1, archive = 1 }, handlers)
         helper.runScheduled()
         assert.are.same({ "zlib", "libgen", "archive" }, search:pendingSources())
         sites.archive.answer({})
@@ -192,14 +213,14 @@ describe("MultiSearch", function()
     -- e.g. which of Library Genesis' mirrors it's trying
     it("passes on what a site's search says it's waiting for", function()
         sites.libgen.status = "Trying libgen.li (mirror 1 of 5)..."
-        MultiSearch.start("dune", { libgen = 1 }, nil, handlers)
+        MultiSearch.start("dune", { libgen = 1 }, handlers)
         helper.runScheduled()
         assert.are.same({ "Trying libgen.li (mirror 1 of 5)..." }, statuses)
     end)
 
     it("says a site's search failed when something goes wrong in it", function()
         sites.libgen.fails = true
-        MultiSearch.start("dune", { libgen = 1 }, nil, handlers)
+        MultiSearch.start("dune", { libgen = 1 }, handlers)
         helper.runScheduled()
         sites.libgen.answer({})
 
@@ -215,7 +236,7 @@ describe("MultiSearch", function()
             assert.are.same({ "library_1", "zlib", "libgen", "archive", "gutenberg" }, MultiSearch.sources())
             assert.are.equal(library, sites.library_1)
 
-            local search = MultiSearch.start("dune", { libgen = 1, library_1 = 1 }, nil, handlers)
+            local search = MultiSearch.start("dune", { libgen = 1, library_1 = 1 }, handlers)
             helper.runScheduled()
             assert.are.equal(1, #searched("Home library"))
             assert.are.same({ "library_1", "libgen" }, search:pendingSources())
@@ -239,14 +260,14 @@ describe("MultiSearch", function()
             assert.are.same({ "library_2", "zlib", "libgen", "archive", "gutenberg" }, MultiSearch.sources())
             assert.are.equal(library, sites.library_1)
 
-            MultiSearch.start("dune", { library_1 = 1, libgen = 1 }, nil, handlers)
+            MultiSearch.start("dune", { library_1 = 1, libgen = 1 }, handlers)
             helper.runScheduled()
             assert.are.same({}, searched("Home library"))
         end)
     end)
 
     it("finishes straight away when there are no sites to search", function()
-        MultiSearch.start("dune", {}, nil, handlers)
+        MultiSearch.start("dune", {}, handlers)
         helper.runScheduled()
         assert.are.equal(0, #results)
         assert.are.equal(1, done)

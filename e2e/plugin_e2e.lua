@@ -30,6 +30,21 @@ describe("KindleFetch", function()
         H.eq(1, copies, "copies of KindleFetch loaded")
     end)
 
+    it("is first in the Search menu", function()
+        local ui = H.fileManager()
+        ui.menu:onShowMenu()
+        H.pump()
+        local first
+        for _, tab in ipairs(ui.menu.tab_item_table) do
+            if tab.id == "search" or tab.icon == "appbar.search" then
+                first = tab[1].text
+            end
+        end
+        ui.menu:onCloseFileManagerMenu()
+        H.pump()
+        H.eq("Kindle Fetch", first, "first in the Search menu")
+    end)
+
     it("opens search from the Search menu", function()
         H.openMainMenu({ "Kindle Fetch", "Search" })
         local plugin = H.plugin()
@@ -57,27 +72,25 @@ describe("KindleFetch", function()
 
     it("changes settings", function()
         local Settings = require("settings.settings")
+        -- the setting in the list, once it's as it should be, shown on its right
+        local function bookCovers(ticked)
+            return H.find(function(widget)
+                return widget.text == "Show Book Covers" and widget.mandatory == ticked and widget.onTapSelect
+            end)
+        end
         H.openMainMenu({ "Kindle Fetch", "Settings" })
         H.waitFor("the settings", 10, function()
-            return H.find(function(widget)
-                return widget.text == "Show Book Covers: ☑"
-            end)
+            return bookCovers("☑")
         end)
         H.shot("settings")
 
-        H.tap(H.find(function(widget)
-            return widget.text == "Show Book Covers: ☑" and widget.onTapSelect
-        end))
+        H.tap(bookCovers("☑"))
         H.waitFor("book covers to be turned off", 10, function()
-            return H.find(function(widget)
-                return widget.text == "Show Book Covers: ☐"
-            end)
+            return bookCovers("☐")
         end)
         H.eq(false, Settings:getShowBookCovers(), "show book covers")
 
-        H.tap(H.find(function(widget)
-            return widget.text == "Show Book Covers: ☐" and widget.onTapSelect
-        end))
+        H.tap(bookCovers("☐"))
         H.waitFor("book covers to be turned on", 10, function()
             return Settings:getShowBookCovers()
         end)
@@ -137,6 +150,45 @@ describe("KindleFetch", function()
         end
     end)
 
+    it("lists the versions there are to install, with the notes of the one chosen", function()
+        local Settings = require("settings.settings")
+        H.asDevice(function()
+            H.openMainMenu({ "Kindle Fetch", "Settings" })
+            H.tap(H.waitFor("the settings", 10, function()
+                return H.find(function(widget)
+                    return widget.text == "Choose Version" and widget.onTapSelect
+                end)
+            end))
+            H.tap(H.waitFor("the versions", 60, function()
+                return H.find(function(widget)
+                    return widget.text == "v0.8" and widget.onTapSelect
+                end)
+            end))
+        end)
+        H.shot("version-chosen")
+
+        -- never installing it from the tests
+        assert(H.findButton("Install"), "not asked whether to install it")
+        H.tapButton("Cancel")
+        H.eq(true, Settings:getCheckForUpdates(), "check for updates")
+    end)
+
+    -- (without sending any)
+    it("keeps feedback that was typed until it's sent", function()
+        H.openMainMenu({ "Kindle Fetch", "Send feedback" })
+        H.tapButton("Report a problem")
+        local dialog = H.windows()[1]
+        dialog:setInputText("It broke")
+        H.shot("feedback")
+        H.tapButton("Cancel")
+        assert(not H.isShown(dialog), "the feedback is still shown")
+
+        H.openMainMenu({ "Kindle Fetch", "Send feedback" })
+        H.tapButton("Report a problem")
+        H.eq("It broke", H.windows()[1]:getInputText(), "feedback typed before")
+        H.tapButton("Cancel")
+    end)
+
     it("checks for updates when asked", function()
         local since = #H.notifications
         H.asDevice(function()
@@ -162,7 +214,7 @@ describe("KindleFetch", function()
             return widget.title == "Update curl?"
         end), "offered to update curl, which is recent enough in KOReader")
         if result == "update offered" then
-            H.tapButton("Cancel")
+            H.tapButton("Skip this version")
         end
     end)
 end)

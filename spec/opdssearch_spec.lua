@@ -200,32 +200,24 @@ describe("OpdsSearch", function()
                 assert.are.equal(
                     '("pride" and "1984:" and "\\"hi\\"") and (formats:"=EPUB" or formats:"=PDF") and '
                         .. '(languages:"=eng" or languages:"=fre" or languages:"=fra" or languages:false)',
-                    OpdsSearch.calibreSearch('pride 1984: "hi"', nil, { "en", "fr" }, { "epub", "pdf" })
+                    OpdsSearch.calibreSearch('pride 1984: "hi"', { "en", "fr" }, { "epub", "pdf" })
                 )
             end
         )
 
-        it("narrows the search down to the books' titles, authors or ISBNs", function()
+        -- which found nothing, unless "by" was somewhere in the book's details
+        it("searches for the title by its author too, where it's typed as that", function()
             assert.matches(
-                '^%(title:"pride" and title:"prejudice"%) and ',
-                OpdsSearch.calibreSearch("pride prejudice", "title", { "en" }, { "epub" })
+                '^%(%("emma" and "by" and "austen"%) or %(title:"emma" and authors:"austen"%)%) and ',
+                OpdsSearch.calibreSearch("emma by austen", { "en" }, { "epub" })
             )
-            assert.matches(
-                '^%(authors:"austen"%) and ',
-                OpdsSearch.calibreSearch("austen", "author", { "en" }, { "epub" })
-            )
-            assert.matches(
-                '^%(identifiers:"=isbn:978014143958X"%) and ',
-                OpdsSearch.calibreSearch("978-0-14-143958-x", "isbn", { "en" }, { "epub" })
-            )
-            assert.is_nil(OpdsSearch.calibreSearch("no digits", "isbn", { "en" }, { "epub" }))
         end)
 
         -- which KOReader opens saved as an AZW, as it takes their MIME type to be that
         it("searches for books in AZW3 where AZW is chosen", function()
             assert.matches(
                 ' and %(formats:"=EPUB" or formats:"=AZW" or formats:"=AZW3"%)',
-                OpdsSearch.calibreSearch("emma", nil, { "en" }, { "epub", "azw" })
+                OpdsSearch.calibreSearch("emma", { "en" }, { "epub", "azw" })
             )
         end)
 
@@ -234,12 +226,12 @@ describe("OpdsSearch", function()
             for _, language in ipairs(Settings:getAvailableLanguages()) do
                 table.insert(every, language.code)
             end
-            assert.is_nil(OpdsSearch.calibreSearch("emma", nil, every, { "epub" }):find("languages:", 1, true))
+            assert.is_nil(OpdsSearch.calibreSearch("emma", every, { "epub" }):find("languages:", 1, true))
         end)
 
-        it("can be narrowed down, as its search can", function()
-            assert.are.same({ "title", "author", "isbn" }, calibreLibrary().SCOPES)
-            assert.is_nil(calibreWebLibrary().SCOPES)
+        it("is only asked for books in the languages and file types chosen", function()
+            assert.is_true(calibreLibrary().ASKED_FOR_CHOICES)
+            assert.is_false(calibreWebLibrary().ASKED_FOR_CHOICES)
         end)
 
         it("finds the books in the file types chosen, the first chosen of those each is in", function()
@@ -268,14 +260,45 @@ describe("OpdsSearch", function()
                 file_size = "641 kB",
                 bytes = 656423,
                 download_url = "http://127.0.0.1:8089/get/mobi/2/Books",
+                library_url = "http://127.0.0.1:8089/opds?library_id=Books",
                 image_url = "http://127.0.0.1:8089/get/thumb/2/Books?sz=200x300",
                 full_image_url = "http://127.0.0.1:8089/get/cover/2/Books",
             }, books[1])
-            -- with each author, rather than all of them as one, and no year, where it only says when it was added
-            assert.are.equal("Terry Pratchett, Neil Gaiman", books[2].authors)
+            -- with its authors as Calibre gives them, and no year, where it only says when it was added
+            assert.are.equal("Terry Pratchett & Neil Gaiman", books[2].authors)
             assert.is_nil(books[2].year)
             assert.are.equal("pdf", books[2].file_type)
             assert.are.equal("2.1 MB", books[2].file_size)
+        end)
+
+        -- as it calls these what no other catalogue does, and PRCs what it calls MOBIs
+        it("tells the files MIME types don't by their addresses", function()
+            local links = {}
+            for format, mime_type in pairs({
+                chm = "chemical/x-chemdraw",
+                pdb = "application/ereader",
+                prc = "application/x-mobipocket-ebook",
+            }) do
+                table.insert(
+                    links,
+                    string.format(
+                        '<link type="%s" href="/get/%s/1/Books" rel="http://opds-spec.org/acquisition"/>',
+                        mime_type,
+                        format
+                    )
+                )
+            end
+            local feed = "<feed><entry><title>Tale</title>" .. table.concat(links) .. "</entry></feed>"
+            for _, file_type in ipairs({ "chm", "pdb", "prc" }) do
+                Settings:setPreferredFileTypes({ file_type })
+                local books = calibreLibrary():parseResults(feed, "http://nas:8080/opds", { "en" }, { file_type })
+                assert.are.equal(file_type, books[1].file_type)
+                assert.are.equal("http://nas:8080/get/" .. file_type .. "/1/Books", books[1].download_url)
+            end
+            -- (and a PRC as the MOBI it can be opened as, where only that's chosen)
+            Settings:setPreferredFileTypes({ "mobi" })
+            local books = calibreLibrary():parseResults(feed, "http://nas:8080/opds", { "en" }, { "mobi" })
+            assert.are.equal("http://nas:8080/get/prc/1/Books", books[1].download_url)
         end)
 
         it("asks for the next page at the address the one before links to", function()
@@ -355,6 +378,35 @@ describe("OpdsSearch", function()
             assert.are.equal("pdf", books[2].file_type)
         end)
 
+        -- as Calibre marks all of them
+        it("finds books only marked as Chinese where just Traditional Chinese is chosen", function()
+            local site = calibreWebLibrary()
+            local function book(id, title, language)
+                return calibreWebEntry(id, title, {}, { language }, { { "EPUB", 1000, "application/epub+zip" } })
+            end
+            web.pages["http://nas:8083/opds/search/dream"] = calibreWebFeed({
+                book(1, "Dream of the Red Chamber", "zho"),
+                book(2, "A Dream of Splendor", "zh"),
+                book(3, "The Interpretation of Dreams", "eng"),
+                book(4, "Dream Pool Essays", "zh-Hant"),
+            })
+            Settings:setPreferredLanguages({ "zh-Hant" })
+            assert.are.equal(3, #site:search("dream", 1))
+            Settings:setPreferredLanguages({ "zh" })
+            assert.are.equal(2, #site:search("dream", 1))
+        end)
+
+        it("finds books only marked as Norwegian where just Norwegian Bokmål is chosen", function()
+            local site = calibreWebLibrary()
+            web.pages["http://nas:8083/opds/search/sult"] = calibreWebFeed({
+                calibreWebEntry(1, "Sult", {}, { "nor" }, { { "EPUB", 1000, "application/epub+zip" } }),
+            })
+            Settings:setPreferredLanguages({ "nb" })
+            assert.are.equal(1, #site:search("sult", 1))
+            Settings:setPreferredLanguages({ "sv" })
+            assert.are.equal(0, #site:search("sult", 1))
+        end)
+
         -- as Calibre and Calibre-Web give an AZW3 (KF8), which KOReader opens saved as an AZW
         it("takes a book in AZW3 to be in AZW", function()
             Settings:setPreferredFileTypes({ "azw" })
@@ -366,6 +418,15 @@ describe("OpdsSearch", function()
             local books = site:search("emma", 1)
             assert.are.same({ "azw", "azw" }, { books[1].file_type, books[2].file_type })
             assert.are.equal("http://nas:8083/opds/download/4/azw3/", books[1].download_url)
+        end)
+
+        it("takes a zipped FB2 to be in FB2", function()
+            Settings:setPreferredFileTypes({ "fb2" })
+            local site = calibreWebLibrary()
+            web.pages["http://nas:8083/opds/search/emma"] = calibreWebFeed({
+                calibreWebEntry(4, "Emma", {}, {}, { { "FB2.ZIP", 700000, "application/fb2+zip" } }),
+            })
+            assert.are.equal("fb2", site:search("emma", 1)[1].file_type)
         end)
 
         it("asks for the search as it's written, escaped", function()
@@ -380,16 +441,36 @@ describe("OpdsSearch", function()
             )
         end)
 
-        it("leaves out what's in the results that isn't a book, e.g. a series", function()
-            local site = calibreWebLibrary()
-            web.pages["http://nas:8083/opds/search/dune"] = calibreWebFeed({
-                '<entry><title>Dune</title><id>/opds/series/3</id><link rel="subsection" '
-                    .. 'type="application/atom+xml;profile=opds-catalog" href="/opds/series/3"/></entry>',
-            })
-            local books, err, _, results = site:search("dune", 1)
-            assert.is_nil(err)
-            assert.are.same({}, books)
-            assert.are.equal(1, results)
+        describe("where the results have a series in them", function()
+            local SERIES = '<entry><title>Dune</title><id>/opds/series/3</id><link rel="subsection" '
+                .. 'type="application/atom+xml;profile=opds-catalog" href="/opds/series/3"/></entry>'
+
+            it("leaves it out", function()
+                local site = calibreWebLibrary()
+                web.pages["http://nas:8083/opds/search/dune"] = calibreWebFeed({
+                    SERIES,
+                    calibreWebEntry(1, "Dune", {}, {}, { { "EPUB", 1000, "application/epub+zip" } }),
+                })
+                local books, err, _, results = site:search("dune", 1)
+                assert.is_nil(err)
+                assert.are.equal(1, #books)
+                assert.are.equal(2, results)
+            end)
+
+            -- as Kavita's, Komga's and COPS' searches do, whatever languages and file types are chosen
+            it("says that's all it lists, where it is", function()
+                local site = calibreWebLibrary()
+                web.pages["http://nas:8083/opds/search/dune"] = calibreWebFeed({ SERIES })
+                assert.are.same({ nil, Errors.LIBRARY_SERIES }, { site:search("dune", 1) })
+                -- but not where it has files that can't be downloaded here, or finds nothing
+                web.pages["http://nas:8083/opds/search/dune"] = calibreWebFeed({
+                    '<entry><title>Dune</title><id>1</id><link rel="http://opds-spec.org/acquisition/buy" '
+                        .. 'type="application/epub+zip" href="/buy/1"/></entry>',
+                })
+                assert.are.same({}, (site:search("dune", 1)))
+                web.pages["http://nas:8083/opds/search/dune"] = calibreWebFeed({})
+                assert.are.same({}, (site:search("dune", 1)))
+            end)
         end)
     end)
 
@@ -414,10 +495,12 @@ describe("OpdsSearch", function()
             url = "http://nas:8083/opds/search/dune"
         end)
 
-        it("says the login was turned down", function()
+        it("says it needs a login, or turned it down", function()
             web.pages[url] = function()
                 return "<html>Unauthorized</html>", nil, 401
             end
+            assert.are.same({ nil, Errors.LIBRARY_NEEDS_LOGIN }, { site:search("dune", 1) })
+            site.library.username = "will"
             assert.are.same({ nil, Errors.LIBRARY_LOGIN }, { site:search("dune", 1) })
         end)
 
@@ -436,6 +519,13 @@ describe("OpdsSearch", function()
             assert.are.same({ nil, Errors.LIBRARY_UNREACHABLE }, { site:search("dune", 1) })
         end)
 
+        it("says why its login wasn't sent, where it couldn't be sent safely", function()
+            web.pages[url] = function()
+                return nil, Errors.UNCHECKED
+            end
+            assert.are.same({ nil, Errors.UNCHECKED }, { site:search("dune", 1) })
+        end)
+
         it("says what it answered with, where it isn't a catalogue", function()
             web.pages[url] = "<html>Login</html>"
             assert.are.same({ nil, "unexpected response from Will's Books" }, { site:search("dune", 1) })
@@ -446,7 +536,8 @@ describe("OpdsSearch", function()
         end)
     end)
 
-    it("downloads a book from its entry's link, checking it's as big as the catalogue says", function()
+    -- which Calibre's isn't, as it puts the book's details in the file as it sends it
+    it("downloads a book from its entry's link, without expecting it to be as big as the catalogue says", function()
         local url, err, mirror_failed, listed = calibreLibrary():findDownloadLink({
             title = "Emma",
             file_type = "epub",
@@ -456,7 +547,27 @@ describe("OpdsSearch", function()
         assert.are.equal("http://127.0.0.1:8089/get/epub/2/Books", url)
         assert.is_nil(err)
         assert.is_nil(mirror_failed)
-        assert.are.same({ bytes = 494782 }, listed)
+        assert.is_nil(listed)
+    end)
+
+    -- which kept being asked for where the library was before
+    it("downloads a book found before the library's address changed from where it is now", function()
+        local library = calibreLibrary()
+        local url = library:findDownloadLink({
+            title = "Emma",
+            file_type = "epub",
+            library_url = "http://192.168.1.20:8080/opds",
+            download_url = "http://192.168.1.20:8080/get/epub/2/Books",
+        })
+        assert.are.equal("http://127.0.0.1:8089/get/epub/2/Books", url)
+        -- but not one that's on another site
+        url = library:findDownloadLink({
+            title = "Emma",
+            file_type = "epub",
+            library_url = "http://192.168.1.20:8080/opds",
+            download_url = "https://files.example/emma.epub",
+        })
+        assert.are.equal("https://files.example/emma.epub", url)
     end)
 
     it("doesn't save its searches, as its books change", function()
@@ -479,6 +590,69 @@ describe("OpdsSearch", function()
                     { name = "Comics", url = "http://127.0.0.1:8089/opds?library_id=Comics" },
                 },
             }, found)
+        end)
+
+        it("looks at /opds whatever its front page answers with, but where it turns the login down", function()
+            web.pages["http://nas:8083/opds"] = CALIBRE_WEB_ROOT
+            for _, front in ipairs({
+                { nil, "empty response (HTTP 200)", 200 },
+                { nil, "empty response (HTTP 404)", 404 },
+                { "Forbidden", nil, 403 },
+                { "Oops", nil, 500 },
+            }) do
+                web.pages["http://nas:8083"] = function()
+                    return front[1], front[2], front[3]
+                end
+                assert.are.equal("http://nas:8083/opds", OpdsSearch.discover("http://nas:8083").url)
+            end
+            web.pages["http://nas:8083/opds?library_id=2"] = CALIBRE_WEB_ROOT
+            web.pages["http://nas:8083?library_id=2"] = "<html>Welcome</html>"
+            local found = OpdsSearch.discover("http://nas:8083?library_id=2")
+            assert.are.equal("http://nas:8083/opds?library_id=2", found.url)
+
+            for body, status in pairs({ Unauthorized = 401, ["Too many login attempts"] = 403 }) do
+                web.pages["http://nas:8083"] = function()
+                    return body, nil, status
+                end
+                web.fetched = {}
+                assert.is_nil(OpdsSearch.discover("http://nas:8083"))
+                assert.are.equal(1, #web.fetched)
+            end
+        end)
+
+        it("says what it answered with there, where that was an error", function()
+            web.pages["http://nas:8083/opds"] = function()
+                return nil, "empty response (HTTP 500)", 500
+            end
+            assert.are.same(
+                { nil, "The library answered with an error (HTTP 500)" },
+                { OpdsSearch.discover("http://nas:8083/opds") }
+            )
+        end)
+
+        it("says to try https where it may only answer over that", function()
+            web.pages["http://nas:8443/opds"] = function()
+                return nil, "failed receiving network data"
+            end
+            local _, err = OpdsSearch.discover("http://nas:8443/opds")
+            assert.are.equal(
+                "nas:8443 didn't answer (failed receiving network data). Try its address with https:// in front",
+                err
+            )
+            web.pages["http://nas:8443/opds"] = function()
+                return "<html>The plain HTTP request was sent to HTTPS port</html>", nil, 400
+            end
+            assert.are.same(
+                { nil, "The library answered with an error (HTTP 400). Try its address with https:// in front" },
+                { OpdsSearch.discover("http://nas:8443/opds") }
+            )
+            web.pages["https://nas:8443/opds"] = function()
+                return nil, "TLS certificate verification failed"
+            end
+            assert.are.same(
+                { nil, "nas:8443 didn't answer (TLS certificate verification failed)" },
+                { OpdsSearch.discover("https://nas:8443/opds") }
+            )
         end)
 
         it("names Calibre's after its one library, where it has one", function()
@@ -508,11 +682,70 @@ describe("OpdsSearch", function()
             assert.are.equal("https://books.example/opds/search?q={searchTerms}", found.search_url)
         end)
 
+        describe("typed as http, where the site redirects to https", function()
+            local LibrarySites
+            local WILL = { username = "will", password = "secret" }
+
+            -- the pages, which need logging in to where that's not sent on by a redirect, so only asking for them there
+            local function secureSite(site, secure_site, pages)
+                for path, body in pairs(pages) do
+                    web.pages[site .. path] = function()
+                        return "<html>Unauthorized</html>", nil, 401, secure_site .. path
+                    end
+                    web.pages[secure_site .. path] = function()
+                        if not LibrarySites.loginFor(secure_site .. path) then
+                            return "<html>Unauthorized</html>", nil, 401
+                        end
+                        return body, nil, 200
+                    end
+                end
+            end
+
+            before_each(function()
+                LibrarySites = require("util.librarysites")
+            end)
+
+            it("logs in there, and is searched there from then on", function()
+                secureSite("http://books.example", "https://books.example", { ["/opds"] = CALIBRE_WEB_ROOT })
+                LibrarySites.add("http://books.example/opds", WILL)
+
+                local found = OpdsSearch.discover("http://books.example/opds")
+                assert.are.equal("https://books.example/opds", found.url)
+                assert.are.equal("https://books.example/opds/search/{searchTerms}", found.search_url)
+            end)
+
+            it("looks there for its /opds, on whichever port it's on", function()
+                secureSite("http://nas:8080", "https://nas:8443", {
+                    [""] = "<html>Calibre-Web</html>",
+                    ["/opds"] = CALIBRE_WEB_ROOT,
+                })
+                LibrarySites.add("http://nas:8080", WILL)
+                assert.are.equal("https://nas:8443/opds", OpdsSearch.discover("http://nas:8080").url)
+            end)
+
+            it("isn't logged in to on another site, or down from https to http", function()
+                for url, final_url in pairs({
+                    ["http://books.example/opds"] = "https://elsewhere.example/opds",
+                    ["https://books.example/opds"] = "http://books.example/opds",
+                }) do
+                    LibrarySites.clear()
+                    LibrarySites.add(url, WILL)
+                    web.pages[url] = function()
+                        return "<html>Unauthorized</html>", nil, 401, final_url
+                    end
+                    assert.are.same({ nil, "it didn't accept the username and password" }, { OpdsSearch.discover(url) })
+                    assert.is_nil(LibrarySites.loginFor(final_url))
+                end
+            end)
+        end)
+
         it("says when it needs logging in to", function()
             web.pages["http://nas:8083/opds"] = function()
                 return "<html>Unauthorized</html>", nil, 401
             end
-            assert.are.same({ nil, Errors.LIBRARY_LOGIN }, { OpdsSearch.discover("http://nas:8083/opds") })
+            local found, err = OpdsSearch.discover("http://nas:8083/opds")
+            assert.is_nil(found)
+            assert.are.equal("it needs a username and password", err)
         end)
 
         it("says when there's no catalogue there, or it can't be searched", function()
@@ -530,8 +763,29 @@ describe("OpdsSearch", function()
             )
         end)
 
-        it("says when the site can't be reached", function()
-            assert.are.same({ nil, Errors.LIBRARY_UNREACHABLE }, { OpdsSearch.discover("http://nas:8083/opds") })
+        it("says when there was no room for its answer, rather than that it didn't", function()
+            web.pages["https://nas:8083/opds"] = function()
+                return nil, require("util.errors").STORAGE_FULL
+            end
+            local _, err = OpdsSearch.discover("https://nas:8083/opds")
+            assert.are.equal("KOReader's own storage is full, so make some room on it", err)
+        end)
+
+        it("says to try http where it may only answer over that", function()
+            web.pages["https://nas:8083/opds"] = function()
+                return nil, "TLS/SSL connection failed"
+            end
+            local _, err = OpdsSearch.discover("https://nas:8083/opds")
+            assert.are.equal(
+                "nas:8083 didn't answer (TLS/SSL connection failed). Try its address with http:// in front",
+                err
+            )
+        end)
+
+        -- as it may be the address that's wrong, which is there to check
+        it("says when nothing answers at the address", function()
+            local _, err = OpdsSearch.discover("http://nas:8083/opds")
+            assert.matches("^nothing answered at nas:8083%. Check the address", err)
         end)
     end)
 end)

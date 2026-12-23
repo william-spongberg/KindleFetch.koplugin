@@ -44,12 +44,29 @@ describe("CurlUtil", function()
 
     it("explains curl exit codes", function()
         assert.are.equal("could not resolve host", CurlUtil.getErrorMeaning(6))
-        assert.are.equal("TLS certificate verification failed", CurlUtil.getErrorMeaning(60))
+        assert.are.equal(
+            "TLS certificate verification failed, as when the device's date and time are wrong",
+            CurlUtil.getErrorMeaning(60)
+        )
         assert.are.equal("the site can't carry on from where the download stopped", CurlUtil.getErrorMeaning(33))
+        -- e.g. gzip that isn't, which has nothing to do with the connection
+        assert.are.equal("the site's answer couldn't be read", CurlUtil.getErrorMeaning(61))
         -- downloads need curl, which not every e-reader has
         assert.are.equal("curl isn't installed on this device", CurlUtil.getErrorMeaning(127))
         assert.are.equal("curl can't be run on this device", CurlUtil.getErrorMeaning(126))
         assert.are.equal("(curl exit code 99)", CurlUtil.getErrorMeaning(99))
+    end)
+
+    -- as the site's connection failing says the same, with nothing about the proxy, which few would think of
+    it("says which proxy a site couldn't be connected to through", function()
+        assert.are.equal("request timed out", CurlUtil.explainExitCode(28, "https://libgen.example/"))
+        helper.stubs.http.PROXY = "http://reader:secret@proxy.example:3128"
+        assert.are.equal(
+            "failed to connect to server, through the proxy http://proxy.example:3128",
+            CurlUtil.explainExitCode(7, "https://libgen.example/")
+        )
+        assert.are.equal("HTTP error response", CurlUtil.explainExitCode(22, "https://libgen.example/"))
+        assert.are.equal("failed to connect to server", CurlUtil.explainExitCode(7, "http://nas.local/opds"))
     end)
 
     -- which were said only as numbers, like the TLS ones from a Kindle's own curl, which can't reach Library Genesis
@@ -171,10 +188,11 @@ describe("CurlUtil", function()
         it("asks for the page compressed, like a browser, and prints the status and curl's exit code", function()
             installedCurl("curl 8.17.0 (arm-unknown-linux-musleabihf) libcurl/8.17.0 OpenSSL/3.5.4 zlib/1.3.1")
             assert.are.equal(
-                "(curl -sL -o 'the page' 'https://libgen.example/index.php?req=dune' --compressed -A 'Mozilla/5.0' "
-                    .. "-e 'https://libgen.example/' --connect-timeout 10 --max-time 60 "
-                    .. "--speed-limit 1 --speed-time 20 -w '%{http_code}'; "
-                    .. 'echo " $?") 2>/dev/null',
+                "(curl -sL -o 'the page' 'https://libgen.example/index.php?req=dune' --compressed -g -A 'Mozilla/5.0' "
+                    .. "-e 'https://libgen.example/' --connect-timeout 10 --max-time 60 --max-filesize 10485760 "
+                    .. "--speed-limit 1 --speed-time 20 -w '%{url_effective} %{redirect_url} %{http_code}'; "
+                    .. "exit_code=$?; if [ -e 'the page.abandoned' ]; then rm -f 'the page' 'the page.abandoned'; fi; "
+                    .. 'echo " $exit_code") 2>/dev/null',
                 CurlUtil.fetchCommand("https://libgen.example/index.php?req=dune", "the page", 10, 60)
             )
         end)
@@ -195,6 +213,21 @@ describe("CurlUtil", function()
             assert.is_nil(cmd:find("secret", 1, true))
             -- removed once curl has finished with it
             assert.matches("; rm -f '" .. config_file .. "'; ", cmd, 1, true)
+        end)
+
+        -- as the proxy can be there for sites, or the network, not to see who's asking
+        it("doesn't ask without the proxy where curl can't be told of it", function()
+            installedCurl("curl 8.21.0 (arm-unknown-linux-musleabihf) libcurl/8.21.0")
+            helper.stubs.http.PROXY = "http://proxy.example:3128"
+            helper.writeFile(data_dir .. "/settings/tmp", "not a folder")
+
+            local cmd, err = CurlUtil.fetchCommand("https://libgen.example", "page", 10, 60)
+            assert.is_nil(cmd)
+            assert.are.equal("could not write the request for curl", err)
+            local body
+            body, err = require("util.httputil").getBody("https://libgen.example")
+            assert.is_nil(body)
+            assert.are.equal("could not write the request for curl", err)
         end)
 
         it("goes without a proxy where there's none", function()
@@ -264,6 +297,21 @@ describe("CurlUtil", function()
             assert.is_nil(CurlUtil.loginOptions(require("util.request").new("https://libgen.example/index.php")))
         end)
 
+        -- which it sent it on to over http, on the same host
+        it("keeps to https with a library's login where curl is older than 7.83.0", function()
+            require("util.librarysites").add("https://nas/opds", { username = "will", password = "secret" })
+            local request = require("util.request").new("https://nas/opds")
+            installedCurl("curl 7.82.0 (x86_64-pc-linux-gnu) libcurl/7.82.0")
+            assert.are.same(
+                { { "user", "will:secret" }, { "anyauth" }, { "proto-redir", "=https" } },
+                CurlUtil.loginOptions(request)
+            )
+
+            require("util.curlversion").forgetVersion()
+            installedCurl("curl 7.83.0 (x86_64-pc-linux-gnu) libcurl/7.83.0")
+            assert.are.same({ { "user", "will:secret" }, { "anyauth" } }, CurlUtil.loginOptions(request))
+        end)
+
         it("fetches into a file of its own in the plugin's tmp dir", function()
             local page_file = CurlUtil.createPageFile()
             assert.matches(data_dir .. "/settings/tmp/curl_download_", page_file, 1, true)
@@ -291,6 +339,17 @@ describe("CurlUtil", function()
                 assert.are.equal('user = "will:secret"\nanyauth\n', helper.readFile(config_file))
             end)
 
+            it("says when it can't be written in full, leaving none of it, as when the storage is full", function()
+                local open = io.open
+                io.open = function(path, mode)
+                    return open(path:find("%.config$") and "/dev/full" or path, mode)
+                end
+                local config_file, err = CurlUtil.createConfigFile({ { "user", "will:secret" } })
+                io.open = open
+                assert.is_nil(config_file)
+                assert.are.equal("could not write the request for curl", err)
+            end)
+
             -- which would end the option early, and could start another
             it("won't write a value with a line break in it", function()
                 assert.is_nil(CurlUtil.createConfigFile({ { "data", "a=1\noutput = /etc/passwd" } }))
@@ -300,7 +359,12 @@ describe("CurlUtil", function()
             it("has curl read them, then removes the file, still printing curl's exit code", function()
                 local config_file = CurlUtil.createConfigFile({ { "data", "password=secret" } })
                 local cmd = CurlUtil.fetchCommand("https://z-lib.example/login", "page", 10, 60, config_file)
-                assert.matches(" -K '" .. config_file .. "' -w '%{http_code}'", cmd, 1, true)
+                assert.matches(
+                    " -K '" .. config_file .. "' -w '%{url_effective} %{redirect_url} %{http_code}'",
+                    cmd,
+                    1,
+                    true
+                )
                 assert.is_nil(cmd:find("secret", 1, true))
 
                 -- in place of curl, something that answers with a status and exits as curl does when it times out
@@ -310,6 +374,31 @@ describe("CurlUtil", function()
                 assert.are.equal("200 28\n", output)
                 assert.is_false(helper.exists(config_file))
             end)
+        end)
+
+        -- which curl carries on with, e.g. Z-Library's answer to a login, with what logs in from then on
+        it("removes a page that was called off, and its cookies, once curl has them", function()
+            local page_file, cookie_file = CurlUtil.createPageFile(), CurlUtil.createCookieFile()
+            local cmd = CurlUtil.fetchCommand("https://z-lib.example/login", page_file, 10, 60, nil, cookie_file)
+            -- in place of curl, something that writes both, and answers
+            local curl = string.format('(sh -c \'echo page > "%s"; echo key > "%s"\' ', page_file, cookie_file)
+            local function run()
+                local pipe = io.popen((cmd:gsub("^%(curl ", function()
+                    return curl
+                end)))
+                assert.are.equal(" 0\n", pipe:read("*a"))
+                pipe:close()
+            end
+            run()
+            assert.are.equal("page\n", helper.readFile(page_file))
+            assert.is_true(helper.exists(cookie_file))
+
+            -- whether or not it has them yet
+            CurlUtil.abandonPage(page_file, cookie_file)
+            assert.is_false(helper.exists(page_file))
+            assert.is_false(helper.exists(cookie_file))
+            run()
+            assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp"))
         end)
     end)
 
@@ -345,8 +434,19 @@ describe("CurlUtil", function()
             assert.are.equal(1048576, CurlUtil.getDownloadSize(headers_file))
         end)
 
+        -- rather than the size of the rest, which the whole file is bigger than
+        it("works out the whole file's size when only the rest's was given, or says it's unknown", function()
+            local partial = "HTTP/2 206\r\ncontent-length: 524288\r\n"
+            helper.writeFile(headers_file, partial .. "content-range: bytes 524288-1048575/*\r\n\r\n")
+            assert.are.equal(1048576, CurlUtil.getDownloadSize(headers_file))
+            helper.writeFile(headers_file, partial .. "\r\n")
+            assert.is_nil(CurlUtil.getDownloadSize(headers_file))
+        end)
+
         it("returns nil when the size is unknown", function()
             helper.writeFile(headers_file, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+            assert.is_nil(CurlUtil.getDownloadSize(headers_file))
+            helper.writeFile(headers_file, "HTTP/1.1 200 OK\r\nContent-Length: 9\r\nTransfer-Encoding: chunked\r\n\r\n")
             assert.is_nil(CurlUtil.getDownloadSize(headers_file))
 
             -- rather than the size of the redirect to it
@@ -377,6 +477,22 @@ describe("CurlUtil", function()
                     .. "HTTP/2 503 \r\ncontent-length: 212\r\n\r\n"
             )
             assert.are.equal(503, CurlUtil.getDownloadStatus(headers_file))
+        end)
+
+        -- which leaves out the headers of an error it gives up on
+        it("says which HTTP status curl older than 7.75 ended up with", function()
+            helper.writeFile(
+                headers_file,
+                "HTTP/1.1 302 Found\r\nLocation: https://cdn.example/book\r\n\r\nHTTP/1.1 503\n"
+            )
+            assert.are.equal(503, CurlUtil.getDownloadStatus(headers_file))
+            -- or none where nothing answered
+            helper.writeFile(headers_file, "HTTP/1.1 000\n")
+            assert.is_nil(CurlUtil.getDownloadStatus(headers_file))
+            -- with the size as it was otherwise
+            helper.writeFile(headers_file, "HTTP/2 200\r\ncontent-length: 1048576\r\n\r\nHTTP/1.1 200\n")
+            assert.are.equal(1048576, CurlUtil.getDownloadSize(headers_file))
+            assert.are.equal(200, CurlUtil.getDownloadStatus(headers_file))
         end)
 
         it("returns nil until curl has noted the headers down", function()
@@ -437,6 +553,33 @@ describe("CurlUtil", function()
             assert.is_truthy(helper.logged("info", "^removed 4 files left by earlier downloads$"))
         end)
 
+        -- hidden among the user's books, taking up space
+        it("removes the parts of books noted down, which a crash left, and nothing else", function()
+            local books = data_dir .. "/Books"
+            helper.run("mkdir -p " .. helper.quote(books))
+            for _, name in ipairs({ "Dune.epub.part", "Mine.part", "Emma.epub" }) do
+                helper.writeFile(books .. "/" .. name, "half")
+            end
+            CurlUtil.notePartFile(books .. "/Dune.epub.part")
+            CurlUtil.notePartFile(books .. "/Emma.epub")
+            CurlUtil.notePartFile(books .. "/Gone.epub.part")
+
+            CurlUtil.removeLeftovers()
+            assert.are.same({ "Emma.epub", "Mine.part" }, helper.readDir(books))
+            assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp/"))
+        end)
+
+        it("keeps the note of one that can't be found for now, as when its SD card is out", function()
+            CurlUtil.notePartFile(data_dir .. "/SD/Dune.epub.part")
+            CurlUtil.removeLeftovers()
+            helper.run("mkdir " .. helper.quote(data_dir .. "/SD"))
+            helper.writeFile(data_dir .. "/SD/Dune.epub.part", "half")
+
+            CurlUtil.removeLeftovers()
+            assert.are.same({}, helper.readDir(data_dir .. "/SD"))
+            assert.are.same({}, helper.readDir(data_dir .. "/settings/tmp/"))
+        end)
+
         it("does nothing when there's nothing left", function()
             CurlUtil.removeLeftovers()
             assert.is_false(helper.exists(data_dir .. "/settings/tmp"))
@@ -458,7 +601,7 @@ describe("CurlUtil", function()
             "(trap 'kill $c 2>/dev/null' TERM; curl -sL -f -o '"
                 .. path
                 .. "' 'https://libgen.example/get.php' "
-                .. "-A 'Mozilla/5.0' -e 'https://libgen.example/' --retry 2 --retry-delay 2 --connect-timeout 15 "
+                .. "-g -A 'Mozilla/5.0' -e 'https://libgen.example/' --retry 2 --retry-delay 2 --connect-timeout 15 "
                 .. "-K '"
                 .. config_file
                 .. "' & c=$!; wait $c; s=$?; if kill -0 $c 2>/dev/null; then wait $c; "
@@ -489,7 +632,7 @@ describe("CurlUtil", function()
 
             local cmd = helper.state.executed[#helper.state.executed]
             assert.matches("'https://libgen.example/get.php?md5=abc'", cmd, 1, true)
-            assert.matches("-A 'Mozilla/5.0'", cmd, 1, true)
+            assert.matches("-g -A 'Mozilla/5.0'", cmd, 1, true)
             -- Library Genesis sends empty covers without a referer
             assert.matches("-e 'https://libgen.example/'", cmd, 1, true)
             assert.matches("--retry 2 --retry-delay 2", cmd, 1, true)
@@ -515,6 +658,13 @@ describe("CurlUtil", function()
             })
             assert.matches(
                 "-D '" .. data_dir .. "/it'\\''s headers'",
+                helper.state.executed[#helper.state.executed],
+                1,
+                true
+            )
+            -- with the status it ended up with after them
+            assert.matches(
+                "-w 'HTTP/1.1 %{http_code}\\n' >> '" .. data_dir .. "/it'\\''s headers'",
                 helper.state.executed[#helper.state.executed],
                 1,
                 true
@@ -568,6 +718,24 @@ describe("CurlUtil", function()
 
             assert.is_true(CurlUtil.download("https://libgen.example/get.php", filepath))
             assert.are.equal("http://proxy.example:8080", proxyGiven(helper.state.executed[#helper.state.executed]))
+        end)
+
+        it("doesn't download without the proxy, or a library's login, where curl can't be told of it", function()
+            require("util.librarysites").add("http://nas:8080/opds", { username = "will", password = "secret" })
+            helper.stubs.http.PROXY = "http://proxy.example:8080"
+            helper.writeFile(data_dir .. "/settings/tmp", "not a folder")
+
+            for _, url in ipairs({ "https://libgen.example/get.php", "http://nas:8080/get/epub/1" }) do
+                local ok, err = CurlUtil.download(url, filepath)
+                assert.is_nil(ok)
+                assert.are.equal("could not write the request for curl", err)
+                assert.are.same(
+                    { nil, "could not write the request for curl" },
+                    { CurlUtil.startDownload(url, filepath) }
+                )
+            end
+            assert.are.same({}, helper.state.executed)
+            assert.are.same({}, helper.state.popen_calls)
         end)
 
         -- in a file of its own, rather than on its command line, removed with the proxy's once curl has finished
@@ -640,7 +808,7 @@ describe("CurlUtil", function()
                         helper.writeFile(output, bodies[i])
                     end
                     if transfer_exit_codes then
-                        table.insert(results, transfer_exit_codes[i] .. " " .. output)
+                        table.insert(results, transfer_exit_codes[i] .. " 200 " .. output)
                     end
                 end
                 helper.writeFile(cmd:match("%-w '[^']*' 2?> '([^']+)'"), table.concat(results, "\n"))
@@ -658,6 +826,8 @@ describe("CurlUtil", function()
             helper.stubExecute("curl -sL -f --config", fakeParallelCurl({ "a", "", "c" }))
 
             assert.are.equal(2, CurlUtil.downloadMultiple(urls, paths, false, 4, true, 15))
+            -- with any [ ] or { } in their addresses as they are
+            assert.matches(" -g ", helper.state.executed[#helper.state.executed], 1, true)
             assert.is_true(helper.exists(paths[1]))
             assert.is_false(helper.exists(paths[2]))
             assert.is_true(helper.exists(paths[3]))
@@ -666,7 +836,7 @@ describe("CurlUtil", function()
             assert.matches("--parallel --parallel-max 4", cmd, 1, true)
             -- stalled files are given up on
             assert.matches("--connect-timeout 15 --max-time 30", cmd, 1, true)
-            assert.matches("%{exitcode} %{filename_effective}\\n'", cmd, 1, true)
+            assert.matches("%{exitcode} %{http_code} %{filename_effective}\\n'", cmd, 1, true)
             assert.matches("-e 'https://covers.example/'", cmd, 1, true)
             assert.matches("--retry 2", cmd, 1, true)
         end)
@@ -711,13 +881,13 @@ describe("CurlUtil", function()
 
             -- its stderr isn't buffered, unlike its stdout
             helper.stubCommand("curl --version", "curl 7.63.0 (x86_64-pc-linux-gnu) libcurl/7.63.0\n")
-            assert.matches("-w '%{stderr}%{exitcode} %{filename_effective}\\n' 2> '", command(), 1, true)
+            assert.matches("-w '%{stderr}%{exitcode} %{http_code} %{filename_effective}\\n' 2> '", command(), 1, true)
             assert.is_true(helper.exists(paths[3]))
 
             -- older curls can only write them out together, once they've all finished
             helper.stubCommand("curl --version", "curl 7.62.0 (x86_64-pc-linux-gnu) libcurl/7.62.0\n")
             require("util.curlversion").forgetVersion()
-            assert.matches("-w '%{exitcode} %{filename_effective}\\n' > '", command(), 1, true)
+            assert.matches("-w '%{exitcode} %{http_code} %{filename_effective}\\n' > '", command(), 1, true)
             assert.is_true(helper.exists(paths[3]))
         end)
 
@@ -737,7 +907,7 @@ describe("CurlUtil", function()
                     .. '/a \\"quoted\\" back\\\\slash.jpg"\n',
                 helper.readFile(config_file)
             )
-            assert.is_truthy(helper.logged("warn", "^left out a download whose address can't be used"))
+            assert.is_truthy(helper.logged("warn", "^left out a download from .* as its address can't be used"))
         end)
 
         -- with them, rather than on curl's command line
@@ -869,6 +1039,14 @@ describe("CurlUtil", function()
             assert.are_not.equal(first_config, second_config)
             assert.are_not.equal(CurlUtil.getResultsFile(first_config), CurlUtil.getResultsFile(second_config))
             assert.matches('output = "' .. paths[2] .. '"', helper.readFile(first_config), 1, true)
+        end)
+
+        it("doesn't start curl with a proxy it can't be given", function()
+            helper.stubs.http.PROXY = "http://proxy.example:3128\noutput = x"
+            local pid, _, _, err = CurlUtil.downloadMultiple(urls, paths, true, 4, false, 15)
+            assert.is_nil(pid)
+            assert.are.equal("could not write the request for curl", err)
+            assert.are.same({}, helper.state.popen_calls)
         end)
 
         -- e.g. once the device's storage is full, when KOReader exited on writing it

@@ -223,7 +223,7 @@ describe("UrlApi", function()
                 assert.is_truthy(
                     helper.logged(
                         "warn",
-                        "^using the mirrors known when KindleFetch was written, as no page could be reached: "
+                        "^using the mirrors known when Kindle Fetch was written, as no page could be reached: "
                             .. "could not resolve host$"
                     )
                 )
@@ -296,7 +296,7 @@ describe("UrlApi", function()
 
                 assert.are.equal("https://libgen.vg", urls[1])
                 assert.are.equal(5, #urls)
-                assert.is_truthy(helper.logged("warn", "^using the mirrors known when KindleFetch was written"))
+                assert.is_truthy(helper.logged("warn", "^using the mirrors known when Kindle Fetch was written"))
                 -- saying what each answered with, for crash.log
                 assert.matches("Page not found", helper.logged("warn", "^found no mirrors on .* %(HTTP 404, "))
             end)
@@ -352,6 +352,7 @@ describe("UrlApi", function()
                         { url = "https://go-to-library.sk", status = "PROTECTED" },
                         { url = "https://1lib.sk", status = "UP" },
                         { url = "https://evil.example", status = "UP" },
+                        { url = "https://free-z-lib.sk", status = "UP" },
                     },
                     libgen = { "z-lib.libgen" },
                 }),
@@ -377,7 +378,7 @@ describe("UrlApi", function()
             wikipediaAnswers(fixtures.wikipediaZlib({ "z-lib.example" }))
             UrlApi:getZlibUrls()
 
-            assert.are.same({ "https://z-lib.example" }, UrlApi:getZlibUrls())
+            assert.are.same({ "https://z-lib.sk", "https://z-lib.example" }, UrlApi:getZlibUrls())
             assert.are.equal(2, #http.requests)
             assert.is_nil(require("cache.urlcache"):get("libgen"))
         end)
@@ -387,9 +388,10 @@ describe("UrlApi", function()
             "are only the names of sites on the web, from Wikipedia's infobox's website row, named as Z-Library's are",
             function()
                 wikipediaAnswers(fixtures.wikipediaZlib({
-                    "z-lib.sk",
                     "Z-Library.example",
-                    "zlibrary-global.se",
+                    "free-zlibrary-login.xyz",
+                    "z-lib-login.example",
+                    "my1lib.example",
                     "1lib.sk",
                     "singlelogin.re",
                     "z-lib.sk",
@@ -402,12 +404,17 @@ describe("UrlApi", function()
                 assert.are.same({
                     "https://z-lib.sk",
                     "https://z-library.example",
-                    "https://zlibrary-global.se",
                     "https://1lib.sk",
                     "https://singlelogin.re",
                 }, UrlApi:getZlibUrls())
             end
         )
+
+        -- as anyone can add one there too, and the first that answers is sent the password
+        it("are asked after the one known when the plugin was written, from Wikipedia", function()
+            wikipediaAnswers(fixtures.wikipediaZlib({ "z-lib.example", "z-lib.sk" }))
+            assert.are.same({ "https://z-lib.sk", "https://z-lib.example" }, UrlApi:getZlibUrls())
+        end)
 
         it("are the one known when the plugin was written, when neither page lists any", function()
             serve({
@@ -416,7 +423,7 @@ describe("UrlApi", function()
             })
 
             assert.are.same({ "https://z-lib.sk" }, UrlApi:getZlibUrls())
-            assert.is_truthy(helper.logged("warn", "^using the mirrors known when KindleFetch was written"))
+            assert.is_truthy(helper.logged("warn", "^using the mirrors known when Kindle Fetch was written"))
         end)
 
         it("can have the one that answered tried first, and those that failed removed", function()
@@ -425,8 +432,44 @@ describe("UrlApi", function()
 
             UrlApi:preferZlibUrl("https://1lib.example")
             UrlApi:deleteZlibUrl("https://z-lib.example")
-            assert.are.same({ "https://1lib.example", "https://z-library.example" }, UrlApi:getZlibUrls())
+            assert.are.same(
+                { "https://1lib.example", "https://z-lib.sk", "https://z-library.example" },
+                UrlApi:getZlibUrls()
+            )
             assert.are.equal(2, #http.requests)
+        end)
+    end)
+
+    describe("another site answering", function()
+        local MIRROR = "https://libgen.vg/index.php?req=dune"
+        local LOGIN = "<!DOCTYPE html><html><body>Welcome <form>Room number</form></body></html>"
+
+        it("is a redirect to one, or a page asking for something that doesn't name the site", function()
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, LOGIN, 200, "http://hotspot.hotel/login?to=libgen.vg"))
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, "Gone", 404, "https://casino.example/"))
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, LOGIN, 200, MIRROR))
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, LOGIN, 200))
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, "<html>Log in</html>", 511))
+            assert.is_true(
+                UrlApi.isAnotherSites(
+                    MIRROR,
+                    '<html><meta http-equiv="refresh" content="0;url=http://a.b"></html>',
+                    200
+                )
+            )
+            -- KOReader's own HTTP, which doesn't say where to
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, "moved", 302))
+            assert.is_true(UrlApi.isAnotherSites(MIRROR, nil, 302))
+        end)
+
+        it("isn't one of a site's addresses redirecting to another, an error, or the site's page changing", function()
+            assert.is_false(UrlApi.isAnotherSites(MIRROR, LOGIN, 502, MIRROR))
+            assert.is_false(UrlApi.isAnotherSites(MIRROR, nil, nil))
+            assert.is_false(UrlApi.isAnotherSites(MIRROR, "<html>Welcome</html>", 200, MIRROR))
+            assert.is_false(UrlApi.isAnotherSites(MIRROR, "<html><form>LibGen</form></html>", 200, MIRROR))
+            assert.is_false(UrlApi.isAnotherSites(MIRROR, "{}", 200, "http://libgen.li/index.php"))
+            assert.is_false(UrlApi.isAnotherSites("https://z-lib.sk/eapi", "{}", 200, "https://z-library.sk/eapi"))
+            assert.is_false(UrlApi.isAnotherSites("https://archive.org/a", "{}", 200, "https://www.archive.org/a"))
         end)
     end)
 end)

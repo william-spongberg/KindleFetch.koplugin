@@ -4,6 +4,7 @@ local Size = require("ui/size")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
 local CenterContainer = require("ui/widget/container/centercontainer")
+local LeftContainer = require("ui/widget/container/leftcontainer")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local VerticalGroup = require("ui/widget/verticalgroup")
@@ -11,25 +12,39 @@ local HorizontalGroup = require("ui/widget/horizontalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local TextBoxWidget = require("ui/widget/textboxwidget")
+local BD = require("ui/bidi")
 local ImageWidget = require("ui/widget/imagewidget")
 local Blitbuffer = require("ffi/blitbuffer")
 local UIManager = require("ui/uimanager")
 local StringUtil = require("util.stringutil")
-local Screen = require("device").screen
+local Device = require("device")
+local Event = require("ui/event")
+local Screen = Device.screen
 local TextWidget = require("ui/widget/textwidget")
 local CoverCache = require("cache.covercache")
 local CoverPlaceholder = require("ui.coverplaceholder")
+local partlyBold = require("ui.partlybold")
 local KindleFetchSettings = require("settings.settings")
 local LogUtil = require("util.logutil")
 local Guard = require("util.guard")
 local _ = require("gettext")
 
--- constants
-local COVER_SIZE = Screen:scaleBySize(100)
+-- the least room each row takes up, which is enough for a book's text with its details on two lines
+local MIN_ROW_HEIGHT = Screen:scaleBySize(100)
 
 -- its year, language, type, format and size, and the site it was found on, where given
 local function formatBookDetails(book, site)
     return StringUtil.joinDetails(book.year, book.language, book.book_type, book.file_type, book.file_size, site)
+end
+
+-- a title that's too wide for one line of width cut short, though not of a volume's number (see StringUtil.cutTitle)
+local function cutTitle(title, face, width)
+    return StringUtil.cutTitle(title, function(text)
+        local widget = TextWidget:new { face = face, text = BD.auto(text), bold = true }
+        local fits = widget:getSize().w <= width
+        widget:free()
+        return fits
+    end, true)
 end
 
 local BookMenuItem = InputContainer:extend {}
@@ -67,6 +82,16 @@ function BookMenuItem:onTapSelect(arg, ges)
     return true
 end
 
+-- a border around the row the arrow keys are on, as KOReader draws a line under it in its own menus (see FocusManager)
+function BookMenuItem:onFocus()
+    self[1].inner_bordersize = Size.border.window
+    return true
+end
+function BookMenuItem:onUnfocus()
+    self[1].inner_bordersize = 0
+    return true
+end
+
 -- optional is_downloaded says if a book's downloaded already, and source_name its site, where books are from several
 local BookMenu = Menu:extend {}
 
@@ -85,36 +110,40 @@ function BookMenu:onMenuSelect(entry)
     return true
 end
 
-function BookMenu:createBookItemWidget(book)
+-- a book's row, and whether its cover is yet to arrive
+function BookMenu:createBookItemWidget(book, row_height)
+    local cover_height = row_height - 2 * Size.padding.small
+    local cover_width = math.floor(cover_height * 2 / 3)
     -- cover image, a placeholder while it downloads, or nothing if there isn't one or covers are turned off
     local cover_widget
+    local cover_awaited = false
     local show_covers = KindleFetchSettings:getShowBookCovers()
     if show_covers and CoverCache:cacheExists(book.id) then
         cover_widget = ImageWidget:new {
             file = CoverCache:get(book.id),
-            width = COVER_SIZE,
-            height = COVER_SIZE,
+            width = cover_width,
+            height = cover_height,
             scale_factor = 0,
             alpha = true,
         }
     elseif show_covers and CoverCache:isComing(book) then
-        cover_widget = CoverPlaceholder.new(math.floor(COVER_SIZE * 2 / 3), COVER_SIZE)
-        -- so the page is drawn again once its cover arrives
-        self.awaited_covers = self.awaited_covers or {}
-        self.awaited_covers[book.id] = book
+        cover_widget = CoverPlaceholder.new(cover_width, cover_height)
+        cover_awaited = true
     end
 
     -- the room there is for text beside the cover
     local text_width = (self.inner_dimen or self.dimen).w - 2 * Size.padding.default - Size.padding.large
     if cover_widget then
-        text_width = text_width - math.floor(COVER_SIZE * 2 / 3)
+        text_width = text_width - cover_width
     end
 
-    -- title, on one line, ending in an ellipsis if there isn't room for it all
+    -- title, on one line, ending in an ellipsis if there isn't room for it all (and read in its own direction, rather
+    -- than that of KOReader's language)
+    local title_face = Font:getFace("cfont", 18)
     local title_widget = TextWidget:new {
         max_width = text_width,
-        face = Font:getFace("cfont", 18),
-        text = book.display_title or "",
+        face = title_face,
+        text = BD.auto(cutTitle(book.display_title or "", title_face, text_width)),
         bold = true,
     }
 
@@ -122,21 +151,15 @@ function BookMenu:createBookItemWidget(book)
     local author_widget = TextWidget:new {
         max_width = text_width,
         face = Font:getFace("cfont", 15),
-        text = book.authors or "",
+        text = BD.auto(book.authors or ""),
         fgcolor = Blitbuffer.COLOR_BLACK,
     }
 
     -- book details (year, language, type, format, size), then Downloaded in bold where it is (see is_downloaded)
     local details = formatBookDetails(book, self.source_name and self.source_name(book))
+    details = details ~= "" and BD.auto(details) or ""
     if self.is_downloaded and self.is_downloaded(book) then
-        details = string.format(
-            "%s%s%s%s%s",
-            TextBoxWidget.PTF_HEADER,
-            details ~= "" and details .. " · " or "",
-            TextBoxWidget.PTF_BOLD_START,
-            _("Downloaded"),
-            TextBoxWidget.PTF_BOLD_END
-        )
+        details = partlyBold(details ~= "" and details .. " · " or "", _("Downloaded"), "")
     end
     -- wrapping in the room beside the cover, rather than running off the edge of the screen
     local details_widget = TextBoxWidget:new {
@@ -161,39 +184,45 @@ function BookMenu:createBookItemWidget(book)
     }
 
     -- combine cover and content horizontally
-    local book_item
+    local book_item = HorizontalGroup:new {
+        HorizontalSpan:new {
+            width = cover_widget and Size.padding.default or Size.padding.default + Size.padding.large,
+        },
+    }
     if cover_widget then
-        book_item = HorizontalGroup:new {
+        table.insert(
+            book_item,
             CenterContainer:new {
                 dimen = Geom:new {
-                    w = COVER_SIZE * 2 / 3,
-                    h = COVER_SIZE,
+                    w = cover_width,
+                    h = cover_height,
                 },
                 cover_widget,
-            },
+            }
+        )
+        table.insert(
+            book_item,
             HorizontalSpan:new {
                 width = Size.padding.large,
-            },
-            content_group,
-        }
-    else
-        book_item = HorizontalGroup:new {
-            HorizontalSpan:new {
-                width = Size.padding.large,
-            },
-            content_group,
-        }
+            }
+        )
     end
+    table.insert(book_item, content_group)
 
-    -- wrap in frame
-    local framed_item = FrameContainer:new {
+    -- wrap in frame, as tall as the row
+    return FrameContainer:new {
         background = Blitbuffer.COLOR_WHITE,
         bordersize = 0,
-        padding = Size.padding.default,
-        book_item,
-    }
-
-    return framed_item
+        padding = 0,
+        LeftContainer:new {
+            dimen = Geom:new {
+                w = (self.inner_dimen or self.dimen).w,
+                h = row_height,
+            },
+            book_item,
+        },
+    },
+        cover_awaited
 end
 
 function BookMenu:onGotoPage(page)
@@ -208,8 +237,8 @@ function BookMenu:onGotoPage(page)
     return result
 end
 
-function BookMenu:getNumberBooksPerPage()
-    return math.floor(self.available_height / (COVER_SIZE * 5 / 4))
+function BookMenu:getRowsPerPage()
+    return math.max(1, math.floor(self.available_height / MIN_ROW_HEIGHT))
 end
 
 function BookMenu:setupItemHeights()
@@ -220,15 +249,17 @@ function BookMenu:setupItemHeights()
 
     self.page_items = {}
     local items = {}
-    local items_per_page = self:getNumberBooksPerPage()
+    local rows_per_page = self:getRowsPerPage()
+    -- filling the page, rather than leaving a blank strip beneath them
+    local row_height = math.floor(self.available_height / rows_per_page)
 
     for i = 1, #self.item_table do
         local item = self.item_table[i]
-        item.height = COVER_SIZE
+        item.height = row_height
 
         table.insert(items, i)
 
-        if #items > items_per_page then
+        if #items == rows_per_page then
             table.insert(self.page_items, items)
             items = {}
         end
@@ -242,7 +273,6 @@ end
 
 function BookMenu:updateItems(select_number, no_recalculate_dimen)
     local old_dimen = self.dimen and self.dimen:copy()
-    self.awaited_covers = {}
     self.layout = {}
     self.item_group:clear()
     self.page_info:resetLayout()
@@ -269,23 +299,25 @@ function BookMenu:updateItems(select_number, no_recalculate_dimen)
             select_number = idx
         end
 
-        local item_widget
+        local item_widget, cover_awaited
         if item.book then
-            item_widget = self:createBookItemWidget(item.book)
+            item_widget, cover_awaited = self:createBookItemWidget(item.book, item.height)
         elseif item.text then
             local text_widget = TextWidget:new {
                 text = item.text,
                 face = Font:getFace("cfont", 20),
                 bold = true,
+                max_width = self.inner_dimen.w - 2 * Size.padding.large,
             }
 
             item_widget = FrameContainer:new {
                 background = Blitbuffer.COLOR_WHITE,
                 bordersize = 0,
+                padding = 0,
                 CenterContainer:new {
                     dimen = Geom:new {
-                        w = self.dimen.w,
-                        h = item.height - 2 * Size.padding.default,
+                        w = self.inner_dimen.w,
+                        h = item.height,
                     },
                     text_widget,
                 },
@@ -296,6 +328,8 @@ function BookMenu:updateItems(select_number, no_recalculate_dimen)
             local menu_item = BookMenuItem:new {
                 menu = self,
                 entry = item,
+                -- so it's drawn again once that arrives
+                cover_awaited = cover_awaited,
                 dimen = Geom:new {
                     w = self.inner_dimen.w,
                     h = item.height,
@@ -307,6 +341,10 @@ function BookMenu:updateItems(select_number, no_recalculate_dimen)
         end
     end
 
+    -- (as KOReader moves keys to a book without the title bar's second button hearing of it, which stayed black)
+    if Device:hasDPad() and self.title_bar and self.title_bar.right_button then
+        self.title_bar.right_button:handleEvent(Event:new("Unfocus"))
+    end
     self:updatePageInfo(select_number)
     self:mergeTitleBarIntoLayout()
 
@@ -318,9 +356,9 @@ end
 
 -- the books on a page whose covers are yet to be downloaded
 function BookMenu:booksWithoutCovers(page)
-    local items_per_page = self:getNumberBooksPerPage() + 1
-    local start_idx = (page - 1) * items_per_page + 1
-    local end_idx = math.min(start_idx + items_per_page - 1, #self.item_table)
+    local rows_per_page = self:getRowsPerPage()
+    local start_idx = (page - 1) * rows_per_page + 1
+    local end_idx = math.min(start_idx + rows_per_page - 1, #self.item_table)
 
     local books = {}
     for idx = start_idx, end_idx do
@@ -333,7 +371,7 @@ function BookMenu:booksWithoutCovers(page)
 end
 
 function BookMenu:loadCoversForPage(current_page)
-    local items_per_page = self:getNumberBooksPerPage() + 1
+    local rows_per_page = self:getRowsPerPage()
 
     -- once this page has its covers, get the next page's, so they're there by the time it's turned to
     local function loadNextPage()
@@ -344,7 +382,7 @@ function BookMenu:loadCoversForPage(current_page)
         local next_books = self:booksWithoutCovers(current_page + 1)
         if #next_books > 0 then
             LogUtil.debug("downloading", #next_books, "covers for the next page")
-            CoverCache:downloadMultiple(next_books, items_per_page)
+            CoverCache:downloadMultiple(next_books, rows_per_page)
         end
     end
 
@@ -352,7 +390,7 @@ function BookMenu:loadCoversForPage(current_page)
     if #books_to_download > 0 then
         -- download all at once in parallel, in the background
         LogUtil.debug("downloading", #books_to_download, "covers in parallel")
-        if CoverCache:downloadMultiple(books_to_download, items_per_page, loadNextPage) then
+        if CoverCache:downloadMultiple(books_to_download, rows_per_page, loadNextPage) then
             return
         end
     end
@@ -365,13 +403,22 @@ function BookMenu:onCloseWidget()
     return Menu.onCloseWidget(self)
 end
 
--- redraw as this page's covers arrive or are given up on, not for other pages'; errors are only logged (see Guard)
+-- redraw only the rows whose covers have arrived or been given up on, not the page; errors are only logged (see Guard)
 BookMenu.onKindleFetchCoversDownloaded = Guard.wrap("showing the covers that arrived", function(self)
-    for __, book in pairs(self.awaited_covers or {}) do
-        if not CoverCache:isComing(book) then
-            self:updateItems()
-            return
+    local redrawn
+    for __, row in ipairs(self.item_group) do
+        if row.cover_awaited and not CoverCache:isComing(row.entry.book) then
+            local focus_border = row[1].inner_bordersize
+            row[1]:free()
+            row[1], row.cover_awaited = self:createBookItemWidget(row.entry.book, row.entry.height)
+            row[1].inner_bordersize = focus_border
+            redrawn = redrawn and redrawn:combine(row.dimen) or row.dimen
         end
+    end
+    if redrawn then
+        UIManager:setDirty(self.show_parent, function()
+            return "ui", redrawn
+        end)
     end
 end, Guard.quiet)
 

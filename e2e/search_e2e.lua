@@ -8,12 +8,15 @@ describe("Searching", function()
 
         local menu = H.search(H.SEARCH_QUERY)
         assert(#H.books(menu) > 0, "no books found")
-        -- and trying the one that couldn't be found after the others, as it may only not have been for a moment
+        -- and trying the one that couldn't be found after one that worked, as it may only not have been for a moment
         local mirrors = require("api.urlapi"):getLibgenUrls()
-        for _, mirror in ipairs(mirrors) do
+        local place
+        for i, mirror in ipairs(mirrors) do
             assert(mirror ~= broken[2], broken[2] .. " is still one of the mirrors")
+            place = mirror == broken[1] and i or place
         end
-        H.eq(broken[1], mirrors[#mirrors], "last mirror")
+        assert(place, broken[1] .. " isn't one of the mirrors any more")
+        assert(place > 1, broken[1] .. " is still the first mirror tried")
     end)
 
     it("finds books on Library Genesis", function()
@@ -34,7 +37,7 @@ describe("Searching", function()
         end
         H.eq("Load more", menu.item_table[#menu.item_table].text, "last entry")
         -- what was searched for and how many books there are so far, above them
-        H.eq(H.SEARCH_QUERY .. " · " .. #books .. "+ books", menu.title, "title")
+        H.eq(H.SEARCH_QUERY .. " · " .. #books .. "+ books", H.plain(menu.title), "title")
     end)
 
     -- KOReader carries on while Library Genesis answers, rather than being held up until it has
@@ -86,17 +89,15 @@ describe("Searching", function()
             local explanation = H.waitFor("the explanation", 180, function()
                 assert(not H.errorShown(), H.errorShown())
                 assert(not (plugin.books_menu and H.isShown(plugin.books_menu)), "found books as tif files")
-                return H.messageSaying("but none in the languages and file types chosen")
+                return H.messageSaying("but none in the languages and file types you've chosen")
             end)
             assert(explanation:find("Library Genesis listed %d+ results"), explanation)
             H.shot("search-other-file-types")
 
             -- which is where to change what's shown
-            H.tapButton("Settings")
-            H.waitFor("the settings", 10, function()
-                return H.find(function(widget)
-                    return type(widget.text) == "string" and widget.text:find("Preferred File Types", 1, true)
-                end)
+            H.tapButton("File types…")
+            H.waitFor("the file types", 10, function()
+                return H.windows()[1].title == "Preferred File Types"
             end)
         end)
         Settings:setPreferredFileTypes(file_types)

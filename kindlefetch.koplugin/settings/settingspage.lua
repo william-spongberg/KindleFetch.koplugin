@@ -1,28 +1,32 @@
 local KindleFetchSettings = require("settings.settings")
 local UIManager = require("ui/uimanager")
+local BD = require("ui/bidi")
 local ConfirmBox = require("ui/widget/confirmbox")
 local DownloadMgr = require("ui/downloadmgr")
 local Menu = require("ui/widget/menu")
+local Font = require("ui/font")
+local RenderText = require("ui/rendertext")
 local Screen = require("device").screen
 local NotifyUtil = require("util.notifyutil")
 local SearchCache = require("cache.searchcache")
 local UrlCache = require("cache.urlcache")
 local CoverCache = require("cache.covercache")
+local BookMenu = require("ui.bookmenu")
 local ZlibAccount = require("api.zlibaccount")
 local ZlibLogin = require("ui.zliblogin")
 local LibrarySettings = require("ui.librarysettings")
+local FullScreenMenu = require("ui.fullscreenmenu")
+local SecondTap = require("ui.secondtap")
 local InputDialog = require("ui/widget/inputdialog")
 local NetworkMgr = require("ui/network/manager")
 local LogUtil = require("util.logutil")
 local ProxyUtil = require("util.proxyutil")
 local CurlVersion = require("util.curlversion")
 local StringUtil = require("util.stringutil")
-local PathUtil = require("util.pathutil")
-local Diagnostics = require("ui.diagnostics")
-local Rollback = require("updater.rollback")
+local InstalledVersion = require("updater.installedversion")
+local PluginUpdater = require("updater.pluginupdater")
 local T = require("ffi/util").template
 local _ = require("gettext")
-local N_ = _.ngettext
 
 local SettingsPage = {}
 
@@ -34,7 +38,25 @@ local function saved(ok, err)
 end
 
 local function formatDays(days)
-    return T(N_("1 day", "%1 days", days), days)
+    return T(StringUtil.plural("1 day", "%1 days", days), days)
+end
+
+-- what Show Book Covers does where the results can't have them (see BookMenu.isSupported)
+local COVERS_IN_PROMPT =
+    _("Covers only show once a book is chosen, as showing them in the results needs KOReader v2024.11 or newer.")
+
+-- what's shown on the right in a menu, cut short as KOReader's would leave no room for the label beside it
+local function fitValue(text)
+    local per_page = G_reader_settings:readSetting("items_per_page") or 14
+    local font_size = G_reader_settings:readSetting("items_font_size") or Menu.getItemFontSize(per_page)
+    -- (in the font the menu shows it in)
+    local face = Font:getFace("infont", font_size - 4)
+    local fits = RenderText:getSubTextByWidth(text, face, math.floor(Screen:getWidth() / 2))
+    return fits == text and text or fits .. "…"
+end
+
+local function formatTicked(is_ticked)
+    return is_ticked and "☑" or "☐"
 end
 
 -- the most of a folder's path that's shown, which is about as much as fits beside its label
@@ -56,28 +78,23 @@ function SettingsPage.shortenFolder(path)
     return "…" .. shortened
 end
 
--- the names of the chosen choices (each with its text and the code it's saved as), or All when every one is
+-- the names of the chosen choices (each with its text and the code it's saved as), All, or All but the rest if shorter
 local function describeChosen(choices, chosen)
     local is_chosen = {}
     for __, code in ipairs(chosen) do
         is_chosen[code] = true
     end
-    local names = {}
-    for __, choice in ipairs(choices) do
-        if choice.code and is_chosen[choice.code] then
-            table.insert(names, choice.text)
-        end
-    end
-    local available = 0
+    local names, others = {}, {}
     for __, choice in ipairs(choices) do
         if choice.code then
-            available = available + 1
+            table.insert(is_chosen[choice.code] and names or others, choice.text)
         end
     end
-    if #names == available then
+    if #others == 0 then
         return _("All")
     end
-    return table.concat(names, ", ")
+    local named, all_but = table.concat(names, ", "), T(_("All but %1"), table.concat(others, ", "))
+    return #all_but < #named and all_but or named
 end
 
 -- the file types that can be chosen, under a heading for each kind
@@ -122,91 +139,102 @@ end
 
 -- a menu that fills the screen (from the settings, or the results, see changeLanguages)
 function SettingsPage:newMenu(title, item_table, onClose)
-    local size = Screen:getSize()
-    return Menu:new {
+    return FullScreenMenu.new(Menu, {
         title = title,
         item_table = item_table,
-        covers_fullscreen = true,
-        is_borderless = true,
-        -- with square corners: rounded ones aren't painted, and show what was on screen before
-        is_popout = false,
-        width = size.w,
-        height = size.h,
         onClose = onClose,
-    }
+        -- say what a setting does, on a long press
+        onMenuHold = function(_menu, item)
+            if item.help_text then
+                NotifyUtil.message(item.help_text)
+            end
+            return true
+        end,
+    })
 end
 
 function SettingsPage:settingsItems()
     local this = self
-    local show_book_covers = KindleFetchSettings:getShowBookCovers()
-    local download_dir = KindleFetchSettings:getDownloadDir()
-    local languages = KindleFetchSettings:getPreferredLanguages()
-    local file_types = KindleFetchSettings:getPreferredFileTypes()
-    local book_types = KindleFetchSettings:getPreferredBookTypes()
-    local check_for_updates = KindleFetchSettings:getCheckForUpdates()
+    local languages =
+        describeChosen(KindleFetchSettings:getAvailableLanguages(), KindleFetchSettings:getPreferredLanguages())
+    local file_types = describeChosen(fileTypeChoices(), KindleFetchSettings:getPreferredFileTypes())
+    local book_types =
+        describeChosen(KindleFetchSettings:getAvailableBookTypes(), KindleFetchSettings:getPreferredBookTypes())
     local search_cache_days = KindleFetchSettings:getSearchCacheExpiryDays()
-    local mirror_cache_days = KindleFetchSettings:getMirrorCacheExpiryDays()
-    local proxy = ProxyUtil.get()
-    local encrypted_dns = KindleFetchSettings:getEncryptedDns()
 
-    local items = {
+    local missing_dir = KindleFetchSettings:getMissingDownloadDir()
+
+    return {
         {
-            text = T(_("Show Book Covers: %1"), show_book_covers and "☑" or "☐"),
-            callback = function()
-                this:changeBookCoverVisibility()
-            end,
-        },
-        {
-            text = T(_("Download Folder: %1"), SettingsPage.shortenFolder(download_dir)),
-            callback = function()
-                this:changeDownloadFolder()
-            end,
-        },
-        {
-            text = T(_("Z-Library Account: %1"), ZlibAccount:getEmail() or _("Not logged in")),
-            callback = function()
-                this:changeZlibAccount()
-            end,
-        },
-        {
-            -- such as Calibre's content server (see LibrarySettings)
-            text = T(_("Your Libraries: %1"), LibrarySettings.describe()),
-            callback = function()
-                this:changeLibraries()
-            end,
-        },
-        {
-            text = T(
-                _("Preferred Languages: %1"),
-                describeChosen(KindleFetchSettings:getAvailableLanguages(), languages)
-            ),
+            text = _("Preferred Languages"),
+            mandatory = fitValue(languages),
+            help_text = _("The languages to look for books in. Books that don't say theirs are shown too."),
             callback = function()
                 this:changeLanguages()
             end,
         },
         {
-            text = T(_("Preferred File Types: %1"), describeChosen(fileTypeChoices(), file_types)),
+            text = _("Preferred File Types"),
+            mandatory = fitValue(file_types),
+            help_text = _("The types of file to look for, such as epub. Books only in other types aren't shown."),
             callback = function()
                 this:changeFileTypes()
             end,
         },
         {
-            text = T(
-                _("Preferred Book Types: %1"),
-                describeChosen(KindleFetchSettings:getAvailableBookTypes(), book_types)
-            ),
+            text = _("Preferred Book Types"),
+            mandatory = fitValue(book_types),
+            help_text = _("The kinds of book to look for on Library Genesis, the only site that tells them apart."),
             callback = function()
                 this:changeBookTypes()
             end,
         },
         {
-            text = T(_("Check for Updates Automatically: %1"), check_for_updates and "☑" or "☐"),
+            text = _("Show Book Covers"),
+            mandatory = formatTicked(KindleFetchSettings:getShowBookCovers()),
+            help_text = BookMenu.isSupported() and _(
+                "Show covers beside the books found. Turn this off to download less."
+            ) or COVERS_IN_PROMPT,
             callback = function()
-                this:changeCheckForUpdates()
+                this:changeBookCoverVisibility()
             end,
         },
         {
-            text = T(_("Keep Searches For: %1"), formatDays(search_cache_days)),
+            -- such as Calibre's content server (see LibrarySettings)
+            text = _("Your Libraries"),
+            mandatory = fitValue(LibrarySettings.describe()),
+            help_text = _("Your own books to search as well, from Calibre, Calibre-Web or any other OPDS catalogue."),
+            callback = function()
+                this:changeLibraries()
+            end,
+        },
+        {
+            text = _("Z-Library Account"),
+            mandatory = fitValue(ZlibAccount:getEmail() or _("Not logged in")),
+            help_text = _("Z-Library can only be searched with an account, which it limits to some downloads a day."),
+            callback = function()
+                this:changeZlibAccount()
+            end,
+        },
+        {
+            text = _("Download Folder"),
+            mandatory = missing_dir and fitValue(T(_("Not found: %1"), SettingsPage.shortenFolder(missing_dir)))
+                or BD.dirpath(fitValue(SettingsPage.shortenFolder(KindleFetchSettings:getDownloadDir()))),
+            help_text = missing_dir
+                    and T(
+                        _("%1 can't be found, so books go to %2 until it is. If it's on an SD card, check it's in."),
+                        BD.dirpath(missing_dir),
+                        BD.dirpath(KindleFetchSettings:getDownloadDir())
+                    )
+                or _("Where the books you download are saved."),
+            callback = function()
+                this:changeDownloadFolder()
+            end,
+        },
+        {
+            text = _("Keep Searches For"),
+            mandatory = formatDays(search_cache_days),
+            help_text = _("How long a search is saved, to show again straight away, even without a connection."),
             callback = function()
                 this:changeCacheExpiry(_("Keep Searches For"), search_cache_days, function(days)
                     saved(KindleFetchSettings:setSearchCacheExpiryDays(days))
@@ -214,72 +242,89 @@ function SettingsPage:settingsItems()
             end,
         },
         {
-            text = T(_("Keep Mirrors For: %1"), formatDays(mirror_cache_days)),
+            text = _("Clear Cache"),
+            help_text = _("Forget the searches, covers and mirrors saved. Your books and settings are kept."),
+            callback = function()
+                this:clearCache()
+            end,
+        },
+        {
+            text = _("Check for Updates Automatically"),
+            mandatory = formatTicked(KindleFetchSettings:getCheckForUpdates()),
+            help_text = _("Look for a new version once a day. Nothing is installed without asking you."),
+            callback = function()
+                this:changeCheckForUpdates()
+            end,
+        },
+        {
+            text = _("Choose Version"),
+            mandatory = fitValue(
+                InstalledVersion.waiting() and T(_("v%1 after a restart"), InstalledVersion.waiting())
+                    or "v" .. (InstalledVersion.running or "?")
+            ),
+            help_text = _(
+                "Install any version of Kindle Fetch, such as an older one that works better for you. It then stops "
+                    .. "checking for updates automatically, to stay on the one you chose."
+            ),
+            callback = function()
+                PluginUpdater.chooseVersion(function()
+                    this:refresh()
+                end)
+            end,
+        },
+        {
+            text = _("Advanced"),
+            help_text = _("How Kindle Fetch reaches the sites, which only some networks need changed."),
+            callback = function()
+                this.advanced_menu = this:newMenu(_("Advanced"), this:advancedItems())
+                UIManager:show(this.advanced_menu)
+            end,
+        },
+    }
+end
+
+-- the settings for the network, which few need
+function SettingsPage:advancedItems()
+    local this = self
+    local proxy = ProxyUtil.get()
+    local encrypted_dns = KindleFetchSettings:getEncryptedDns()
+    -- (see CurlUtil.applyEncryptedDns), which can be turned off whether or not curl can look names up with it
+    local can_change_dns = encrypted_dns or CurlVersion.canUseEncryptedDns()
+    local mirror_cache_days = KindleFetchSettings:getMirrorCacheExpiryDays()
+
+    return {
+        {
+            text = _("Encrypted DNS"),
+            mandatory = formatTicked(encrypted_dns),
+            help_text = _(
+                "Look sites up with Cloudflare, as your network may be blocking them. Needs curl 7.62 or newer."
+            ),
+            select_enabled = can_change_dns,
+            dim = not can_change_dns,
+            callback = function()
+                this:changeEncryptedDns()
+            end,
+        },
+        {
+            -- KOReader's, which Kindle Fetch goes through for everything (see ProxyUtil)
+            text = _("HTTP Proxy"),
+            mandatory = fitValue(proxy and ProxyUtil.describe(proxy) or _("Off")),
+            help_text = _("Reach every site through a proxy. The rest of KOReader goes through it too."),
+            callback = function()
+                this:changeProxy()
+            end,
+        },
+        {
+            text = _("Keep Mirrors For"),
+            mandatory = formatDays(mirror_cache_days),
+            help_text = _("How long the addresses found for a site are used before looking for new ones."),
             callback = function()
                 this:changeCacheExpiry(_("Keep Mirrors For"), mirror_cache_days, function(days)
                     saved(KindleFetchSettings:setMirrorCacheExpiryDays(days))
                 end)
             end,
         },
-        {
-            -- KOReader's, which Kindle Fetch goes through for everything (see ProxyUtil)
-            text = T(_("HTTP Proxy: %1"), proxy and ProxyUtil.describe(proxy) or _("Off")),
-            callback = function()
-                this:changeProxy()
-            end,
-        },
-        {
-            -- (see CurlUtil.applyEncryptedDns), which can be turned off whether or not curl can look names up with it
-            text = T(_("Encrypted DNS: %1"), encrypted_dns and "☑" or "☐"),
-            enabled = encrypted_dns or CurlVersion.canUseEncryptedDns(),
-            callback = function()
-                this:changeEncryptedDns()
-            end,
-        },
-        {
-            text = _("Clear Cache"),
-            callback = function()
-                this:clearCache()
-            end,
-        },
     }
-
-    -- the version installed before the last update, while it's kept, in case this one doesn't work on this device
-    local previous_version = Rollback.previousVersion(PathUtil.getPluginPath())
-    if previous_version then
-        table.insert(items, {
-            text = T(_("Go back to v%1"), previous_version),
-            callback = function()
-                this:goBack(previous_version)
-            end,
-        })
-    end
-    return items
-end
-
--- go back to the version installed before the last update (see Rollback), once KOReader has restarted
-function SettingsPage:goBack(previous_version)
-    local current_version = Diagnostics.version() or "?"
-    UIManager:show(ConfirmBox:new {
-        text = T(
-            _("Go back to Kindle Fetch v%1? v%2, the version installed now, is kept to go forward to again."),
-            previous_version,
-            current_version
-        ),
-        ok_text = _("Go back"),
-        ok_callback = function()
-            local ok, err = Rollback.goBack(PathUtil.getPluginPath())
-            if not ok then
-                NotifyUtil.error(T(_("Going back failed: %1"), err))
-                return
-            end
-            -- so it isn't offered again every day, only when asked to check for updates
-            KindleFetchSettings:setSkippedVersion(current_version)
-            UIManager:askForRestart(
-                T(_("Kindle Fetch has gone back to v%1, which KOReader will use once it restarts."), previous_version)
-            )
-        end,
-    })
 end
 
 function SettingsPage:showSettings()
@@ -289,14 +334,21 @@ end
 
 -- update the open menu in place, on its page, as reopening it flashes the screen twice (nothing once it has closed)
 function SettingsPage:refresh()
-    if self.menu and UIManager:isWidgetShown(self.menu) then
+    -- (the advanced settings aren't in those underneath)
+    if self.advanced_menu and UIManager:isWidgetShown(self.advanced_menu) then
+        self.advanced_menu:switchItemTable(nil, self:advancedItems(), -1)
+    elseif self.menu and UIManager:isWidgetShown(self.menu) then
         self.menu:switchItemTable(nil, self:settingsItems(), -1)
     end
 end
 
 function SettingsPage:changeBookCoverVisibility()
-    saved(KindleFetchSettings:setShowBookCovers(not KindleFetchSettings:getShowBookCovers()))
+    local is_on = not KindleFetchSettings:getShowBookCovers()
+    saved(KindleFetchSettings:setShowBookCovers(is_on))
     self:refresh()
+    if is_on and not BookMenu.isSupported() then
+        NotifyUtil.info(COVERS_IN_PROMPT)
+    end
 end
 
 function SettingsPage:changeCacheExpiry(title, current_days, save)
@@ -316,7 +368,26 @@ function SettingsPage:changeCacheExpiry(title, current_days, save)
     end
 
     menu = self:newMenu(title, items)
-    UIManager:show(menu)
+    SecondTap.show(menu)
+end
+
+-- what's wrong with a proxy's address, or nil where KOReader and curl can both go through it: an http one with a port
+local function proxyProblem(address)
+    local scheme, rest = address:match("^(%a[%w+.-]*)://(.*)$")
+    if scheme and scheme:lower() ~= "http" then
+        return _("Only a proxy whose address starts with http:// can be used, e.g. http://proxy.example:8080")
+    end
+    -- (after who it's logged into as)
+    local server = (rest or ""):gsub("^[^/]*@", ""):match("^([^/]*)/?$")
+    if not server or not server:find("^[^:]") then
+        return _("Enter the proxy's address, e.g. http://proxy.example:8080")
+    end
+    local host, port = server:match("^(.+):(%d+)$")
+    port = tonumber(port)
+    -- (one with colons in it is an IPv6 address, in brackets)
+    if not port or port < 1 or port > 65535 or not (host:find("^[^%s:]+$") or host:find("^%[[%x:.]+%]$")) then
+        return _("End the proxy's address with its port, from 1 to 65535, e.g. http://proxy.example:8080")
+    end
 end
 
 -- set or turn off KOReader's HTTP proxy, as its network settings do, which Kindle Fetch goes through (see ProxyUtil)
@@ -328,6 +399,8 @@ function SettingsPage:changeProxy()
         description = _("Kindle Fetch and KOReader go through it, as set in KOReader's network settings too."),
         input = G_reader_settings:readSetting("http_proxy") or "http://",
         input_hint = "http://proxy.example:8080",
+        -- (an address isn't read from the right, in Arabic either)
+        para_direction_rtl = false,
         buttons = {
             {
                 {
@@ -352,8 +425,9 @@ function SettingsPage:changeProxy()
                     is_enter_default = true,
                     callback = function()
                         local proxy = StringUtil.trim(dialog:getInputText())
-                        if not proxy:find("^%a[%w+.-]*://[^%s/]+") then
-                            NotifyUtil.info(_("Enter the proxy's address, e.g. http://proxy.example:8080"))
+                        local problem = proxyProblem(proxy)
+                        if problem then
+                            NotifyUtil.info(problem)
                             return
                         end
                         UIManager:close(dialog)
@@ -366,7 +440,7 @@ function SettingsPage:changeProxy()
             },
         },
     }
-    UIManager:show(dialog)
+    SecondTap.show(dialog)
     dialog:onShowKeyboard()
 end
 
@@ -390,11 +464,11 @@ function SettingsPage:changeZlibAccount()
         return
     end
 
-    UIManager:show(ConfirmBox:new {
+    SecondTap.show(ConfirmBox:new {
         text = T(_("Log out of Z-Library (%1)?"), ZlibAccount:getEmail()),
         ok_text = _("Log out"),
         ok_callback = function()
-            ZlibAccount:logout()
+            saved(ZlibAccount:logout())
             this:refresh()
         end,
     })
@@ -414,44 +488,96 @@ function SettingsPage:changeDownloadFolder()
     local this = self
 
     DownloadMgr:new {
-        title = _("Choose download directory"),
+        title = _("Choose download folder"),
         onConfirm = function(dir)
             local ok, err = KindleFetchSettings:setDownloadDir(dir)
             if ok then
                 this:refresh()
             else
-                NotifyUtil.error(T(_("Books can't be downloaded to %1: %2"), dir, err))
+                NotifyUtil.error(T(_("Books can't be downloaded to %1: %2"), BD.dirpath(dir), err))
             end
         end,
     }:chooseDir()
 end
 
 -- a menu of choices to tick, saved on closing, kept open while none are or save returns false, then on_closed(changed)
-function SettingsPage:tickSeveral(title, choices, ticked, save, none_text, on_closed)
+function SettingsPage:tickSeveral(title, choices, ticked, save, none_text, on_closed, ticked_first)
     local this = self
     local selected = {}
     for __, code in ipairs(ticked) do
         selected[code] = true
     end
 
+    -- the codes of every choice, and of those under each heading
+    local codes, under, heading = {}, {}, nil
+    for __, choice in ipairs(choices) do
+        if choice.heading then
+            heading = choice
+            under[heading] = {}
+        else
+            table.insert(codes, choice.code)
+            if heading then
+                table.insert(under[heading], choice.code)
+            end
+        end
+    end
+    -- in the order they're listed in, which stays the same as they're ticked
+    local listed = choices
+    if ticked_first then
+        local rest = {}
+        listed = {}
+        for __, choice in ipairs(choices) do
+            table.insert(selected[choice.code] and listed or rest, choice)
+        end
+        for __, choice in ipairs(rest) do
+            table.insert(listed, choice)
+        end
+    end
+
+    local function countTicked(of)
+        local count = 0
+        for __, code in ipairs(of) do
+            count = count + (selected[code] and 1 or 0)
+        end
+        return count
+    end
+
     local menu
     local function items()
         local item_table = {}
-        for __, choice in ipairs(choices) do
+        local function add(item, changes, tick)
+            item.callback = function()
+                for __, code in ipairs(changes) do
+                    selected[code] = tick
+                end
+                -- tick them in the menu that's open, which stays on the page it's on
+                menu:switchItemTable(nil, items(), -1)
+            end
+            table.insert(item_table, item)
+        end
+
+        if #codes > 2 then
+            local none = countTicked(codes) == 0
+            add({
+                text = none and _("Tick all") or _("Untick all"),
+                bold = true,
+                -- as it can't be left like that
+                mandatory = none and fitValue(none_text) or nil,
+            }, codes, none)
+        end
+        for __, choice in ipairs(listed) do
             if choice.heading then
-                table.insert(item_table, {
-                    text = "── " .. choice.heading .. " ──",
-                    enabled = false,
-                })
+                local count, total = countTicked(under[choice]), #under[choice]
+                add({
+                    text = string.format("%s %s", count == total and "☑" or "☐", choice.heading),
+                    bold = true,
+                    mandatory = count > 0 and count < total and T(_("%1 of %2"), count, total) or nil,
+                }, under[choice], count < total)
             else
-                table.insert(item_table, {
+                add({
                     text = string.format("%s %s", selected[choice.code] and "☑" or "☐", choice.text),
-                    callback = function()
-                        selected[choice.code] = not selected[choice.code]
-                        -- tick it in the menu that's open, which stays on the page it's on
-                        menu:switchItemTable(nil, items(), -1)
-                    end,
-                })
+                    indent = heading and Screen:scaleBySize(20) or nil,
+                }, { choice.code }, not selected[choice.code])
             end
         end
         return item_table
@@ -467,13 +593,18 @@ function SettingsPage:tickSeveral(title, choices, ticked, save, none_text, on_cl
             end
         end
 
+        local changed = #result ~= #ticked
+        for __, code in ipairs(ticked) do
+            changed = changed or not selected[code]
+        end
+
         local refused = false
         if #result == 0 then
             NotifyUtil.info(none_text)
             if not going_home then
                 return
             end
-        else
+        elseif changed then
             refused = save(result) == false
             if refused and not going_home then
                 -- what's ticked can't be saved, as save has said
@@ -483,10 +614,6 @@ function SettingsPage:tickSeveral(title, choices, ticked, save, none_text, on_cl
         UIManager:close(menu)
         this:refresh()
         if on_closed then
-            local changed = #result ~= #ticked
-            for __, code in ipairs(ticked) do
-                changed = changed or not selected[code]
-            end
             on_closed(changed and #result > 0 and not refused)
         end
     end)
@@ -508,8 +635,10 @@ function SettingsPage:changeLanguages(on_closed)
         function(languages)
             saved(KindleFetchSettings:setPreferredLanguages(languages))
         end,
-        _("Select at least one language"),
-        on_closed
+        _("Choose at least one language"),
+        on_closed,
+        -- rather than on any of eight pages of them
+        true
     )
 end
 
@@ -524,7 +653,7 @@ function SettingsPage:changeFileTypes(on_closed)
         function(file_types)
             saved(KindleFetchSettings:setPreferredFileTypes(file_types))
         end,
-        _("Select at least one file type"),
+        _("Choose at least one file type"),
         on_closed
     )
 end
@@ -538,14 +667,14 @@ function SettingsPage:changeBookTypes(on_closed)
         function(book_types)
             saved(KindleFetchSettings:setPreferredBookTypes(book_types))
         end,
-        _("Select at least one book type"),
+        _("Choose at least one book type"),
         on_closed
     )
 end
 
 -- forget the saved searches, mirrors and covers, rather than their files having to be found and deleted by hand
 function SettingsPage:clearCache()
-    UIManager:show(ConfirmBox:new {
+    SecondTap.show(ConfirmBox:new {
         text = _("Clear the searches, mirrors and book covers that Kindle Fetch has saved?"),
         ok_text = _("Clear"),
         ok_callback = function()

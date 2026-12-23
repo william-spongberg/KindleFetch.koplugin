@@ -36,11 +36,34 @@ describe("Libraries", function()
         local source = Libraries.source(library)
         assert.are.equal(source, MultiSearch.sources()[1])
         assert.are.equal("Books", Sites[source].NAME)
-        assert.are.same({ "title", "author", "isbn" }, Sites[source].SCOPES)
         assert.are.same({ "libgen", "archive", source }, Settings:getSearchSources())
         -- logging in to its site, and only there
         assert.are.same({ username = "will", password = "secret" }, LibrarySites.loginFor("http://nas:8080/get/epub/1"))
         assert.are.equal("will", Settings:getLibraries()[1].username)
+    end)
+
+    -- whose Sites button would otherwise say those before
+    it("tells the search box when one is added, changed or removed", function()
+        local library = Libraries.add(CALIBRE)
+        Libraries.update(library)
+        Libraries.remove(library.id)
+        local changed = "KindleFetchLibrariesChanged"
+        assert.are.same({ changed, changed, changed }, helper.state.broadcasts)
+    end)
+
+    -- which was replaced by the next one's, or by none
+    it("keeps each library's login when another is added on the same server", function()
+        local function addAt(address, login)
+            Libraries.add({ url = address, name = address, kind = "opds", search_url = address .. "/search" }, login)
+        end
+        addAt("https://nas/calibre", { username = "will", password = "secret" })
+        addAt("https://nas/comics")
+        assert.are.equal("will", LibrarySites.loginFor("https://nas/calibre/search?q=dune").username)
+        assert.is_nil(LibrarySites.loginFor("https://nas/comics/search?q=dune"))
+
+        addAt("https://nas/magazines", { username = "guest", password = "guest" })
+        assert.are.equal("will", LibrarySites.loginFor("https://nas/calibre/get/1").username)
+        assert.are.equal("guest", LibrarySites.loginFor("https://nas/magazines/get/1").username)
     end)
 
     it("names a library as it's given, or what it calls itself", function()
@@ -86,6 +109,25 @@ describe("Libraries", function()
         assert.are_not.equal(site, Sites[source])
         assert.are.equal("My Books", Sites[source].NAME)
         assert.are.equal("My Books", Libraries.find(library.id).name)
+    end)
+
+    -- which failed for good, once e.g. its password had been put right in the middle of a search
+    it("keeps the next pages of a library's results when it's changed, but not once it's at another address", function()
+        local library = Libraries.add(CALIBRE)
+        local source = Libraries.source(library)
+        Sites[source].next_urls["emma\n2"] = "http://nas:8080/opds/search/emma?offset=50"
+        library.password = "secret"
+        Libraries.update(library)
+        assert.are.equal(
+            "http://nas:8080/opds/search/emma?offset=50",
+            Sites[source]:searchUrl({ query = "emma", page = 2 })
+        )
+
+        library.url = "http://nas2:8080/opds"
+        Libraries.update(library)
+        local url, err = Sites[source]:searchUrl({ query = "emma", page = 2 })
+        assert.is_nil(url)
+        assert.are.equal("the library has changed since, so search again", err)
     end)
 
     it("removes a library, which is no longer offered, logged into, or ticked", function()

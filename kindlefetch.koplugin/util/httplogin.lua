@@ -1,14 +1,14 @@
-local http = require("socket.http")
 local md5 = require("ffi/sha2").md5
 local util = require("util")
+local KoreaderHttp = require("util.koreaderhttp")
 local Request = require("util.request")
 local StringUtil = require("util.stringutil")
 local LogUtil = require("util.logutil")
 
--- asks libraries with luasocket, logging in Basic or Digest, as asked each time: Calibre's locks out stale answers
+-- asks with luasocket, logging in to libraries Basic or Digest, as asked each time: Calibre's locks out stale answers
 local HttpLogin = {}
 
--- how many times a library's site can send a request on elsewhere, as luasocket allows
+-- how many times a site can send a request on elsewhere, as luasocket allows
 local MAX_REDIRECTS = 5
 local REDIRECTS = { [301] = true, [302] = true, [303] = true, [307] = true, [308] = true }
 
@@ -124,31 +124,17 @@ local function newCnonce()
     return string.format("%08x%08x", math.random(0, 0x7fffffff), os.time() % 0x7fffffff)
 end
 
--- http.request through proxy (none on the local network, see Request), returning what it raises, as KOReader exits
-local function send(options, proxy)
-    local saved = http.PROXY
-    http.PROXY = proxy
-    options.proxy = proxy
-    local requested, ok, code, headers, status = pcall(http.request, options)
-    http.PROXY = saved
-    if not requested then
-        return nil, ok
-    end
-    return ok, code, headers, status
-end
-
--- ask a library's site for url, into a new sink each time, following redirects, logging in only on the login's own site
-function HttpLogin.request(url, headers, new_sink)
+-- send request, into a new sink each time, following redirects, logging in only on the login's own site
+function HttpLogin.request(request, headers, new_sink)
     for __ = 0, MAX_REDIRECTS do
-        local request = Request.new(url)
-        local login = request.login
+        local url, login = request.url, request.login
         local function ask(authorization, basic)
             local request_headers = {}
             for name, value in pairs(headers or {}) do
                 request_headers[name] = value
             end
             request_headers["Authorization"] = authorization
-            return send({
+            return KoreaderHttp.send(request, {
                 url = url,
                 headers = request_headers,
                 sink = new_sink(),
@@ -157,7 +143,7 @@ function HttpLogin.request(url, headers, new_sink)
                 -- for luasocket to log in the Basic way, which takes the password escaped, as it unescapes it
                 user = basic and login.username or nil,
                 password = basic and util.urlEncode(login.password) or nil,
-            }, request.proxy)
+            })
         end
 
         local ok, code, response_headers, status = ask()
@@ -176,12 +162,21 @@ function HttpLogin.request(url, headers, new_sink)
 
         local location = type(response_headers) == "table" and response_headers.location
         if not (ok and REDIRECTS[code] and type(location) == "string") then
-            return ok, code, response_headers, status
+            -- (with where it ended up too)
+            return ok, code, response_headers, status, url
         end
-        url = StringUtil.absoluteUrl(url, location)
-        if not StringUtil.isSafeUrl(url) then
-            return ok, code, response_headers, status
+        local next_url = StringUtil.absoluteUrl(url, location)
+        if not StringUtil.isSafeUrl(next_url) then
+            return ok, code, response_headers, status, url
         end
+        local checked = request.check_certificate
+        request = Request.new(next_url)
+        -- what needs its site's certificate checked needs that of wherever it goes checked too, so can't go to http
+        if checked and not next_url:find("^https:") then
+            LogUtil.warn(LogUtil.site(url), "redirects to", LogUtil.site(next_url), "without https, so not going there")
+            return ok, code, response_headers, status, url
+        end
+        request.check_certificate = request.check_certificate or checked
     end
     return nil, "too many redirects"
 end

@@ -1,5 +1,8 @@
+local UIManager = require("ui/uimanager")
+local Event = require("ui/event")
 local KindleFetchSettings = require("settings.settings")
 local MultiSearch = require("api.multisearch")
+local Sites = require("api.sites")
 local OpdsSearch = require("api.opdssearch")
 local LibrarySites = require("util.librarysites")
 local LogUtil = require("util.logutil")
@@ -28,19 +31,24 @@ local function signature(library)
     }, "\n")
 end
 
--- offer the libraries in the settings, not those removed, keeping an unchanged one's site, with the pages it linked to
+-- offer the libraries in the settings, not those removed, keeping an unchanged one's site, and the pages it linked to
+-- while it's at the same address
 function Libraries.register()
     LibrarySites.clear()
     local current = {}
     for __, library in ipairs(KindleFetchSettings:getLibraries()) do
         local login = library.username ~= "" and { username = library.username, password = library.password } or nil
-        LibrarySites.add(library.url, login)
+        LibrarySites.addBeside(library.url, login)
         -- (in case its search is on another of its sites)
-        LibrarySites.add(library.search_url, login)
+        LibrarySites.addBeside(library.search_url, login)
         local source = Libraries.source(library)
         current[source] = signature(library)
         if registered[source] ~= current[source] then
-            MultiSearch.addSite(source, OpdsSearch.new(source, library))
+            local site, before = OpdsSearch.new(source, library), Sites[source]
+            if before and before.library and before.library.url == library.url then
+                site.next_urls = before.next_urls
+            end
+            MultiSearch.addSite(source, site)
         end
     end
     for source in pairs(registered) do
@@ -49,6 +57,11 @@ function Libraries.register()
         end
     end
     registered = current
+end
+
+-- have the search box say which sites it searches now, where it's open (see SearchBox)
+local function sayChanged()
+    UIManager:broadcastEvent(Event:new("KindleFetchLibrariesChanged"))
 end
 
 -- the library with this id, or nil
@@ -95,6 +108,7 @@ function Libraries.add(found, login, name)
     local sources = KindleFetchSettings:getSearchSources()
     table.insert(sources, Libraries.source(library))
     KindleFetchSettings:setSearchSources(sources)
+    sayChanged()
     LogUtil.info(string.format("added the %s library %q", library.kind, library.name))
     return library
 end
@@ -112,6 +126,7 @@ function Libraries.update(library)
         return nil, err
     end
     Libraries.register()
+    sayChanged()
     LogUtil.info(string.format("changed the library %q", library.name))
     return true
 end
@@ -138,6 +153,7 @@ function Libraries.remove(id)
         end
     end
     KindleFetchSettings:setSearchSources(sources)
+    sayChanged()
     LogUtil.info("removed a library")
     return true
 end

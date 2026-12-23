@@ -120,6 +120,51 @@ describe("FileUtil", function()
         end)
     end)
 
+    describe("checkWritableDir", function()
+        it("says why books can't be saved in a folder, leaving nothing in it", function()
+            assert.is_true(FileUtil.checkWritableDir(dir))
+            assert.are.same({ nil, "it doesn't exist" }, { FileUtil.checkWritableDir(dir .. "/missing") })
+            assert.are.same({}, helper.readDir(dir))
+        end)
+
+        it("says when it can't be written to, without the name of the file that's tried", function()
+            FileUtil.writeFile = function(path)
+                return nil, path .. ": Permission denied"
+            end
+            assert.are.same({ nil, "it can't be written to (Permission denied)" }, { FileUtil.checkWritableDir(dir) })
+        end)
+
+        -- when an empty file can still be written
+        it("says when it's full", function()
+            local writeFile = FileUtil.writeFile
+            FileUtil.writeFile = function(path, content)
+                return writeFile(content == "" and path or "/dev/full", content)
+            end
+            assert.are.same({ nil, "it's full" }, { FileUtil.checkWritableDir(dir) })
+        end)
+    end)
+
+    describe("freeSpace", function()
+        it("says how much there is, and of which storage, where that's known", function()
+            helper.state.free_space = 5000
+            local free, storage = FileUtil.freeSpace(dir)
+            assert.are.equal(5000, free)
+            assert.is_number(storage)
+            assert.is_nil(FileUtil.freeSpace(dir .. "/missing"))
+            helper.state.free_space = nil
+            assert.is_nil(FileUtil.freeSpace(dir))
+        end)
+    end)
+
+    describe("unusedPath", function()
+        it("numbers the name, before its file type, until no file has it", function()
+            assert.are.equal(dir .. "/Mr. Mercedes (2).epub", FileUtil.unusedPath(dir .. "/Mr. Mercedes.epub"))
+            helper.writeFile(dir .. "/Mr. Mercedes (2).epub", "")
+            assert.are.equal(dir .. "/Mr. Mercedes (3).epub", FileUtil.unusedPath(dir .. "/Mr. Mercedes.epub"))
+            assert.are.equal(dir .. "/README (2)", FileUtil.unusedPath(dir .. "/README"))
+        end)
+    end)
+
     describe("isValidFile / isValidDirectory", function()
         it("tells files and directories apart", function()
             helper.writeFile(dir .. "/book.epub", "data")

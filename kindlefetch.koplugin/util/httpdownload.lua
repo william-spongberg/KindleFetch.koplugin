@@ -1,4 +1,3 @@
-local http = require("socket.http")
 local socketutil = require("socketutil")
 local CurlUtil = require("util.curlutil")
 local FileUtil = require("util.fileutil")
@@ -6,6 +5,7 @@ local LogUtil = require("util.logutil")
 local BackgroundProcess = require("util.backgroundprocess")
 local Request = require("util.request")
 local HttpLogin = require("util.httplogin")
+local KoreaderHttp = require("util.koreaderhttp")
 local _ = require("gettext")
 
 -- downloads with KOReader's own HTTP where curl can't (#63), in a process of its own, leaving the files curl's would
@@ -20,7 +20,7 @@ end
 local function download(url, path, opts)
     local file, open_err = io.open(path, "wb")
     if not file then
-        LogUtil.warn("could not write", path, "to download to:", open_err)
+        LogUtil.warn(string.format("could not write %q to download to:", path), open_err)
         return 23
     end
     -- giving up once nothing has arrived for stall_time, but however long it all takes, as a book can be large
@@ -32,12 +32,11 @@ local function download(url, path, opts)
         ["Referer"] = site and site .. "/",
     }
     local request = Request.new(url)
-    local requested, ok, code, headers, status_line
-    if request.library then
+    local ok, code, headers, status_line
+    if request.library or request.check_certificate then
         -- logging in where it asks to, into the file afresh each time, as the answer without the login isn't the book
         local sinks = 0
-        requested = true
-        ok, code, headers, status_line = HttpLogin.request(url, request_headers, function()
+        ok, code, headers, status_line = HttpLogin.request(request, request_headers, function()
             sinks = sinks + 1
             if sinks > 1 then
                 if io.type(file) == "file" then
@@ -48,12 +47,11 @@ local function download(url, path, opts)
             return socketutil.file_sink(file)
         end)
     else
-        requested, ok, code, headers, status_line = pcall(http.request, {
+        ok, code, headers, status_line = KoreaderHttp.send(request, {
             url = url,
             headers = request_headers,
             sink = socketutil.file_sink(file),
             redirect = true,
-            proxy = request.proxy,
         })
     end
     socketutil:reset_timeout()
@@ -61,10 +59,9 @@ local function download(url, path, opts)
         file:close()
     end
 
-    if not requested or not ok then
-        local err = requested and code or ok
-        LogUtil.warn("KOReader's HTTP couldn't download from", LogUtil.site(url) .. ":", tostring(err))
-        return exitCode(err)
+    if not ok then
+        LogUtil.warn("KOReader's HTTP couldn't download from", LogUtil.site(url) .. ":", tostring(code))
+        return exitCode(code)
     end
     if opts.headers_file then
         local length = type(headers) == "table" and headers["content-length"]
@@ -79,9 +76,9 @@ local function download(url, path, opts)
     end
     -- what curl -f gives up with for an error
     if type(code) ~= "number" or code >= 400 then
-        return 22
+        return 22, code
     end
-    return 0
+    return 0, code
 end
 
 -- run fn in its own process (see BackgroundProcess.run), returning the pid and its exit file, or nil and why
@@ -98,6 +95,12 @@ end
 function HttpDownload.start(download_url, filepath, opts)
     opts = opts or {}
     LogUtil.debug("KOReader's HTTP downloading from", LogUtil.site(download_url), "to", filepath)
+    -- before it starts, as an exit code couldn't say it
+    local refusal = KoreaderHttp.refusal(Request.new(download_url))
+    if refusal then
+        LogUtil.warn("not downloading from", LogUtil.site(download_url) .. ":", refusal)
+        return nil, refusal
+    end
     return start(function()
         return download(download_url, filepath, opts)
     end)
@@ -111,14 +114,14 @@ function HttpDownload.startMultiple(download_urls, filepaths, opts)
     local pid, exit_file = start(function()
         local last_failure = 0
         for i, download_url in ipairs(download_urls) do
-            local exit_code = download(download_url, filepaths[i], opts)
+            local exit_code, status = download(download_url, filepaths[i], opts)
             if exit_code ~= 0 then
                 last_failure = exit_code
                 FileUtil.removeFile(filepaths[i])
             end
             local f = io.open(results_file, "a")
             if f then
-                f:write(string.format("%d %s\n", exit_code, filepaths[i]))
+                f:write(string.format("%d %d %s\n", exit_code, tonumber(status) or 0, filepaths[i]))
                 f:close()
             end
         end

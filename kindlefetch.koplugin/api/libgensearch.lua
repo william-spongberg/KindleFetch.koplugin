@@ -15,6 +15,8 @@ local LibgenSearch = Site:extend {
     NAME = "Library Genesis",
     -- searches are narrowed down to the book types chosen in the settings, which are Library Genesis' topics
     HAS_BOOK_TYPES = true,
+    -- its links have a key in them, which stops working after a while
+    LINKS_RUN_OUT = true,
     SOURCE = "libgen",
 }
 
@@ -28,14 +30,26 @@ local FULL_PAGE = 25
 local MIN_BOOKS = 10
 -- ...or have read this many pages
 local MAX_PAGES = 5
--- Library Genesis topics for each preferred book type
+-- how long looking a name up takes, in seconds, where nothing answers, rather than that there's no such name
+local SLOW_LOOKUP = 3
+-- how many mirrors' names in a row nothing answers for before the others aren't tried, as nothing would for them either
+local MAX_UNANSWERED_NAMES = 3
+-- Library Genesis topics for each preferred book type, where Russian fiction is one of its own
 local TOPICS = {
-    fiction = "f",
-    nonfiction = "l",
-    comics = "c",
-    magazines = "m",
-    articles = "a",
-    standards = "s",
+    fiction = { "f", "r" },
+    nonfiction = { "l" },
+    comics = { "c" },
+    magazines = { "m" },
+    articles = { "a" },
+    standards = { "s" },
+}
+-- the settings' file types for what Library Genesis names otherwise: AZW3 (KF8), which KOReader opens saved as AZW
+local FILE_TYPE_NAMES = { azw3 = "azw" }
+-- what Library Genesis calls languages the settings know by another name, telling neither kind of Chinese apart
+local LANGUAGE_NAMES = {
+    bn = "Bengali",
+    nb = "Norwegian",
+    ["zh-Hant"] = "Chinese",
 }
 local BLOCKED_ERROR = Errors.BLOCKED
 local BUSY_ERROR = Errors.BUSY
@@ -100,6 +114,7 @@ local function parseBook(row, base_url)
     local year = stripTags(cells[5])
     local language = stripTags(cells[6])
     local file_type = stripTags(cells[9]):lower()
+    file_type = FILE_TYPE_NAMES[file_type] or file_type
     local file_size = stripTags(cells[8])
     local book = Book.new(SOURCE, {
         id = md5 and md5:lower(),
@@ -148,6 +163,7 @@ local function isPreferred(book, language_names, file_types)
     return false
 end
 
+-- the names of the languages with these codes, as the settings and Library Genesis have them
 local function languageNames(codes)
     local names = {}
     for __, code in ipairs(codes) do
@@ -155,6 +171,9 @@ local function languageNames(codes)
             if language.code == code then
                 table.insert(names, language.text)
             end
+        end
+        if LANGUAGE_NAMES[code] then
+            table.insert(names, LANGUAGE_NAMES[code])
         end
     end
     return names
@@ -198,27 +217,21 @@ function LibgenSearch.hasMorePages(html, page, results)
     return results >= FULL_PAGE
 end
 
--- what a search can be narrowed to (see Site): only its box ticked on the search page, not titles, authors and series
-LibgenSearch.SCOPES = { "title", "author", "isbn" }
-local SCOPE_COLUMNS = {
-    title = { "t" },
-    author = { "a" },
-    isbn = { "i" },
-}
+-- the boxes ticked on its search page: titles, authors and series
 local COLUMNS = { "t", "a", "s" }
 
-function LibgenSearch.buildParams(query, page, book_types, scope)
+function LibgenSearch.buildParams(query, page, book_types)
     local params = {
         "req=" .. util.urlEncode(query),
         "res=" .. RESULTS_PER_PAGE,
     }
-    for __, column in ipairs(SCOPE_COLUMNS[scope] or COLUMNS) do
+    for __, column in ipairs(COLUMNS) do
         table.insert(params, "columns%5B%5D=" .. column)
     end
     table.insert(params, "objects%5B%5D=f")
     for __, book_type in ipairs(book_types) do
-        if TOPICS[book_type] then
-            table.insert(params, "topics%5B%5D=" .. TOPICS[book_type])
+        for __, topic in ipairs(TOPICS[book_type] or {}) do
+            table.insert(params, "topics%5B%5D=" .. topic)
         end
     end
     table.insert(params, "covers=on")
@@ -273,12 +286,21 @@ local function isResultsPage(html)
     return html:find('id="tablelibgen"', 1, true) ~= nil or html:find(">%s*Files%s*<span[^>]*>%s*%d+%s*</span>") ~= nil
 end
 
+-- whether the page says the search is too short, as every mirror does once words as short as "a" or as common as "the"
+-- are left out of it
+local function isTooShort(html)
+    return html:find("The length of the search string must be greater than or equal to", 1, true) ~= nil
+end
+
 -- fetch a page of results from the first mirror that works, returning its html and the mirror
 local function fetchResults(params)
-    local last_err
+    -- why the last mirror failed, and the last that did answer, which says more, as the device is then online
+    local last_err, answer_err
     -- mirrors already asked, skipped once they're looked up again, as they've just failed (some only after a minute)
     local tried = {}
     local tried_count, unresolved = 0, 0
+    -- how many names in a row nothing answered for, as with the network's DNS down (see MAX_UNANSWERED_NAMES)
+    local unanswered_names = 0
     -- whether a mirror found the database too busy or was blocked by DDoS protection, said whichever answered last
     local busy = false
     local blocked = false
@@ -290,7 +312,7 @@ local function fetchResults(params)
     for __, refresh in ipairs({ false, true }) do
         local base_urls, urls_err = UrlApi:getLibgenUrls(refresh)
         if not base_urls then
-            return nil, UrlApi.explainLookupFailure(urls_err)
+            return nil, urls_err ~= HttpUtil.CANCELLED and answer_err or UrlApi.explainLookupFailure(urls_err)
         end
         if refresh then
             LogUtil.info("every mirror failed, looking them up again")
@@ -307,18 +329,23 @@ local function fetchResults(params)
             tried[url] = true
             tried_count = tried_count + 1
             sayTrying(url, index, #to_try, before)
-            local html, err, status = HttpUtil.getBody(string.format("%s/index.php?%s", url, params))
+            local asked_at = os.time()
+            local html, err, status, final_url = HttpUtil.getBody(string.format("%s/index.php?%s", url, params))
             -- the search was called off, which says nothing about the mirrors
             if err == HttpUtil.CANCELLED then
                 return nil, err
             end
             answered = answered or html ~= nil or status ~= nil
 
-            if html and isResultsPage(html) then
+            local has_results = html and isResultsPage(html)
+            if has_results or html and isTooShort(html) then
                 for __, unanswered_url in ipairs(unanswered) do
                     UrlApi:restLibgenUrl(unanswered_url)
                 end
                 UrlApi:preferLibgenUrl(url)
+                if not has_results then
+                    return nil, Errors.QUERY_TOO_SHORT
+                end
                 return html, nil, url
             end
             before = mirrorFailure(url, html, err, status, _("%1 sent a page that isn't Library Genesis' results."))
@@ -353,18 +380,28 @@ local function fetchResults(params)
                         LogUtil.excerpt(html)
                     )
                 end
-                -- with the status it answered with, as for the other sites
-                last_err = status
-                        and status >= 400
-                        and T(_("Library Genesis answered with an error (HTTP %1), try again later"), status)
-                    or err
-                    or _("unexpected response from Library Genesis")
+                if UrlApi.isAnotherSites(url, html, status, final_url) then
+                    -- unless another mirror answered itself, so it's only this one that has gone elsewhere
+                    answer_err = answer_err or Errors.WIFI_LOGIN
+                else
+                    -- with the status it answered with, as for the other sites
+                    answer_err = status
+                            and status >= 400
+                            and T(_("Library Genesis answered with an error (HTTP %1), try again later"), status)
+                        or err
+                        or _("unexpected response from Library Genesis")
+                end
                 UrlApi:deleteLibgenUrl(url)
             else
                 table.insert(unanswered, url)
-                last_err = err
+                last_err = Errors.noAnswer(LibgenSearch.NAME, err)
                 if err == HttpUtil.UNRESOLVED then
                     unresolved = unresolved + 1
+                    unanswered_names = os.time() - asked_at >= SLOW_LOOKUP and unanswered_names + 1 or 0
+                end
+                if unanswered_names == MAX_UNANSWERED_NAMES and not answered then
+                    LogUtil.warn("not trying the other mirrors, as nothing answers when their names are looked up")
+                    return nil, UrlApi.explainLookupFailure(err)
                 end
             end
         end
@@ -387,12 +424,13 @@ local function fetchResults(params)
     end
 
     -- none of their names could be looked up, though their list's could just now (see explainUnfound)
-    return nil, explainUnfound(unresolved, tried_count) or last_err or _("all Library Genesis mirrors failed")
+    return nil,
+        explainUnfound(unresolved, tried_count) or answer_err or last_err or _("all Library Genesis mirrors failed")
 end
 
 -- the books on Library Genesis' results from the search's page on, as Site:search returns them, until enough are found
 function LibgenSearch:fetchResults(search)
-    local query, page, scope = search.query, search.page, search.scope
+    local query, page = search.query, search.page
     local languages, file_types, book_types = search.languages, search.file_types, search.book_types
     local books = {}
     -- Library Genesis can list the same file more than once, e.g. for each edition it's in
@@ -400,7 +438,7 @@ function LibgenSearch:fetchResults(search)
     local next_page = page
     local results_read = 0
     for __ = 1, MAX_PAGES do
-        local html, err, url = fetchResults(LibgenSearch.buildParams(query, next_page, book_types, scope))
+        local html, err, url = fetchResults(LibgenSearch.buildParams(query, next_page, book_types))
         if not html then
             -- show what earlier pages found, carrying on from the page that failed, rather than throwing it away
             if #books > 0 or (results_read > 0 and err ~= HttpUtil.CANCELLED) then
@@ -489,7 +527,7 @@ function LibgenSearch:findDownloadLink(book, retrying)
         sayTrying(url, index, #base_urls, before)
         -- load ads page (to get key for download page) by the book's id, its md5
         local ads_page = string.format("%s/ads.php?md5=%s", url, book.id)
-        local html, err, status = HttpUtil.getBody(ads_page)
+        local html, err, status, final_url = HttpUtil.getBody(ads_page)
         -- called off, which says nothing about the mirrors
         if err == HttpUtil.CANCELLED then
             return nil, err
@@ -516,6 +554,17 @@ function LibgenSearch:findDownloadLink(book, retrying)
         elseif html and isBusy(html) then
             LogUtil.warn("found Library Genesis' database too busy on", LogUtil.site(url))
             busy = true
+        elseif UrlApi.isAnotherSites(url, html, status, final_url) then
+            LogUtil.warn(
+                "another site's page came instead of",
+                LogUtil.site(url) .. "'s download page: HTTP",
+                status,
+                LogUtil.excerpt(html or "")
+            )
+            -- unless another mirror answered itself, so it's only this one that has gone elsewhere
+            last_err = index - #unanswered > 1 and last_err or Errors.WIFI_LOGIN
+            mirror_failed = true
+            UrlApi:deleteLibgenUrl(url)
         elseif html and status and status >= 400 then
             LogUtil.warn(
                 "error page from",
@@ -540,7 +589,7 @@ function LibgenSearch:findDownloadLink(book, retrying)
             UrlApi:deleteLibgenUrl(url)
         else
             table.insert(unanswered, url)
-            last_err = err
+            last_err = Errors.noAnswer(LibgenSearch.NAME, err)
             mirror_failed = true
             if err == HttpUtil.UNRESOLVED then
                 unresolved = unresolved + 1
@@ -567,6 +616,11 @@ function LibgenSearch:findDownloadLink(book, retrying)
             or last_err
             or _("all Library Genesis mirrors failed"),
         mirror_failed
+end
+
+-- so that the book is asked for on another mirror when it's tried again
+function LibgenSearch:linkFailed(link)
+    UrlApi:restLibgenLink(link)
 end
 
 return LibgenSearch

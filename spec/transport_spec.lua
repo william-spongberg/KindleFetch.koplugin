@@ -27,8 +27,9 @@ describe("the transports", function()
         CurlVersion.canFetch = function()
             return can_fetch
         end
-        assert.are.equal(CurlTransport, HttpUtil.transport())
+        local request = require("util.request").new("https://libgen.example")
+        assert.are.equal(CurlTransport, HttpUtil.transport(request))
         can_fetch = false
-        assert.are.equal(KoreaderTransport, HttpUtil.transport())
+        assert.are.equal(KoreaderTransport, HttpUtil.transport(request))
     end)
 end)

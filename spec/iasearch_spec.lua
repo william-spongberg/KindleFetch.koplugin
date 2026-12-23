@@ -68,23 +68,22 @@ describe("IaSearch", function()
             )
         end)
 
-        it("looks for each word in only the title, or the author's name, where the search is narrowed to it", function()
-            assert.matches(
-                '^title:"emma" AND title:"austen" AND ',
-                IaSearch.buildQuery("emma austen", {}, { "epub" }, "title")
+        -- which found next to nothing, as "by" had to be in the title or the author's name
+        it("looks for the title by its author too, where it's typed as that", function()
+            local search = IaSearch.buildQuery("Emma by Jane Austen", { "en" }, { "epub" })
+            local both = '(title:"%s" OR creator:"%s")'
+            local words = {}
+            for word in ("Emma by Jane Austen"):gmatch("%S+") do
+                table.insert(words, both:format(word, word))
+            end
+            local expected = "(("
+                .. table.concat(words, " AND ")
+                .. ') OR (title:"Emma" AND creator:"Jane" AND creator:"Austen")) AND mediatype:texts AND '
+            assert.are.equal(expected, search:sub(1, #expected))
+            assert.is_truthy(
+                IaSearch.buildQuery("by Austen", {}, { "epub" }):find(' OR (creator:"Austen")) AND', 1, true)
             )
-            assert.matches('^creator:"austen" AND ', IaSearch.buildQuery("austen", {}, { "epub" }, "author"))
-            assert.are.same({ "title", "author", "isbn" }, IaSearch.SCOPES)
-        end)
-
-        -- as it's saved, without its hyphens
-        it("looks for an ISBN's digits, where the search is narrowed to ISBNs", function()
-            assert.matches(
-                '^isbn:"9780441013593" AND ',
-                IaSearch.buildQuery("978-0-441-01359-3", {}, { "epub" }, "isbn")
-            )
-            assert.matches('^isbn:"044101359X" AND ', IaSearch.buildQuery("ISBN 0-441-01359-x", {}, { "epub" }, "isbn"))
-            assert.is_nil(IaSearch.buildQuery("no digits", {}, { "epub" }, "isbn"))
+            assert.is_falsy(IaSearch.buildQuery("- by -", { "en" }, { "epub" }):find("()", 1, true))
         end)
 
         -- most of its books are lent out instead, as files only its app can open
@@ -109,6 +108,9 @@ describe("IaSearch", function()
             local languages = ' AND (language:("eng" OR "English" OR "en" OR "ger" OR "deu" OR "German" OR "de")'
                 .. " OR (mediatype:texts AND NOT language:[* TO *]))"
             assert.are.equal(languages, search:sub(-#languages))
+            -- which most of its books in Filipino are said to be in
+            search = IaSearch.buildQuery("emma", { "fil" }, { "epub" })
+            assert.is_truthy(search:find('(language:("fil" OR "tgl" OR "Filipino" OR "Tagalog" OR "tl")', 1, true))
         end)
 
         it("doesn't narrow the search down by language when every language is chosen", function()
@@ -119,10 +121,30 @@ describe("IaSearch", function()
             assert.is_nil(IaSearch.buildQuery("emma", every, { "epub" }):find("language:", 1, true))
         end)
 
-        -- which its search would otherwise read as more than what they are
-        it("escapes quotes and backslashes in the words searched for", function()
-            local search = IaSearch.buildQuery('"emma\\', { "en" }, { "epub" })
-            assert.matches('^%(title:"\\"emma\\\\" OR creator:"\\"emma\\\\"%)', search)
+        -- which it answered with an error (HTTP 400)
+        it("leaves the languages out where the search would be too long with them", function()
+            local codes = {}
+            local available = Settings:getAvailableLanguages()
+            for i = 1, #available - 1 do
+                codes[i] = available[i].code
+                local search, any_language = IaSearch.buildQuery("emma", codes, { "epub" })
+                assert.is_true(#search <= 2047)
+                assert.are.equal(any_language, search:find("language:", 1, true) == nil or nil)
+                -- (which it isn't with a few)
+                assert.is_true(any_language or i < 60)
+                assert.is_true(not any_language or i > 40)
+            end
+        end)
+
+        -- which it answered with an error, escaped
+        it("leaves quotes and backslashes out of the words searched for", function()
+            for _, query in ipairs({ '"emma austen"', "emma\\austen", 'emma "austen\\"' }) do
+                assert.are.equal(
+                    IaSearch.buildQuery("emma austen", { "en" }, { "epub" }),
+                    IaSearch.buildQuery(query, { "en" }, { "epub" })
+                )
+            end
+            assert.is_nil(IaSearch.buildQuery('""', { "en" }, { "epub" }))
         end)
 
         it("leaves out words that are only punctuation, and finds nothing to search for without any others", function()
@@ -205,6 +227,45 @@ describe("IaSearch", function()
             )
         end)
 
+        it("names the authors without their titles, or who only gave or printed the copy scanned", function()
+            local creators = {
+                { "Doyle, Arthur Conan, Sir, 1859-1930", "Paget, Sidney, 1861-1908, ill. ill" },
+                { "Dickens, Charles, 1812-1870", "Browne, Hablot Knight, 1815-1882, illus" },
+                { "Darwin, Charles", "Burndy Library, donor. DSI", "Murray, John, 1808-1892, publisher" },
+                "[Shelley, Mary Wollstonecraft], 1797-1851",
+                "Smith, John [from old catalog]",
+                { "Ward, Humphry, Mrs., 1851-1920", "Seward, A. C., 1863-1941, author of introduction, etc" },
+                "Byron, George Gordon Byron, Baron, 1788-1824",
+                "King, Martin Luther, Jr., 1929-1968",
+                -- (which is his forename)
+                "Davis, Baron",
+                "Doves Press, printer",
+            }
+            local docs = {}
+            for i, creator in ipairs(creators) do
+                docs[i] = doc({ identifier = "book" .. i, creator = creator })
+            end
+            results(docs)
+
+            local authors = {}
+            for i, book in ipairs((IaSearch:search("emma", 1))) do
+                authors[i] = book.authors
+            end
+            assert.are.same({
+                "Arthur Conan Doyle, Sidney Paget",
+                "Charles Dickens, Hablot Knight Browne",
+                "Charles Darwin",
+                "Mary Wollstonecraft Shelley",
+                "John Smith",
+                "Mrs. Humphry Ward, A. C. Seward",
+                "George Gordon Byron",
+                "Martin Luther King Jr.",
+                "Baron Davis",
+                -- (where nobody else is named)
+                "Doves Press",
+            }, authors)
+        end)
+
         it("gives each book the preferred file type it has, the first chosen", function()
             Settings:setPreferredFileTypes({ "pdf", "epub", "mobi" })
             results({
@@ -231,6 +292,33 @@ describe("IaSearch", function()
             assert.are.equal("b", books[1].identifier)
             assert.are.equal("pdf", books[1].file_type)
             assert.are.equal(2, results_read)
+        end)
+
+        it("leaves out books in other languages itself, where they're left out of the search", function()
+            local codes = {}
+            for _, language in ipairs(Settings:getAvailableLanguages()) do
+                if language.code ~= "fr" then
+                    table.insert(codes, language.code)
+                end
+            end
+            Settings:setPreferredLanguages(codes)
+            results({
+                doc({ identifier = "a", language = "eng" }),
+                doc({ identifier = "b", language = "fre" }),
+                doc({ identifier = "c", language = { "French", "Old English" } }),
+                doc({ identifier = "d", language = "fre;lat" }),
+                doc({ identifier = "e", language = false }),
+                doc({ identifier = "f", language = "Frenglish" }),
+            })
+
+            local books, _, _, results_read = IaSearch:search("emma", 1)
+            assert.is_nil(sentSearch(searches()[1]):find("language:", 1, true))
+            local found = {}
+            for i, book in ipairs(books) do
+                found[i] = book.identifier
+            end
+            assert.are.same({ "a", "c", "d", "e" }, found)
+            assert.are.equal(6, results_read)
         end)
 
         it("names the languages a book is in, by whichever of their names it has", function()
@@ -276,6 +364,16 @@ describe("IaSearch", function()
             assert.are.equal(1, #books)
             assert.are.equal("fine", books[1].identifier)
             assert.are.equal(4, results_read)
+        end)
+
+        -- rather than that it found nothing
+        it("says when none of the results can be read, as when they've changed", function()
+            for _, field in ipairs({ "identifier", "title", "format" }) do
+                results({ doc({ [field] = false }), doc({ [field] = false }) })
+                local books, err = IaSearch:search("emma", 1)
+                assert.is_nil(books)
+                assert.are.equal(require("util.errors").UNREADABLE, err)
+            end
         end)
 
         it("carries on from the next page while there are more results", function()
@@ -409,6 +507,11 @@ describe("IaSearch", function()
             assert.are.same({ md5 = "0123456789abcdef0123456789abcdef", bytes = "9000000" }, listed)
         end)
 
+        it("says when a Wi-Fi's login page answers in place of the site", function()
+            web.pages[FILES_URL] = "<html><form>Room number</form></html>"
+            assert.are.same({ nil, require("util.errors").WIFI_LOGIN }, { IaSearch:findDownloadLink(book) })
+        end)
+
         -- which only those who can borrow it can download
         it("leaves out files that are private", function()
             book.file_type = "epub"
@@ -426,7 +529,8 @@ describe("IaSearch", function()
             assert.are.equal("Internet Archive no longer has this book as EPUB", err)
         end)
 
-        it("links to the first file in the format, when there are several", function()
+        -- as Project Gutenberg's books there are
+        it("links to the first file in the format, when there are several versions of it", function()
             book.file_type = "epub"
             web.pages[FILES_URL] = fixtures.archiveFiles({
                 { name = "pg158-images.epub", format = "EPUB" },
@@ -437,6 +541,44 @@ describe("IaSearch", function()
                 "https://archive.org/download/emma00aust/pg158-images.epub",
                 IaSearch:findDownloadLink(book)
             )
+        end)
+
+        -- rather than only the first being there to download, saved under the name of them all
+        it("has each of several books in one to choose from, named as they are", function()
+            book.file_type = "epub"
+            book.authors = "Jane Austen"
+            web.pages[FILES_URL] = fixtures.archiveFiles({
+                { name = "Emma_Vol_1_(1816).epub", format = "EPUB", size = "900000" },
+                { name = "more/Emma Vol 2 [1816].epub", format = "EPUB", size = "2097152" },
+                { name = "Emma.pdf", format = "Text PDF" },
+            })
+            local url, err = IaSearch:findDownloadLink(book)
+            assert.is_nil(url)
+            assert.are.equal(require("util.errors").SEVERAL_BOOKS, err)
+
+            local books = IaSearch.booksIn(book)
+            assert.are.equal(2, #books)
+            assert.are.same({
+                source = "archive",
+                id = "archive_emma00aust_1",
+                identifier = "emma00aust",
+                file_name = "Emma_Vol_1_(1816).epub",
+                title = "Emma Vol 1 1816",
+                display_title = "Emma Vol 1 1816",
+                authors = "Jane Austen",
+                file_type = "epub",
+                file_size = "879 kB",
+            }, books[1])
+            assert.are.equal(
+                "https://archive.org/download/emma00aust/more/Emma%20Vol%202%20%5B1816%5D.epub",
+                IaSearch:findDownloadLink(books[2])
+            )
+
+            -- (which may have been taken down since)
+            web.pages[FILES_URL] = fixtures.archiveFiles({ { name = "Emma_Vol_1_(1816).epub", format = "EPUB" } })
+            url, err = IaSearch:findDownloadLink(books[2])
+            assert.is_nil(url)
+            assert.are.equal("Internet Archive no longer has this book as EPUB", err)
         end)
 
         it("escapes what's in the file's name and folder, keeping the folders apart", function()

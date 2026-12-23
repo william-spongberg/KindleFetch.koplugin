@@ -68,6 +68,23 @@ describe("BookFilter", function()
             assert.are.same({ "PDF (2)", "EPUB (1)", "MOBI (1)", "Unknown (1)" }, counted(books, "file_type"))
         end)
 
+        it("only counts the books accepted, though it lists every value", function()
+            local books = {
+                { file_type = "epub", language = "English" },
+                { file_type = "epub", language = "French" },
+                { file_type = "pdf", language = "English" },
+            }
+            local listed = {}
+            for _, value in
+                ipairs(BookFilter.values(books, filter("file_type"), notDownloaded, function(book)
+                    return book.language == "French"
+                end))
+            do
+                table.insert(listed, value.text .. " " .. value.count)
+            end
+            assert.are.same({ "EPUB 1", "PDF 0" }, listed)
+        end)
+
         -- as Z-Library writes them in small letters, and Internet Archive lists several
         it("counts each site's spelling of a language as the same, and each of a book's languages", function()
             local books = {
@@ -82,6 +99,20 @@ describe("BookFilter", function()
             assert.are.same({ "English (1)" }, counted({ { language = "English, english" } }, "language"))
         end)
 
+        it("counts a language with a comma in its name as one", function()
+            local books = {
+                { language = "Greek, Modern (1453-)" },
+                { language = "English, Greek, Modern (1453-)" },
+                { language = "German, Middle High (ca.1050-1500); French" },
+            }
+            assert.are.same({
+                "Greek, Modern (1453-) (2)",
+                "English (1)",
+                "French (1)",
+                "German, Middle High (ca.1050-1500) (1)",
+            }, counted(books, "language"))
+        end)
+
         it("lists the book types, which only Library Genesis has", function()
             local books = { { book_type = "Fiction" }, { book_type = "Comics issue" }, {} }
             assert.are.same({ "Comics issue (1)", "Fiction (1)", "Unknown (1)" }, counted(books, "book_type"))
@@ -90,6 +121,29 @@ describe("BookFilter", function()
         it("lists the decades the books are from, the latest first", function()
             local books = { { year = "1813" }, { year = "2005" }, { year = "2009" }, { year = "1990" }, {} }
             assert.are.same({ "2000s (2)", "1990s (1)", "1810s (1)", "Unknown (1)" }, counted(books, "year"))
+        end)
+
+        -- as Library Genesis has them for a quarter of its files
+        it("finds the decade of a year with more written beside it", function()
+            for year, decade in pairs({
+                ["1984 March 1"] = "1980s",
+                ["2012 June"] = "2010s",
+                ["2008年1月1日"] = "2000s",
+                ["2024:10:15 00:00:00+00:00"] = "2020s",
+                ["1983-1984"] = "1980s",
+                ["c1994"] = "1990s",
+                ["December 2011"] = "2010s",
+                -- when each edition is from, rather than what it's an edition of
+                ["1813;2009"] = "2000s",
+                ["2012;2004"] = "2010s",
+                -- not years, or by another calendar
+                ["1377 (Bengali)"] = "Unknown",
+                ["0000"] = "Unknown",
+                ["20123"] = "Unknown",
+                ["n.d."] = "Unknown",
+            }) do
+                assert.are.same({ decade .. " (1)" }, counted({ { year = year } }, "year"), year)
+            end
         end)
 
         -- as Z-Library and Library Genesis say them
@@ -185,6 +239,21 @@ describe("BookFilter", function()
             local values = BookFilter.values({ { source = "zlib" }, { source = "libgen" } }, filter("site"))
             assert.are.same({ libgen = true }, BookFilter.hiding(values, { "zlib" }))
             assert.is_nil(BookFilter.hiding(values, { "libgen", "zlib" }))
+        end)
+
+        -- which Load more brought in books from other decades to
+        it("hides values not seen yet too, where half or more are, as those left were picked out", function()
+            local books = { { file_type = "epub" }, { file_type = "pdf" }, { file_type = "mobi" } }
+            local values = BookFilter.values(books, filter("file_type"))
+            local function isShown(ticked, file_type)
+                local hidden = { file_type = BookFilter.hiding(values, ticked) }
+                return BookFilter.isShown({ file_type = file_type }, hidden, notDownloaded)
+            end
+            assert.is_true(isShown({ "epub" }, "epub"))
+            assert.is_false(isShown({ "epub" }, "pdf"))
+            assert.is_false(isShown({ "epub" }, "djvu"))
+            assert.is_true(isShown({ "epub", "pdf" }, "djvu"))
+            assert.is_false(isShown({ "epub", "pdf" }, "mobi"))
         end)
     end)
 

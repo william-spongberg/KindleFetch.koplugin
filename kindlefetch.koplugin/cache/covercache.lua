@@ -9,7 +9,7 @@ local HttpUtil = require("util.httputil")
 local BackgroundProcess = require("util.backgroundprocess")
 local FileCheck = require("util.filecheck")
 local LibrarySites = require("util.librarysites")
-local StringUtil = require("util.stringutil")
+local Request = require("util.request")
 local LogUtil = require("util.logutil")
 local Guard = require("util.guard")
 
@@ -18,6 +18,8 @@ local CoverCache = {}
 -- constants
 local CACHE_DIR = DataStorage:getSettingsDir() .. "/kindlefetch_covers/"
 local POLL_INTERVAL = 0.5
+-- the HTTP status a login that's turned down is answered with
+local UNAUTHORIZED = 401
 -- covers are shown as they arrive, but at most once in this many polls (a second), as each refreshes the screen
 local PROGRESS_POLLS = 2
 -- the cover is fetched before the download prompt shows, so don't wait long for it
@@ -29,6 +31,10 @@ local COVER_STALL_TIME = 10
 local downloading = {}
 -- ids of the books whose covers couldn't be downloaded this session, so they aren't shown as coming
 local unavailable = {}
+-- when each library (see LibrarySites.groupOf) last turned its login down when asked for covers, for which it isn't
+-- sent again for a while, as some stop letting a device log in after a few that failed
+local refused = {}
+local REFUSED_FOR = 10 * 60
 
 local persistent_cache = KindleFetchCache:new {
     filename = "kindlefetch_covercache.lua",
@@ -128,6 +134,7 @@ function CoverCache:clear()
     persistent_cache:clear()
     downloading = {}
     unavailable = {}
+    refused = {}
     if lfs.attributes(CACHE_DIR, "mode") == "directory" then
         for _, file in ipairs(FileUtil.listDir(CACHE_DIR) or {}) do
             FileUtil.removeFile(CACHE_DIR .. file)
@@ -184,12 +191,14 @@ local function downloadedPaths(results, filepaths, exit_code)
     return downloaded
 end
 
--- wait for curl's downloads, calling on_progress with the paths downloaded so far, then on_done with those that did
+-- wait for curl's downloads, calling on_progress with the paths downloaded so far, then on_done with those that did and
+-- curl's exit code, then the HTTP status of each where known
 local function pollDownloads(process, config_file, filepaths, on_progress, on_done)
     local results_file = CurlUtil.getResultsFile(config_file)
     local exit_code, running = process:poll()
     if running then
-        on_progress(downloadedPaths(CurlUtil.getTransferResults(results_file), filepaths))
+        local results = CurlUtil.getTransferResults(results_file)
+        on_progress(downloadedPaths(results, filepaths))
         -- once something goes wrong, as having none of them (see Guard)
         Guard.scheduleIn(POLL_INTERVAL, "checking on covers' downloads", function()
             pollDownloads(process, config_file, filepaths, on_progress, on_done)
@@ -199,7 +208,7 @@ local function pollDownloads(process, config_file, filepaths, on_progress, on_do
         return
     end
 
-    local results = CurlUtil.getTransferResults(results_file)
+    local results, statuses = CurlUtil.getTransferResults(results_file)
     FileUtil.removeFile(config_file)
     FileUtil.removeFile(results_file)
     -- where it was KOReader's own process that downloaded them, rather than curl
@@ -228,12 +237,15 @@ local function pollDownloads(process, config_file, filepaths, on_progress, on_do
         )
     end
 
-    on_done(downloaded)
+    on_done(downloaded, exit_code, statuses)
 end
 
 -- with curl, or KOReader's own HTTP where it can't (see HttpUtil.transport), as a Kobo may have no curl at all (#63)
-local function startDownloads(download_urls, filepaths, parallel_jobs, on_progress, on_done)
-    local pid, exit_file, config_file, err = HttpUtil.transport().startDownloadMany(download_urls, filepaths, {
+-- (instead: the transport to use once curl has failed)
+local function startDownloads(download_urls, filepaths, parallel_jobs, on_progress, on_done, instead)
+    local batch = Request.batch(download_urls)
+    local transport = instead or HttpUtil.transport(batch)
+    local pid, exit_file, config_file, err = transport.startDownloadMany(download_urls, filepaths, {
         parallel_jobs = parallel_jobs,
         connect_timeout = 15,
         stall_time = COVER_STALL_TIME,
@@ -247,25 +259,65 @@ local function startDownloads(download_urls, filepaths, parallel_jobs, on_progre
 
     local process = BackgroundProcess.new(pid, exit_file)
     Guard.scheduleIn(POLL_INTERVAL, "checking on covers' downloads", function()
-        pollDownloads(process, config_file, filepaths, on_progress, on_done)
+        pollDownloads(process, config_file, filepaths, on_progress, function(downloaded, exit_code, statuses)
+            local other = not instead and #downloaded == 0 and HttpUtil.transportInstead(batch, exit_code)
+            if other then
+                startDownloads(download_urls, filepaths, parallel_jobs, on_progress, on_done, other)
+                return
+            end
+            on_done(downloaded, statuses)
+        end)
     end, function()
         on_done({})
     end)
 end
 
--- the covers' urls and paths split up by library site (see LibrarySites), as curl is given one login per download
+-- the covers' urls and paths split up by library (see LibrarySites.groupOf), as curl is given one login per download
 local function bySite(download_urls, filepaths)
     local groups, by_site = {}, {}
     for i, url in ipairs(download_urls) do
-        local site = LibrarySites.isLibrary(url) and StringUtil.siteOf(url) or ""
+        local site = LibrarySites.groupOf(url) or ""
         if not by_site[site] then
-            by_site[site] = { urls = {}, paths = {} }
+            by_site[site] = { site = site, urls = {}, paths = {} }
             table.insert(groups, by_site[site])
         end
         table.insert(by_site[site].urls, url)
         table.insert(by_site[site].paths, filepaths[i])
     end
     return groups
+end
+
+-- whether a library has turned its login down lately, going by the url of a cover on its site
+local function isRefused(url)
+    local at = refused[LibrarySites.groupOf(url) or ""]
+    return at ~= nil and math.abs(os.time() - at) < REFUSED_FOR
+end
+
+-- download a group of covers (see bySite), the first alone where it takes a login, which may have stopped working since
+local function startGroup(group, parallel_jobs, on_progress, on_done)
+    local urls, paths = group.urls, group.paths
+    if not LibrarySites.loginFor(urls[1]) then
+        startDownloads(urls, paths, parallel_jobs, on_progress, on_done)
+        return
+    elseif isRefused(urls[1]) then
+        LogUtil.debug("not asking", LogUtil.site(urls[1]), "for covers, as it turned the login down")
+        on_done({})
+        return
+    end
+    startDownloads({ urls[1] }, { paths[1] }, parallel_jobs, on_progress, function(first, statuses)
+        if statuses and statuses[paths[1]] == UNAUTHORIZED then
+            refused[group.site] = os.time()
+        end
+        if #urls == 1 or isRefused(urls[1]) then
+            on_done(first)
+            return
+        end
+        local other_urls, other_paths = { unpack(urls, 2) }, { unpack(paths, 2) }
+        startDownloads(other_urls, other_paths, parallel_jobs, on_progress, function(others)
+            table.insert(others, first[1])
+            on_done(others)
+        end)
+    end)
 end
 
 -- download missing covers in the background, shown as they arrive, then on_done(count), or return false if none are
@@ -348,7 +400,7 @@ function CoverCache:downloadMultiple(books, parallel_jobs, on_done)
     local groups = bySite(download_urls, filepaths)
     local remaining, downloaded = #groups, {}
     for __, group in ipairs(groups) do
-        startDownloads(group.urls, group.paths, parallel_jobs, onProgress, function(paths)
+        startGroup(group, parallel_jobs, onProgress, function(paths)
             for __, path in ipairs(paths) do
                 table.insert(downloaded, path)
             end

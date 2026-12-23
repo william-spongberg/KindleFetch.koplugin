@@ -1,6 +1,6 @@
-local util = require("util")
 local KindleFetchSettings = require("settings.settings")
 local Sites = require("api.sites")
+local Downloader = require("api.downloader")
 local Book = require("api.book")
 local BookFilter = require("ui.bookfilter")
 local StringUtil = require("util.stringutil")
@@ -18,6 +18,8 @@ function SearchSession.new(query, sources)
         books = nil,
         -- the page to carry on from on each site with more, by its name (see MultiSearch.start)
         next_pages = {},
+        -- the sites that failed, by their names, each with why, as err, and the page that did, to search again
+        failed = {},
         several_sites = #sources > 1,
         -- the text looked for in the books (see isShown), and the values of theirs hidden, by filter (see BookFilter)
         filter = nil,
@@ -25,6 +27,12 @@ function SearchSession.new(query, sources)
         -- whether each book has been downloaded, by id, as naming it reads the file systems mounted
         downloaded = {},
     }, SearchSession)
+end
+
+-- keep that searching a site's page failed with err, leaving it out of what's loaded next until it's searched again
+function SearchSession:setFailed(source, err, page)
+    self.failed[source] = { err = err, page = page }
+    self.next_pages[source] = nil
 end
 
 -- add the books a site has found, returning whether they're the first
@@ -72,10 +80,13 @@ function SearchSession:bookItemText(book)
     return text
 end
 
--- whether it's downloaded already, remembered until forgetDownloaded, as naming it reads the file systems mounted
+-- whether it's downloaded already, to the settings' folder or another chosen since KOReader opened, remembered until
+-- forgetDownloaded, as naming it reads the file systems mounted
 function SearchSession:isDownloaded(book)
     if self.downloaded[book.id] == nil then
-        self.downloaded[book.id] = FileUtil.isValidFile(Book.path(book, KindleFetchSettings:getDownloadDir())) or false
+        self.downloaded[book.id] = Downloader:downloadedTo(book.id) ~= nil
+            or FileUtil.isValidFile(Book.path(book, KindleFetchSettings:getDownloadDir()))
+            or false
     end
     return self.downloaded[book.id]
 end
@@ -85,15 +96,20 @@ function SearchSession:forgetDownloaded()
     self.downloaded = {}
 end
 
--- whether it's shown: having the text looked for (see filter), and not only values hidden (see hidden)
-function SearchSession:isShown(book)
-    local filter = self.filter and util.stringLower(self.filter)
-    if filter and not util.stringLower(self:bookItemText(book)):find(filter, 1, true) then
-        return false
+-- whether it's shown: having each word of the text looked for (see filter), and not only values hidden (see hidden),
+-- but for the filter's given as except
+function SearchSession:isShown(book, except)
+    if self.filter then
+        local text = StringUtil.plain(self:bookItemText(book))
+        for word in StringUtil.plain(self.filter):gmatch("%S+") do
+            if not text:find(word, 1, true) then
+                return false
+            end
+        end
     end
     return BookFilter.isShown(book, self.hidden, function(b)
         return self:isDownloaded(b)
-    end)
+    end, except)
 end
 
 -- whether only some of the books found are shown (see isShown)

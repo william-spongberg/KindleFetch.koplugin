@@ -12,7 +12,7 @@ on:
           - major
         default: minor
       summary:
-        description: Optional summary shown above the list of commits
+        description: What's new, in a few plain lines, as the update prompt shows it
         type: string
         required: false
 
@@ -63,10 +63,11 @@ jobs:
         env:
           SUMMARY: ${{ inputs.summary }}
           PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
+          VERSION: ${{ steps.version.outputs.next }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           range=${PREVIOUS_TAG:+$PREVIOUS_TAG..}HEAD
-          commits=$(git log --no-merges --reverse --format='- %s (%h)' "$range")
-          if [ -z "$commits" ]; then
+          if [ -z "$(git log --no-merges --format=%h "$range")" ]; then
             echo "::error::No new commits since $PREVIOUS_TAG"
             exit 1
           fi
@@ -75,10 +76,11 @@ jobs:
             if [ -n "$SUMMARY" ]; then
               printf '%s\n\n' "$SUMMARY"
             fi
+            # linked rather than listed, as the update prompt shows all of the notes
             if [ -n "$PREVIOUS_TAG" ]; then
-              printf 'Changes since %s:\n\n' "$PREVIOUS_TAG"
+              printf 'Every change since %s: %s/compare/%s...v%s\n' \
+                "$PREVIOUS_TAG" "$REPO_URL" "$PREVIOUS_TAG" "$VERSION"
             fi
-            printf '%s\n' "$commits"
           } > "$RUNNER_TEMP/notes.md"
 
           # the update prompt (to v0.3 at least) needs \r\n line breaks, and cuts the notes off at a double quote

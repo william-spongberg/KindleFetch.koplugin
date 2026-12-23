@@ -2,6 +2,7 @@ local Device = require("device")
 local UIManager = require("ui/uimanager")
 local InputDialog = require("ui/widget/inputdialog")
 local InfoMessage = require("ui/widget/infomessage")
+local SecondTap = require("ui.secondtap")
 local CurlVersion = require("util.curlversion")
 local FileUtil = require("util.fileutil")
 local HttpUtil = require("util.httputil")
@@ -124,7 +125,7 @@ local function updateCurl()
     }
     UIManager:show(message)
     UIManager:forceRePaint()
-    local success, err = HttpUtil.downloadFile(download_url, curl_path)
+    local success, err = HttpUtil.downloadFile(download_url, curl_path, true)
     -- it's run as root once installed, so only the build that was released, not anything sent in its place
     if success and sha256(curl_path) ~= CurlUpdater.SHA256 then
         success, err = nil, T(_("what downloaded isn't the curl %1 that was released"), MIN_VERSION)
@@ -170,7 +171,7 @@ local function updateCurl()
 end
 
 -- prompt for curl update
-local function promptCurlUpdate(current_version, min_version)
+local function promptCurlUpdate(current_version, min_version, unasked)
     local message = T(
         _(
             "curl v%1 is installed.\nMinimum required: v%2\n\nUntil curl is updated, searches are slower and can't be "
@@ -186,6 +187,11 @@ local function promptCurlUpdate(current_version, min_version)
         input_type = "text",
         input = message,
         readonly = true,
+        -- on Back or a tap outside, which only puts it off, rather than turning it down
+        onCloseDialog = function(self)
+            UIManager:close(self)
+            return true
+        end,
         buttons = {
             {
                 {
@@ -213,7 +219,8 @@ local function promptCurlUpdate(current_version, min_version)
         },
     }
 
-    UIManager:show(confirm_dialog)
+    local show = unasked and SecondTap.showUnasked or SecondTap.show
+    show(confirm_dialog)
 end
 
 -- check curl is at least MIN_VERSION, offering to update it, once turned down only if asked to or there's a newer one
@@ -262,7 +269,7 @@ function CurlUpdater.checkVersion(user_requested)
     end
 
     LogUtil.warn("curl", current_version_str, "is older than", MIN_VERSION .. ", asking to update it")
-    return promptCurlUpdate(current_version_str, MIN_VERSION)
+    return promptCurlUpdate(current_version_str, MIN_VERSION, not user_requested)
 end
 
 return CurlUpdater

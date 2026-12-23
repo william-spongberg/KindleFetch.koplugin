@@ -71,6 +71,16 @@ describe("DownloadPrompt", function()
         }, details(prompt))
     end)
 
+    -- which KOReader mixes up in Hebrew and Arabic
+    it("shows the title, authors and path in their own direction, whichever KOReader's language is read in", function()
+        helper.state.marks_direction = true
+        local prompt = newPrompt()
+        assert.are.equal("<Dune>", prompt.title.text)
+        assert.are.equal("<Frank Herbert>", prompt.author.text)
+        assert.are.equal("</mnt/us/documents>", prompt.path_widget.text)
+        assert.are.equal("<Dune.epub>", prompt.filename_widget.text)
+    end)
+
     -- in greys dark enough to read on e-ink (#3)
     it("shows the title and details in black, and the author and labels in grey", function()
         local prompt = newPrompt()
@@ -113,6 +123,92 @@ describe("DownloadPrompt", function()
 
         prompt:close()
         assert.is_true(helper.wasClosed(prompt.outer_container))
+    end)
+
+    it(
+        "ignores taps for a moment once it, or its cover enlarged, is showing, as the book may be tapped twice",
+        function()
+            cacheCover()
+            local prompt = newPrompt()
+            prompt:show()
+            assert.is_true(helper.state.input_inhibited)
+
+            helper.state.input_inhibited = nil
+            prompt:showFullscreenCover()
+            assert.is_true(helper.state.input_inhibited)
+        end
+    )
+
+    -- which would open the book behind it, for one
+    it("ignores taps for a moment once closed with one, but not keys once closed with Back", function()
+        helper.stubs.device.keys = true
+        cacheCover()
+        local outside = { pos = helper.stubs.geometry:new { outside = true } }
+        for name, close in pairs({
+            cancel = function(prompt)
+                tapButton(prompt, "cancel")
+            end,
+            download = function(prompt)
+                tapButton(prompt, "download")
+            end,
+            outside = function(prompt)
+                prompt.outer_container:onTapOutside(nil, outside)
+            end,
+            cover = function(prompt)
+                prompt:showFullscreenCover()
+                prompt.fullscreen_container:onTapClose()
+            end,
+        }) do
+            local prompt = newPrompt()
+            prompt:show()
+            close(prompt)
+            assert.are.equal(0.3, helper.state.input_inhibited, name)
+        end
+
+        local prompt = newPrompt()
+        prompt:show()
+        helper.state.input_inhibited = nil
+        prompt.outer_container:onClose()
+        assert.is_nil(helper.state.input_inhibited)
+    end)
+
+    it("closes on Back, or only the cover where that's enlarged", function()
+        assert.is_nil(newPrompt().outer_container.key_events)
+        helper.stubs.device.keys = true
+        cacheCover()
+        local prompt = newPrompt()
+        prompt:show()
+        prompt:showFullscreenCover()
+        assert.are.same({ { { "Back" } } }, prompt.outer_container.key_events.Close)
+        assert.are.same({ { { "Back" } } }, prompt.fullscreen_container.key_events.Close)
+
+        assert.is_true(prompt.fullscreen_container:onClose())
+        assert.is_true(helper.wasClosed(prompt.fullscreen_container))
+        assert.is_false(helper.wasClosed(prompt.outer_container))
+
+        assert.is_true(prompt.outer_container:onClose())
+        assert.is_true(helper.wasClosed(prompt.outer_container))
+    end)
+
+    -- where only the buttons could be
+    it("has the cover, folder and buttons to move between with keys, starting from the buttons", function()
+        assert.is_nil(newPrompt().outer_container.layout)
+
+        helper.stubs.device.dpad = true
+        local prompt = newPrompt()
+        local manager = prompt.outer_container
+        assert.are.same({ x = 1, y = 2 }, manager.selected)
+        assert.are.equal(prompt.path_widget, manager.layout[1][1])
+        assert.are.equal("Cancel", manager.layout[2][1].text)
+        assert.is_nil(prompt.button_table.layout)
+        assert.is_true(manager.layout[2][1].focused)
+
+        -- the folder stays the one that's chosen once the cover comes
+        manager.selected.y = 1
+        cacheCover()
+        prompt:refreshCover()
+        assert.are.equal(prompt.cover_container, manager.layout[1][1])
+        assert.are.equal(prompt.path_widget, manager.layout[manager.selected.y][1])
     end)
 
     -- as KOReader's own dialogs do, rather than flashing the whole screen each time
@@ -160,7 +256,79 @@ describe("DownloadPrompt", function()
         assert.are.same({ books .. "/Dune.epub" }, downloads)
     end)
 
+    describe("when the book is in the folder already", function()
+        local filepath, read
+
+        local function buttonTexts(prompt)
+            local texts = {}
+            for _, button in ipairs(prompt.button_table.buttons[1]) do
+                table.insert(texts, button.text)
+            end
+            return texts
+        end
+
+        local function promptFor(on_read)
+            return DownloadPrompt.new(book, filepath, function(path)
+                table.insert(downloads, path)
+            end, on_read)
+        end
+
+        before_each(function()
+            filepath = helper.tmpdir("books") .. "/Dune.epub"
+            helper.writeFile(filepath, "Dune")
+            read = {}
+        end)
+
+        it("offers to read it, or download it again", function()
+            local function onRead(path)
+                table.insert(read, path)
+            end
+            local prompt = promptFor(onRead)
+            prompt:show()
+            assert.are.same({ "Cancel", "Download again", "Read now" }, buttonTexts(prompt))
+            tapButton(prompt, "read")
+            assert.is_true(helper.wasClosed(prompt.outer_container))
+            assert.are.same({ filepath }, read)
+            assert.are.same({}, downloads)
+
+            tapButton(promptFor(onRead), "download")
+            assert.are.same({ filepath }, downloads)
+            -- where it can't be read from here
+            assert.are.same({ "Cancel", "Download again" }, buttonTexts(promptFor()))
+        end)
+
+        it("just offers to download it once a folder it isn't in is chosen", function()
+            local prompt = promptFor(function() end)
+            prompt.path_widget.callback()
+            helper.state.dir_choosers[1].onConfirm(helper.tmpdir("other books"))
+            assert.are.same({ "Cancel", "Download" }, buttonTexts(prompt))
+            assert.are.equal(prompt.button_table, prompt.frame[1][2])
+        end)
+    end)
+
     -- a FAT card can't have some names other file systems can, which the name kept for the folder before could have
+    -- e.g. with its SD card out, where it went to another without a word
+    it("says when the folder chosen in the settings can't be found, until another's chosen", function()
+        local Settings = require("settings.settings")
+        local folder = helper.tmpdir("books")
+        Settings:setDownloadDir(folder)
+        os.remove(folder)
+        local prompt = DownloadPrompt.new(book, Settings:getDownloadDir() .. "/Dune.epub", function() end)
+        assert.are.equal(folder .. " can't be found, so download to", prompt:folderLabel())
+
+        prompt = DownloadPrompt.new(book, helper.tmpdir("others") .. "/Dune.epub", function() end)
+        assert.are.equal("Download to", prompt:folderLabel())
+    end)
+
+    it("says when the folder it was to be downloaded to again can't be found, until another's chosen", function()
+        local folder = helper.tmpdir("books")
+        require("settings.settings"):setDownloadDir(folder)
+        local prompt = DownloadPrompt.new(book, folder .. "/Dune.epub", function() end, nil, "/gone")
+        assert.are.equal("/gone can't be found, so download to", prompt:folderLabel())
+        prompt.filepath = helper.tmpdir("others") .. "/Dune.epub"
+        assert.are.equal("Download to", prompt:folderLabel())
+    end)
+
     it("names the book safely for the folder chosen", function()
         local folders = {}
         require("util").getSafeFilename = function(name, folder)
@@ -193,6 +361,8 @@ describe("DownloadPrompt", function()
         local prompt = DownloadPrompt.new(book, folder .. "Dune Messiah.epub", function() end)
         assert.are.equal("Dune Messiah.epub", prompt.filename_widget.text)
         assert.are.equal(folder:gsub("/$", ""), prompt.path_widget.text)
+        -- which is cut short at its start, as its end says more
+        assert.is_true(prompt.path_widget.label_widget.truncate_left)
 
         prompt = DownloadPrompt.new(book, "/Dune.epub", function() end)
         assert.are.equal("/", prompt.path_widget.text)
@@ -223,6 +393,49 @@ describe("DownloadPrompt", function()
         assert.is_true(helper.wasClosed(prompt.outer_container))
     end)
 
+    describe("as the screen changes size", function()
+        it("is laid out in the same window, with the folder chosen", function()
+            local prompt = newPrompt()
+            prompt:show()
+            local window = prompt.outer_container
+            prompt.filepath = "/mnt/sd/books/Dune.epub"
+            helper.state.screen_size = { w = 800, h = 600 }
+            window:onScreenResize()
+
+            assert.are.equal(window, prompt.outer_container)
+            assert.are.equal(prompt.frame, window[1][1])
+            assert.are.same({ 800, 600 }, { window[1].dimen.w, window[1].dimen.h })
+            assert.are.equal("/mnt/sd/books", prompt.path_widget.text)
+            assert.are.equal(1, #helper.state.shown)
+        end)
+
+        it("is no wider than the screen, leaving the cover out where there's no room for it", function()
+            cacheCover()
+            local prompt = newPrompt()
+            helper.state.screen_size = { w = 340, h = 600 }
+            prompt.outer_container:onScreenResize()
+            assert.is_true(prompt.content_width < 340)
+            assert.is_truthy(prompt.cover)
+
+            helper.state.screen_size = { w = 250, h = 600 }
+            prompt.outer_container:onScreenResize()
+            assert.is_nil(prompt.cover)
+            assert.are.equal(prompt.content_width, prompt.title.width)
+        end)
+
+        it("shows the enlarged cover again to fit it", function()
+            cacheCover()
+            local prompt = newPrompt()
+            prompt:showFullscreenCover()
+            local enlarged = prompt.fullscreen_container
+            helper.state.screen_size = { w = 800, h = 600 }
+            prompt.outer_container:onScreenResize()
+            assert.is_true(helper.wasClosed(enlarged))
+            assert.are.equal(800, prompt.fullscreen_container.dimen.w)
+            assert.are.equal(prompt.fullscreen_container, helper.lastShown())
+        end)
+    end)
+
     describe("cover", function()
         it("is left out when the book doesn't have one, giving its details the whole width", function()
             local prompt = newPrompt()
@@ -233,13 +446,24 @@ describe("DownloadPrompt", function()
             assert.is_false(prompt.fullscreen_cover_shown)
         end)
 
+        it("is left out with covers turned off, even one that's here", function()
+            require("settings.settings"):setShowBookCovers(false)
+            book.image_url = "https://covers.example/dune.jpg"
+            assert.is_nil(newPrompt().cover)
+
+            cacheCover()
+            local prompt = newPrompt()
+            assert.is_nil(prompt.cover)
+            assert.are.equal(380, prompt.title.width)
+        end)
+
         it("is a placeholder while it downloads", function()
             book.image_url = "https://covers.example/dune.jpg"
             local prompt = newPrompt()
 
-            assert.is_true(prompt.cover[1].is_cover_placeholder)
+            assert.is_true(prompt.cover.is_cover_placeholder)
             assert.is_nil(prompt.cover_container)
-            assert.are.equal(380 - 192 - 10, prompt.title.width)
+            assert.are.equal(380 - 128 - 10, prompt.title.width)
         end)
 
         it("is shown once it has downloaded", function()
@@ -251,6 +475,16 @@ describe("DownloadPrompt", function()
             prompt.outer_container:onKindleFetchCoversDownloaded()
             assert.are.equal(prompt.cover_container, prompt.cover)
             assert.are.equal(prompt.cover, prompt.header[1])
+        end)
+
+        it("only refreshes where the prompt is as it arrives", function()
+            book.image_url = "https://covers.example/dune.jpg"
+            local prompt = newPrompt()
+            prompt:show()
+            prompt.frame.dimen = { x = 100, y = 200, w = 400, h = 350 }
+            cacheCover()
+            prompt.outer_container:onKindleFetchCoversDownloaded()
+            assert.are.same({ "ui", prompt.frame.dimen }, helper.state.refresh)
         end)
 
         -- which arrive several times a second while the search results behind it load theirs
@@ -375,7 +609,7 @@ describe("DownloadPrompt", function()
                 assert.is_true(prompt.fullscreen_cover_shown)
                 assert.are.equal(prompt.fullscreen_container, helper.lastShown())
                 assert.are.equal(CoverCache:getFullSize(book), prompt.fullscreen_file)
-                assert.are.equal(CoverCache:getFullSize(book), prompt.cover_container[1][1].file)
+                assert.are.equal(CoverCache:getFullSize(book), prompt.cover_container[1][1][1].file)
                 assert.are.equal(1, #runs)
                 -- no longer saying it's loading
                 assert.is_true(helper.wasClosed(loadingNotices()[1]))

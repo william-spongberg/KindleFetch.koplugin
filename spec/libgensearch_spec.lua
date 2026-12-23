@@ -51,40 +51,22 @@ describe("LibgenSearch", function()
             assert.are.equal(
                 mirrors[1]
                     .. "/index.php?req=dune%20messiah&res=100&columns%5B%5D=t&columns%5B%5D=a"
-                    .. "&columns%5B%5D=s&objects%5B%5D=f&topics%5B%5D=f&topics%5B%5D=l&topics%5B%5D=c"
-                    .. "&topics%5B%5D=m&topics%5B%5D=a&topics%5B%5D=s&covers=on&filesuns=all&page=2",
+                    .. "&columns%5B%5D=s&objects%5B%5D=f&topics%5B%5D=f&topics%5B%5D=r&topics%5B%5D=l"
+                    .. "&topics%5B%5D=c&topics%5B%5D=m&topics%5B%5D=a&topics%5B%5D=s&covers=on&filesuns=all&page=2",
                 searches()[1]
             )
         end)
 
         -- the boxes ticked for which fields to search, as libgen.li's search page archived on 2026-10-11 has them
-        it("searches the books' titles, authors and series, or the one field the search is narrowed to", function()
-            local function columns(scope)
-                local found = {}
-                for column in LibgenSearch.buildParams("dune", 1, {}, scope):gmatch("columns%%5B%%5D=(%a)") do
-                    table.insert(found, column)
-                end
-                return found
+        it("searches the books' titles, authors and series", function()
+            local found = {}
+            for column in LibgenSearch.buildParams("dune", 1, {}):gmatch("columns%%5B%%5D=(%a)") do
+                table.insert(found, column)
             end
-            assert.are.same({ "t", "a", "s" }, columns(nil))
-            assert.are.same({ "t" }, columns("title"))
-            assert.are.same({ "a" }, columns("author"))
-            assert.are.same({ "i" }, columns("isbn"))
-            assert.are.same({ "title", "author", "isbn" }, LibgenSearch.SCOPES)
+            assert.are.same({ "t", "a", "s" }, found)
         end)
 
-        -- which finds different books
-        it("saves a search that's narrowed down apart from one that isn't", function()
-            local book_types = require("settings.settings"):getPreferredBookTypes()
-            web.pages[mirrors[1] .. "/index.php?" .. LibgenSearch.buildParams("dune", 1, book_types, "author")] =
-                fixtures.libgenResults({ fixtures.DUNE })
-            assert.are.equal(1, #LibgenSearch:search("dune", 1, "author"))
-            assert.is_true(LibgenSearch:isCached("dune", 1, "author"))
-            assert.is_false(LibgenSearch:isCached("dune", 1))
-            assert.is_truthy(helper.logged("info", '^searching Library Genesis for "dune" by author from page 1, in '))
-        end)
-
-        it("maps every book type to a Library Genesis topic", function()
+        it("maps every book type to its Library Genesis topics", function()
             local params = LibgenSearch.buildParams(
                 "dune",
                 1,
@@ -94,7 +76,7 @@ describe("LibgenSearch", function()
             for topic in params:gmatch("topics%%5B%%5D=(%a)") do
                 table.insert(topics, topic)
             end
-            assert.are.same({ "f", "l", "c", "m", "a", "s" }, topics)
+            assert.are.same({ "f", "r", "l", "c", "m", "a", "s" }, topics)
         end)
 
         it("reads each book from the results table", function()
@@ -352,9 +334,9 @@ describe("LibgenSearch", function()
                 fixtures.DUNE,
                 {
                     md5 = "abc",
-                    title = "Dune azw3",
+                    title = "Dune kfx",
                     language = "English",
-                    file_type = "azw3",
+                    file_type = "kfx",
                 },
                 {
                     md5 = "def",
@@ -372,6 +354,35 @@ describe("LibgenSearch", function()
 
             assert.are.same({ "Dune", "Dune unknown language" }, { books[1].title, books[2].title })
             assert.are.equal(2, #books)
+        end)
+
+        -- as KOReader opens those named so, but not .azw3
+        it("lists an AZW3 as the AZW it's saved as", function()
+            results(mirrors[1], { { md5 = "abc", title = "Dune", language = "English", file_type = "azw3" } })
+            local books = LibgenSearch:search("dune", 1)
+
+            assert.are.equal("azw", books[1].file_type)
+            assert.are.equal("/books/Dune.azw", require("api.book").path(books[1], "/books"))
+        end)
+
+        it("keeps books in languages Library Genesis calls something else", function()
+            results(mirrors[1], {
+                { md5 = "abc", title = "গীতাঞ্জলি", language = "Bengali", file_type = "epub" },
+                { md5 = "bca", title = "紅樓夢", language = "Chinese", file_type = "epub" },
+                { md5 = "cab", title = "Vildanden", language = "Norwegian", file_type = "epub" },
+                { md5 = "def", title = "Dune", language = "English", file_type = "epub" },
+            })
+            local Settings = require("settings.settings")
+            for language, title in pairs({
+                bn = "গীতাঞ্জলি",
+                ["zh-Hant"] = "紅樓夢",
+                nb = "Vildanden",
+            }) do
+                Settings:setPreferredLanguages({ language })
+                local books = LibgenSearch:search("dune", 1)
+                assert.are.equal(1, #books)
+                assert.are.equal(title, books[1].title)
+            end
         end)
 
         describe("across pages", function()
@@ -654,6 +665,17 @@ describe("LibgenSearch", function()
             assert.are.same(mirrors, require("api.urlapi"):getLibgenUrls())
         end)
 
+        -- which was taken for the mirrors failing, asking each and looking them up again before saying so
+        it("says when a search is only words too short or common to search for, asking just one mirror", function()
+            web.pages[searchUrl(mirrors[1], 1, "the")] = fixtures.libgenTooShort()
+
+            local books, err = LibgenSearch:search("the", 1)
+            assert.is_nil(books)
+            assert.are.equal(require("util.errors").QUERY_TOO_SHORT, err)
+            assert.are.equal(1, #searches())
+            assert.are.same(mirrors, require("api.urlapi"):getLibgenUrls())
+        end)
+
         -- rather than forgetting it, as it may only not have for a moment
         it("tries the next mirror, and the one that didn't answer after the others from then on", function()
             results(mirrors[2], { fixtures.DUNE })
@@ -784,7 +806,7 @@ describe("LibgenSearch", function()
             local books, err = LibgenSearch:search("dune", 1)
 
             assert.is_nil(books)
-            assert.are.equal("failed to connect to server", err)
+            assert.are.equal("Library Genesis didn't answer (failed to connect to server)", err)
             assert.are.equal(2, web.scrapes)
             assert.are.equal(#mirrors, #searches())
         end)
@@ -879,6 +901,33 @@ describe("LibgenSearch", function()
             assert.is_truthy(helper.logged("warn", "^none of the mirrors' names could be looked up"))
         end)
 
+        describe("when another site answers for the mirrors", function()
+            local function redirected()
+                return "<html>Welcome</html>", nil, 200, "http://hotspot.hotel/login"
+            end
+
+            it("says the Wi-Fi may need logging into", function()
+                for _, mirror in ipairs(mirrors) do
+                    web.pages[searchUrl(mirror)] = redirected
+                end
+                local books, err = LibgenSearch:search("dune", 1)
+                assert.is_nil(books)
+                assert.are.equal(require("util.errors").WIFI_LOGIN, err)
+            end)
+
+            it("says what went wrong with one that answered itself, where one did", function()
+                for _, mirror in ipairs(mirrors) do
+                    web.pages[searchUrl(mirror)] = redirected
+                end
+                web.pages[searchUrl(mirrors[1])] = function()
+                    return "<html>Internal Server Error</html>", nil, 500
+                end
+                local books, err = LibgenSearch:search("dune", 1)
+                assert.is_nil(books)
+                assert.are.equal("Library Genesis answered with an error (HTTP 500), try again later", err)
+            end)
+        end)
+
         -- when it's less clear that the network is blocking them
         it("says what went wrong with the last mirror when only some can't be found", function()
             web.pages[searchUrl(mirrors[1])] = function()
@@ -887,7 +936,7 @@ describe("LibgenSearch", function()
 
             local books, err = LibgenSearch:search("dune", 1)
             assert.is_nil(books)
-            assert.are.equal("failed to connect to server", err)
+            assert.are.equal("Library Genesis didn't answer (failed to connect to server)", err)
         end)
 
         -- which was said to be there being no internet connection
@@ -923,7 +972,21 @@ describe("LibgenSearch", function()
             assert.are.equal("the mirrors couldn't be looked up (server returned an empty response)", err)
         end)
 
-        it("says there's no internet connection when the mirrors' lists can't be found either", function()
+        -- which was said to be there being no internet connection
+        it("says what a mirror answered with when they can't be looked up again", function()
+            web.pages[searchUrl(mirrors[1])] = function()
+                return "<html>Internal Server Error</html>", nil, 500
+            end
+            require("api.urlapi"):getLibgenUrls()
+            web.lookup_down = true
+
+            local books, err = LibgenSearch:search("dune", 1)
+            assert.is_nil(books)
+            assert.are.equal("Library Genesis answered with an error (HTTP 500), try again later", err)
+        end)
+
+        -- which was only said to be there being no internet connection, without offering encrypted DNS
+        it("says the network may be blocking them when the mirrors' lists can't be found either", function()
             for _, mirror in ipairs(mirrors) do
                 web.pages[searchUrl(mirror)] = function()
                     return nil, "could not resolve host"
@@ -933,11 +996,63 @@ describe("LibgenSearch", function()
 
             local books, err = LibgenSearch:search("dune", 1)
             assert.is_nil(books)
+            assert.are.equal("no internet connection, or this network is blocking the sites", err)
+            assert.are.equal("encrypted_dns", require("util.errors").fixOf(err))
+            assert.are.equal("could not resolve host", require("util.errors").causeOf(err))
+
+            helper.stubs.network.connected = false
+            books, err = LibgenSearch:search("dune", 1)
+            assert.is_nil(books)
             assert.are.equal("no internet connection", err)
         end)
 
+        -- as with a network's DNS down, which each of the five mirrors, then their lists again, took seconds to say
+        describe("when nothing answers as names are looked up", function()
+            local FALLBACKS = {
+                "https://libgen.vg",
+                "https://libgen.la",
+                "https://libgen.bz",
+                "https://libgen.gl",
+                "https://libgen.li",
+            }
+            local asked
+            local function unanswered(seconds)
+                asked = {}
+                helper.state.time = 1000
+                for _, mirror in ipairs(FALLBACKS) do
+                    web.pages[searchUrl(mirror)] = function()
+                        table.insert(asked, mirror)
+                        helper.state.time = helper.state.time + seconds
+                        return nil, "could not resolve host"
+                    end
+                end
+                web.lookup_down = true
+            end
+
+            it("doesn't try every mirror", function()
+                unanswered(5)
+                local books, err = LibgenSearch:search("dune", 1)
+                assert.is_nil(books)
+                assert.are.equal(require("util.errors").SITES_UNFOUND, err)
+                assert.are.equal(3, #asked)
+            end)
+
+            it("tries them all where it's said at once that there's no such name, or another answered", function()
+                unanswered(0)
+                LibgenSearch:search("dune", 1)
+                assert.are.equal(5, #asked)
+
+                unanswered(5)
+                web.pages[searchUrl(FALLBACKS[1])] = function()
+                    return "<html>Internal Server Error</html>", nil, 500
+                end
+                LibgenSearch:search("dune", 1)
+                assert.are.equal(4, #asked)
+            end)
+        end)
+
         it("says there's no internet connection when neither the mirrors nor their lists answer", function()
-            web.lookup_down = true
+            web.lookup_down = "failed to connect to server"
 
             local books, err = LibgenSearch:search("dune", 1)
             assert.is_nil(books)
@@ -948,7 +1063,7 @@ describe("LibgenSearch", function()
         it("keeps the mirrors when nothing answers", function()
             local UrlApi = require("api.urlapi")
             UrlApi:getLibgenUrls()
-            web.lookup_down = true
+            web.lookup_down = "failed to connect to server"
 
             local books, err = LibgenSearch:search("dune", 1)
             assert.is_nil(books)

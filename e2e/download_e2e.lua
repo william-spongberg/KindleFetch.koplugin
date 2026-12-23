@@ -37,28 +37,14 @@ describe("Downloading", function()
         return book.file_type == "epub" and H.isPublicDomain(book)
     end
 
-    -- tap Download in the prompt, and Overwrite if an earlier test left the book there. returns whether it was asked to
-    local function confirmDownload()
-        H.tapButton("Download")
-        if H.poll(2, function()
-            return H.findButton("Overwrite")
-        end) then
-            H.tapButton("Overwrite")
-            return true
-        end
-        return false
-    end
-
     it("falls back to another mirror when one fails", function()
         local menu = H.searchUntil(H.BOOK_QUERY, isEpubToDownload)
         local book = epubs(menu)[1]
         local broken = H.breakMirrors()
 
         H.tapBook(menu, book)
-        H.waitFor("the download prompt", 60, function()
-            return H.findButton("Download")
-        end)
-        confirmDownload()
+        H.waitForDownloadPrompt()
+        H.confirmDownload()
         waitForDownload("the download to finish", 300, function()
             return H.findButton("Read now")
         end)
@@ -74,11 +60,9 @@ describe("Downloading", function()
         local book = epubs(menu)[1]
 
         H.tapBook(menu, book)
-        H.waitFor("the download prompt", 60, function()
-            return H.findButton("Download")
-        end)
+        H.waitForDownloadPrompt()
         H.shot("download-prompt")
-        confirmDownload()
+        H.confirmDownload()
 
         waitForDownload("the download to finish", 300, function()
             return H.findButton("Read now")
@@ -117,10 +101,8 @@ describe("Downloading", function()
 
         local ok, err = pcall(function()
             H.tapBook(menu, book)
-            H.waitFor("the download prompt", 60, function()
-                return H.findButton("Download")
-            end)
-            confirmDownload()
+            H.waitForDownloadPrompt()
+            H.confirmDownload()
             waitForDownload("the download progress", 60, isDownloadShowing)
             H.shot("download-progress")
 
@@ -129,6 +111,15 @@ describe("Downloading", function()
 
             -- from Kindle Fetch's menu, which says how many books are downloading
             H.openMainMenu({ "Kindle Fetch", "Downloads (1)" })
+            -- listed with those that earlier tests downloaded
+            local listed = H.find(function(widget)
+                return widget.onTapSelectButton
+                    and widget.text
+                    and widget.text:find(book.display_title or book.title, 1, true)
+            end)
+            if listed then
+                H.tap(listed)
+            end
             H.waitFor("the download progress to show again", 10, isDownloadShowing)
             H.tapButton("Hide")
             assert(not isDownloadShowing(), "the download progress is still showing")
@@ -138,7 +129,7 @@ describe("Downloading", function()
 
             local since = #H.notifications
             H.tapButton("Cancel")
-            H.waitForNotification("Download cancelled", 30, since)
+            H.waitForNotification("Cancelled “", 30, since)
             H.eq(0, #require("api.downloader"):getActiveDownloads(), "downloads in progress")
 
             -- nothing of the book is left behind, where it was being downloaded to
