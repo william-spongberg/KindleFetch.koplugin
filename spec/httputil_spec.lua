@@ -175,7 +175,8 @@ describe("HttpUtil", function()
             ["wantread"] = "request timed out",
             ["wantwrite"] = "request timed out",
             ["tlsv1 alert handshake failure"] = "TLS/SSL connection failed",
-            ["certificate verify failed"] = "TLS certificate verification failed",
+            ["certificate verify failed"] = "TLS certificate verification failed, "
+                .. "as when the device's date and time are wrong",
             ["closed"] = "failed receiving network data",
             -- and as it was, when curl has no words of its own for it
             ["something else"] = "something else",
@@ -430,8 +431,8 @@ describe("HttpUtil", function()
                 it("doesn't send a login with KOReader's own HTTP instead", function()
                     for exit_code, said in pairs({
                         [51] = "the site's TLS certificate isn't for its address",
-                        [60] = "TLS certificate verification failed",
-                        [83] = "TLS certificate issuer check failed",
+                        [60] = "TLS certificate verification failed, as when the device's date and time are wrong",
+                        [83] = "TLS certificate issuer check failed, as when the device's date and time are wrong",
                     }) do
                         curlAnswers(function()
                             return nil, nil, exit_code
@@ -452,7 +453,7 @@ describe("HttpUtil", function()
                     end)
                     local body, err = HttpUtil.getBody("https://api.github.com/releases")
                     assert.is_nil(body)
-                    assert.are.equal("TLS certificate verification failed", err)
+                    assert.matches("^TLS certificate verification failed", err)
                     assert.are.equal(0, #requests)
                 end)
             end)

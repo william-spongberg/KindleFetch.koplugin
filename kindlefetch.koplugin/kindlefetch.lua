@@ -417,10 +417,13 @@ function KindleFetch:needsLogin(source, on_logged_in)
     return true
 end
 
--- what went wrong searching a site, after its name, unless that says it
+-- what went wrong searching a site, after its name, unless that says it, then on its own
 local function siteFailure(failure)
     local name = Sites[failure.source].NAME
-    return failure.err:find(name, 1, true) and failure.err or T(_("%1: %2"), name, failure.err)
+    if failure.err:find(name, 1, true) then
+        return (failure.err:gsub("^%l", string.upper))
+    end
+    return T(_("%1: %2"), name, failure.err)
 end
 
 -- why all of the sites searched failed, where that's one thing: the same for each, or no connection, as none answered
@@ -429,12 +432,19 @@ local function sharedCause(failures, sites_searched)
         return nil
     end
     local is_same, is_offline, is_unanswered = true, not NetworkMgr:isConnected(), true
+    local cause = Errors.causeOf(failures[1].err)
     for __, failure in ipairs(failures) do
+        cause = cause == Errors.causeOf(failure.err) and cause or nil
         is_same = is_same and failure.err == failures[1].err
         is_offline = is_offline or failure.err == Errors.NO_CONNECTION
         is_unanswered = is_unanswered and Errors.isNoAnswer(failure.err)
     end
-    return is_offline and is_unanswered and Errors.NO_CONNECTION or is_same and failures[1].err or nil
+    if is_offline and is_unanswered then
+        return Errors.NO_CONNECTION
+    elseif cause and cause == HttpUtil.UNRESOLVED then
+        return Errors.SITES_UNFOUND
+    end
+    return is_same and failures[1].err or cause and Errors.noneAnswered(cause) or nil
 end
 
 -- say what failed in one (the error alone) where it's one thing, else in several, a line for each site

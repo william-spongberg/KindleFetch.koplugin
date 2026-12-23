@@ -222,7 +222,9 @@ function UrlApi.explainLookupFailure(err)
     then
         return UrlApi.NO_CONNECTION_ERROR
     end
-    if CurlUtil.isTlsFailure(err) then
+    if CurlUtil.isCertificateFailure(err) then
+        return T(_("the sites the mirrors are looked up on couldn't be connected to securely (%1)"), err)
+    elseif CurlUtil.isTlsFailure(err) then
         return T(
             _(
                 "the sites the mirrors are looked up on couldn't be connected to securely (%1): check the "

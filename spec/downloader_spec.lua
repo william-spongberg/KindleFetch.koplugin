@@ -302,7 +302,10 @@ describe("Downloader", function()
                 confirm.ok_callback()
                 curlKeepsWriting(MB / 2, 28)
 
-                assert.are.same({ { ok = false, err = "request timed out" } }, results)
+                assert.are.same(
+                    { { ok = false, err = "Library Genesis stopped sending the book (request timed out)" } },
+                    results
+                )
                 assert.are.equal("another edition of Dune", helper.readFile(filepath))
             end)
 

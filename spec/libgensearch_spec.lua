@@ -806,7 +806,7 @@ describe("LibgenSearch", function()
             local books, err = LibgenSearch:search("dune", 1)
 
             assert.is_nil(books)
-            assert.are.equal("failed to connect to server", err)
+            assert.are.equal("Library Genesis didn't answer (failed to connect to server)", err)
             assert.are.equal(2, web.scrapes)
             assert.are.equal(#mirrors, #searches())
         end)
@@ -936,7 +936,7 @@ describe("LibgenSearch", function()
 
             local books, err = LibgenSearch:search("dune", 1)
             assert.is_nil(books)
-            assert.are.equal("failed to connect to server", err)
+            assert.are.equal("Library Genesis didn't answer (failed to connect to server)", err)
         end)
 
         -- which was said to be there being no internet connection

@@ -296,6 +296,7 @@ describe("KindleFetch", function()
         local trap_widget
         helper.stub("util.httputil", {
             CANCELLED = "request cancelled",
+            UNRESOLVED = "could not resolve host",
             canCancel = function()
                 return can_cancel
             end,
@@ -2136,10 +2137,28 @@ describe("KindleFetch", function()
         it("says what went wrong for all of them once", function()
             local Errors = require("util.errors")
             local unreachable = Errors.noAnswer("Internet Archive", "could not resolve host")
+            local unanswered = Errors.noAnswer("Internet Archive", "request timed out")
             for i, errors in ipairs({
                 { Errors.WIFI_LOGIN, Errors.WIFI_LOGIN, ": " .. Errors.WIFI_LOGIN },
                 -- only one of which knows there's no connection
                 { Errors.NO_CONNECTION, unreachable, ": no internet connection" },
+                -- or how to tell, as with only these two searched
+                {
+                    Errors.noAnswer("Library Genesis", "could not resolve host"),
+                    unreachable,
+                    ": no internet connection, or this network is blocking the sites",
+                },
+                {
+                    Errors.noAnswer("Library Genesis", "request timed out"),
+                    unanswered,
+                    ": none of the sites answered (request timed out)",
+                },
+                {
+                    "none of Library Genesis' sites can be found",
+                    unanswered,
+                    ":\nNone of Library Genesis' sites can be found\n"
+                        .. "Internet Archive didn't answer (request timed out)",
+                },
                 -- but not where one answered
                 {
                     Errors.NO_CONNECTION,

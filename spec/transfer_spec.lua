@@ -212,7 +212,10 @@ describe("Transfer", function()
                 curlWrote(1000, 56, 2000)
             end)
             assert.are.equal(3, #spawned)
-            assert.are.same({ { ok = false, err = "failed receiving network data" } }, results)
+            assert.are.same(
+                { { ok = false, err = "Test Site stopped sending the book (failed receiving network data)" } },
+                results
+            )
             assert.is_false(helper.exists(dune.part_path))
             assert.are.equal(0, #helper.state.scheduled)
         end)

@@ -354,6 +354,18 @@ function Transfer:retry(exit_code, http_status, bad_book)
     return false
 end
 
+-- why the download failed, by curl's exit code and how much had arrived, naming the site where the connection did
+function Transfer:explainFailure(exit_code, size)
+    local err = CurlUtil.explainExitCode(exit_code, self.download_url)
+    -- (18 says as much)
+    local connection_failed = exit_code ~= 18 and (SERVER_FAILURES[exit_code] or DROPPED[exit_code])
+    if err == CurlUtil.OUTDATED_ERROR or not connection_failed then
+        return err
+    end
+    return size > 0 and T(_("%1 stopped sending the book (%2)"), self.site.NAME, err)
+        or Errors.noAnswer(self.site.NAME, err)
+end
+
 -- what arrived isn't the book (see check), so try again (see retry), or fail with err
 function Transfer:reject(err)
     if not self:retry(nil, nil, true) then
@@ -673,7 +685,7 @@ function Transfer:poll()
         FileUtil.removeFile(part_path)
         local err = storage_err
             or exit_code == 0 and T(_("%1 sent an empty file, try again later"), self.site.NAME)
-            or CurlUtil.explainExitCode(exit_code, self.download_url)
+            or self:explainFailure(exit_code, final_size or 0)
         if http_status == 401 and self.site.library then
             -- a library that turned its login down (see OpdsSearch)
             err = Errors.LIBRARY_LOGIN

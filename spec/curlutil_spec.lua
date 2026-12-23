@@ -44,7 +44,10 @@ describe("CurlUtil", function()
 
     it("explains curl exit codes", function()
         assert.are.equal("could not resolve host", CurlUtil.getErrorMeaning(6))
-        assert.are.equal("TLS certificate verification failed", CurlUtil.getErrorMeaning(60))
+        assert.are.equal(
+            "TLS certificate verification failed, as when the device's date and time are wrong",
+            CurlUtil.getErrorMeaning(60)
+        )
         assert.are.equal("the site can't carry on from where the download stopped", CurlUtil.getErrorMeaning(33))
         -- e.g. gzip that isn't, which has nothing to do with the connection
         assert.are.equal("the site's answer couldn't be read", CurlUtil.getErrorMeaning(61))

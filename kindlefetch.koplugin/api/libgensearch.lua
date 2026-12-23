@@ -387,7 +387,7 @@ local function fetchResults(params)
                 UrlApi:deleteLibgenUrl(url)
             else
                 table.insert(unanswered, url)
-                last_err = err
+                last_err = Errors.noAnswer(LibgenSearch.NAME, err)
                 if err == HttpUtil.UNRESOLVED then
                     unresolved = unresolved + 1
                 end
@@ -577,7 +577,7 @@ function LibgenSearch:findDownloadLink(book, retrying)
             UrlApi:deleteLibgenUrl(url)
         else
             table.insert(unanswered, url)
-            last_err = err
+            last_err = Errors.noAnswer(LibgenSearch.NAME, err)
             mirror_failed = true
             if err == HttpUtil.UNRESOLVED then
                 unresolved = unresolved + 1
