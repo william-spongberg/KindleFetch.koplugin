@@ -3061,6 +3061,12 @@ describe("KindleFetch", function()
             tick_lists[1].on_closed(true)
             assert.are.same({ "Dune Messiah", "Children of Dune", "Emma", "Load more" }, itemTexts(menus[1]))
             assert.are.equal("Downloaded: No", filterButton("Downloaded:").text)
+
+            -- which stayed listed as not downloaded, however many were since
+            helper.state.fs["/mnt/us/documents/Emma.epub"] = "file"
+            local shown = #menus[1].item_table
+            plugin:markDownloaded()
+            assert.are.equal(shown - 1, #menus[1].item_table)
         end)
 
         -- as nothing was said about what they have, which wasn't there to untick

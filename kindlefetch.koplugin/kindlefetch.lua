@@ -1261,7 +1261,11 @@ function KindleFetch:markDownloaded()
         self.session:forgetDownloaded()
     end
     if self.books_menu and not self.books_menu.closed then
-        self.books_menu:updateItems()
+        if self.session.hidden.downloaded then
+            self.results_view:refresh()
+        else
+            self.books_menu:updateItems()
+        end
     end
 end
 
