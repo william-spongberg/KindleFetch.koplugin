@@ -45,7 +45,7 @@ KindleFetch works alongside plugins that change how KOReader looks. It has been 
 
 ### Searching
 
-Type a title, author or keyword, or tap **Recent** for one of your last 10 searches. An ISBN also works on Library Genesis, Internet Archive and Calibre. **Sites** chooses which sites to search (by default all of them, once you've logged in to Z-Library). Tap **Cancel** to stop a search.
+Type a title, author or keyword, or tap **Recent** for one of your last 10 searches. **Sites** chooses which sites to search (by default all of them, once you've logged in to Z-Library). Tap **Cancel** to stop a search.
 
 <img width="350" alt="Search box" src="docs/screenshots/03-search-dialog.png" /> <img width="350" alt="Message saying it's searching, with a button to cancel" src="docs/screenshots/04-searching.png" />
 

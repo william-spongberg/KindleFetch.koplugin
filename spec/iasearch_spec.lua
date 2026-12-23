@@ -86,14 +86,6 @@ describe("IaSearch", function()
             assert.is_falsy(IaSearch.buildQuery("- by -", { "en" }, { "epub" }):find("()", 1, true))
         end)
 
-        it("looks for only the ISBN where it's one", function()
-            assert.matches(
-                '^isbn:"9780441013593" AND ',
-                IaSearch.buildQuery("978-0-441-01359-3", {}, { "epub" }, "9780441013593")
-            )
-            assert.is_true(IaSearch.FINDS_ISBNS)
-        end)
-
         -- most of its books are lent out instead, as files only its app can open
         it("only looks for texts that anyone can download", function()
             local search = IaSearch.buildQuery("emma", { "en" }, { "epub" })

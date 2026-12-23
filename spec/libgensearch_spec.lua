@@ -58,27 +58,12 @@ describe("LibgenSearch", function()
         end)
 
         -- the boxes ticked for which fields to search, as libgen.li's search page archived on 2026-10-11 has them
-        it("searches the books' titles, authors and series, or their ISBNs for one of those", function()
-            local function columns(isbn)
-                local found = {}
-                for column in LibgenSearch.buildParams("dune", 1, {}, isbn):gmatch("columns%%5B%%5D=(%a)") do
-                    table.insert(found, column)
-                end
-                return found
+        it("searches the books' titles, authors and series", function()
+            local found = {}
+            for column in LibgenSearch.buildParams("dune", 1, {}):gmatch("columns%%5B%%5D=(%a)") do
+                table.insert(found, column)
             end
-            assert.are.same({ "t", "a", "s" }, columns(nil))
-            assert.are.same({ "i" }, columns("9780441172719"))
-        end)
-
-        -- which found nothing with them
-        it("searches for an ISBN without its hyphens or spaces", function()
-            local book_types = require("settings.settings"):getPreferredBookTypes()
-            web.pages[mirrors[1] .. "/index.php?" .. LibgenSearch.buildParams("", 1, book_types, "9780441172719")] =
-                fixtures.libgenResults({ fixtures.DUNE })
-            assert.are.equal(1, #LibgenSearch:search("978-0-441-17271-9", 1))
-            assert.is_truthy(
-                helper.logged("info", '^searching Library Genesis for "978%-0%-441%-17271%-9" by ISBN from page 1, in ')
-            )
+            assert.are.same({ "t", "a", "s" }, found)
         end)
 
         it("maps every book type to its Library Genesis topics", function()

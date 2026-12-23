@@ -54,7 +54,6 @@ describe("Site", function()
         assert.is_false(site.HAS_BOOK_TYPES)
         assert.is_false(site.NEW_LINK_WHEN_SERVER_FAILS)
         assert.is_true(site.SAVES_SEARCHES)
-        assert.is_false(site.FINDS_ISBNS)
     end)
 
     it("searches a page of results at its address, saying how many it kept", function()
@@ -80,26 +79,6 @@ describe("Site", function()
 
         site:search("austen", 1)
         assert.is_truthy(helper.logged("info", "^page 1 of Test Site's 40 results: kept 1 of its 1$"))
-    end)
-
-    -- as it isn't in a book's title or among its authors
-    it("is searched for the ISBN where it's for one, if it can be", function()
-        local site = testSite({ FINDS_ISBNS = true })
-        assert.are.equal("9780441172719", site:isbnIn("ISBN 978-0-441-17271-9"))
-        -- (which isn't one, by its last digit)
-        assert.is_nil(site:isbnIn("9780441172710"))
-        assert.is_nil(site:isbnIn("austen"))
-        assert.is_nil(testSite():isbnIn("9780441172719"))
-
-        local searched
-        function site:fetchResults(search)
-            searched = search
-            return { { title = "Dune" } }
-        end
-        site:search("978-0-441-17271-9", 1)
-        assert.are.equal("9780441172719", searched.isbn)
-        assert.is_true(site:isCached("978-0-441-17271-9", 1))
-        assert.is_false(testSite():isCached("978-0-441-17271-9", 1))
     end)
 
     it("shows a page saved from an earlier search, even once the site is down", function()

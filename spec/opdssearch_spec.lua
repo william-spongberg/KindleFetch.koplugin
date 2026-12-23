@@ -200,7 +200,7 @@ describe("OpdsSearch", function()
                 assert.are.equal(
                     '("pride" and "1984:" and "\\"hi\\"") and (formats:"=EPUB" or formats:"=PDF") and '
                         .. '(languages:"=eng" or languages:"=fre" or languages:"=fra" or languages:false)',
-                    OpdsSearch.calibreSearch('pride 1984: "hi"', nil, { "en", "fr" }, { "epub", "pdf" })
+                    OpdsSearch.calibreSearch('pride 1984: "hi"', { "en", "fr" }, { "epub", "pdf" })
                 )
             end
         )
@@ -209,14 +209,7 @@ describe("OpdsSearch", function()
         it("searches for the title by its author too, where it's typed as that", function()
             assert.matches(
                 '^%(%("emma" and "by" and "austen"%) or %(title:"emma" and authors:"austen"%)%) and ',
-                OpdsSearch.calibreSearch("emma by austen", nil, { "en" }, { "epub" })
-            )
-        end)
-
-        it("searches the books' ISBNs for one", function()
-            assert.matches(
-                '^%(identifiers:"=isbn:080442957X"%) and ',
-                OpdsSearch.calibreSearch("0-8044-2957-x", "080442957X", { "en" }, { "epub" })
+                OpdsSearch.calibreSearch("emma by austen", { "en" }, { "epub" })
             )
         end)
 
@@ -224,7 +217,7 @@ describe("OpdsSearch", function()
         it("searches for books in AZW3 where AZW is chosen", function()
             assert.matches(
                 ' and %(formats:"=EPUB" or formats:"=AZW" or formats:"=AZW3"%)',
-                OpdsSearch.calibreSearch("emma", nil, { "en" }, { "epub", "azw" })
+                OpdsSearch.calibreSearch("emma", { "en" }, { "epub", "azw" })
             )
         end)
 
@@ -233,12 +226,10 @@ describe("OpdsSearch", function()
             for _, language in ipairs(Settings:getAvailableLanguages()) do
                 table.insert(every, language.code)
             end
-            assert.is_nil(OpdsSearch.calibreSearch("emma", nil, every, { "epub" }):find("languages:", 1, true))
+            assert.is_nil(OpdsSearch.calibreSearch("emma", every, { "epub" }):find("languages:", 1, true))
         end)
 
-        it("can be searched for an ISBN, and is only asked for books in the languages and file types chosen", function()
-            assert.is_true(calibreLibrary().FINDS_ISBNS)
-            assert.is_false(calibreWebLibrary().FINDS_ISBNS)
+        it("is only asked for books in the languages and file types chosen", function()
             assert.is_true(calibreLibrary().ASKED_FOR_CHOICES)
             assert.is_false(calibreWebLibrary().ASKED_FOR_CHOICES)
         end)

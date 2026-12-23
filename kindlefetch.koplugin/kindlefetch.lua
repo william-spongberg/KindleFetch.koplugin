@@ -13,7 +13,6 @@ local InstalledVersion = require("updater.installedversion")
 local NetworkMgr = require("ui/network/manager")
 local Connection = require("ui.connection")
 local StringUtil = require("util.stringutil")
-local Isbn = require("util.isbn")
 local Sites = require("api.sites")
 local Book = require("api.book")
 local MultiSearch = require("api.multisearch")
@@ -726,19 +725,9 @@ end
 
 -- that name, of sites, found no books for query, and what to try
 local function foundNothing(name, query, can_change_choices)
-    local text = _("%1 found no books for “%2”.")
-    local advice
-    if Isbn.isValid(query) then
-        text = _("%1 found no books with the ISBN %2.")
-        advice = _("Not every book there has its ISBN, so try its title.")
-    elseif Isbn.digits(query) then
-        advice = _("It isn't a valid ISBN, so check its digits.")
-    elseif can_change_choices then
-        advice = _("Check the spelling, or choose other languages or file types.")
-    else
-        advice = _("Check the spelling, or try fewer words.")
-    end
-    return T(text, name, BD.auto(query)) .. " " .. advice
+    local advice = can_change_choices and _("Check the spelling, or choose other languages or file types.")
+        or _("Check the spelling, or try fewer words.")
+    return T(_("%1 found no books for “%2”."), name, BD.auto(query)) .. " " .. advice
 end
 
 -- say sources found none, and why (results_read: all in other languages or file types; nil: none of those file types)

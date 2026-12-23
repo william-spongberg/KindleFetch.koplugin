@@ -86,7 +86,6 @@ function OpdsSearch.new(source, library)
     local site = setmetatable({
         NAME = library.name,
         SOURCE = source,
-        FINDS_ISBNS = library.kind == OpdsSearch.CALIBRE,
         ASKED_FOR_CHOICES = library.kind == OpdsSearch.CALIBRE,
         library = library,
         -- the addresses of later pages of results, by search (see searchKey), as each page links to the next
@@ -118,26 +117,21 @@ local function addWords(terms, text, field)
     end
 end
 
--- the Calibre search for query, or isbn where it's one, in the file types and languages chosen (or unknown), or nil
-function OpdsSearch.calibreSearch(query, isbn, languages, file_types)
-    local search
-    if isbn then
-        search = string.format('identifiers:"=isbn:%s"', isbn)
-    else
-        local terms = {}
-        addWords(terms, query, "")
-        if #terms == 0 then
-            return nil
-        end
-        search = table.concat(terms, " and ")
-        -- for "Emma by Jane Austen", also that title by that author, as few books have the "by" anywhere
-        local title, author = StringUtil.titleAndAuthor(query)
-        if author then
-            local by_author = {}
-            addWords(by_author, title, "title:")
-            addWords(by_author, author, "authors:")
-            search = "(" .. search .. ") or (" .. table.concat(by_author, " and ") .. ")"
-        end
+-- the Calibre search for query, in the file types and languages chosen (or unknown), or nil
+function OpdsSearch.calibreSearch(query, languages, file_types)
+    local words = {}
+    addWords(words, query, "")
+    if #words == 0 then
+        return nil
+    end
+    local search = table.concat(words, " and ")
+    -- for "Emma by Jane Austen", also that title by that author, as few books have the "by" anywhere
+    local title, author = StringUtil.titleAndAuthor(query)
+    if author then
+        local by_author = {}
+        addWords(by_author, title, "title:")
+        addWords(by_author, author, "authors:")
+        search = "(" .. search .. ") or (" .. table.concat(by_author, " and ") .. ")"
     end
     local clauses = { "(" .. search .. ")" }
 
@@ -178,7 +172,7 @@ function OpdsSearch:searchUrl(search)
     end
     local terms
     if self.library.kind == OpdsSearch.CALIBRE then
-        terms = OpdsSearch.calibreSearch(search.query, search.isbn, search.languages, search.file_types)
+        terms = OpdsSearch.calibreSearch(search.query, search.languages, search.file_types)
     else
         terms = StringUtil.trim(search.query)
     end

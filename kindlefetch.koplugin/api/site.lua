@@ -3,7 +3,6 @@ local HttpUtil = require("util.httputil")
 local KindleFetchSettings = require("settings.settings")
 local SearchCache = require("cache.searchcache")
 local UrlApi = require("api.urlapi")
-local Isbn = require("util.isbn")
 local Errors = require("util.errors")
 local T = require("ffi/util").template
 local _ = require("gettext")
@@ -15,8 +14,6 @@ local Site = {
     SOURCE = nil,
     -- whether searches are narrowed down to the book types chosen in the settings, as Library Genesis' are
     HAS_BOOK_TYPES = false,
-    -- whether it can be searched for an ISBN, which isn't in titles or among authors
-    FINDS_ISBNS = false,
     -- whether it can only be searched once logged into (see ZlibLogin)
     NEEDS_LOGIN = false,
     -- whether a download link can be asked for again once the server it went to fails (see Downloader)
@@ -41,32 +38,24 @@ function Site:choices()
         self.HAS_BOOK_TYPES and KindleFetchSettings:getPreferredBookTypes() or {}
 end
 
--- the ISBN that's searched for, as sites have it, or nil where query isn't one, or the site can't look for it
-function Site:isbnIn(query)
-    return self.FINDS_ISBNS and Isbn.isValid(query) and Isbn.digits(query) or nil
-end
-
 -- whether a page of results is saved from an earlier search, to show straight away, even offline
 function Site:isCached(query, page)
     if not self.SAVES_SEARCHES then
         return false
     end
     local languages, file_types, book_types = self:choices()
-    local isbn = self:isbnIn(query)
-    local cached = SearchCache:get(self.SOURCE, query, page, languages, file_types, book_types, isbn)
+    local cached = SearchCache:get(self.SOURCE, query, page, languages, file_types, book_types)
     return cached ~= nil and cached.books ~= nil
 end
 
 -- search from page: the books, or nil and why not, the page after or nil, and the results read
 function Site:search(query, page)
     local languages, file_types, book_types = self:choices()
-    local isbn = self:isbnIn(query)
     LogUtil.info(
         string.format(
-            "searching %s for %q%s from page %d, in %s, as %s%s",
+            "searching %s for %q from page %d, in %s, as %s%s",
             self.NAME,
             query,
-            isbn and " by ISBN" or "",
             page,
             table.concat(languages, "/"),
             table.concat(file_types, "/"),
@@ -74,7 +63,7 @@ function Site:search(query, page)
         )
     )
     if self.SAVES_SEARCHES then
-        local cached = SearchCache:get(self.SOURCE, query, page, languages, file_types, book_types, isbn)
+        local cached = SearchCache:get(self.SOURCE, query, page, languages, file_types, book_types)
         if cached and cached.books then
             LogUtil.info("showing", #cached.books, "books saved from an earlier search")
             return cached.books, nil, cached.next_page
@@ -84,7 +73,6 @@ function Site:search(query, page)
     local books, err, next_page, results_read = self:fetchResults({
         query = query,
         page = page,
-        isbn = isbn,
         languages = languages,
         file_types = file_types,
         book_types = book_types,
@@ -94,7 +82,7 @@ function Site:search(query, page)
         SearchCache:put({
             books = books,
             next_page = next_page,
-        }, self.SOURCE, query, page, languages, file_types, book_types, isbn)
+        }, self.SOURCE, query, page, languages, file_types, book_types)
         SearchCache:saveSoon()
     end
     return books, err, next_page, results_read

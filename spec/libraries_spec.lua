@@ -36,7 +36,6 @@ describe("Libraries", function()
         local source = Libraries.source(library)
         assert.are.equal(source, MultiSearch.sources()[1])
         assert.are.equal("Books", Sites[source].NAME)
-        assert.is_true(Sites[source].FINDS_ISBNS)
         assert.are.same({ "libgen", "archive", source }, Settings:getSearchSources())
         -- logging in to its site, and only there
         assert.are.same({ username = "will", password = "secret" }, LibrarySites.loginFor("http://nas:8080/get/epub/1"))

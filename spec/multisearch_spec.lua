@@ -77,8 +77,8 @@ describe("MultiSearch", function()
             end,
         })
         sites = {
-            libgen = fakeSite("Library Genesis", { "title", "author", "isbn" }),
-            archive = fakeSite("Internet Archive", { "title", "author" }),
+            libgen = fakeSite("Library Genesis"),
+            archive = fakeSite("Internet Archive"),
             zlib = fakeSite("Z-Library"),
         }
         helper.stub("api.sites", sites)

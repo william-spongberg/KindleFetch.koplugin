@@ -82,8 +82,6 @@ local function quote(term)
     return '"' .. term .. '"'
 end
 
-IaSearch.FINDS_ISBNS = true
-
 -- add a clause to clauses for each word in text, to be in any of fields
 local function addWords(clauses, text, fields)
     -- (without quotes and backslashes, as Internet Archive answers any search with an escaped one in it with an error)
@@ -125,8 +123,8 @@ end
 
 -- the search among the books anyone can download (most are only lent), or nil if there's nothing in the query to find,
 -- then true where it's for books in any language, as it would be too long with all of those chosen (see parseResults)
-function IaSearch.buildQuery(query, languages, file_types, isbn)
-    local clauses = isbn and { "isbn:" .. quote(isbn) } or wordClauses(query)
+function IaSearch.buildQuery(query, languages, file_types)
+    local clauses = wordClauses(query)
     if #clauses == 0 then
         return nil
     end
@@ -371,13 +369,13 @@ function IaSearch:searchUrl(search)
         LogUtil.warn(self.NAME, "has none of the file types chosen")
         return nil, Errors.NO_FILE_TYPES
     end
-    local terms = IaSearch.buildQuery(search.query, search.languages, search.file_types, search.isbn)
+    local terms = IaSearch.buildQuery(search.query, search.languages, search.file_types)
     return terms and SITE .. "/advancedsearch.php?" .. IaSearch.buildParams(terms, search.page)
 end
 
 -- the books on a page of results, how many it had, the page after (or nil) and how many in all, or nil (and why not)
 function IaSearch:parsePage(body, __, search)
-    local any_language = select(2, IaSearch.buildQuery(search.query, search.languages, search.file_types, search.isbn))
+    local any_language = select(2, IaSearch.buildQuery(search.query, search.languages, search.file_types))
     local books, results, total = IaSearch.parseResults(body, search.file_types, any_language and search.languages)
     if not books then
         return nil, results

@@ -211,16 +211,15 @@ function LibgenSearch.hasMorePages(html, page, results)
     return results >= FULL_PAGE
 end
 
-LibgenSearch.FINDS_ISBNS = true
--- the boxes ticked on its search page: titles, authors and series, or only ISBNs for one of those (see Site.isbnIn)
-local COLUMNS, ISBN_COLUMNS = { "t", "a", "s" }, { "i" }
+-- the boxes ticked on its search page: titles, authors and series
+local COLUMNS = { "t", "a", "s" }
 
-function LibgenSearch.buildParams(query, page, book_types, isbn)
+function LibgenSearch.buildParams(query, page, book_types)
     local params = {
-        "req=" .. util.urlEncode(isbn or query),
+        "req=" .. util.urlEncode(query),
         "res=" .. RESULTS_PER_PAGE,
     }
-    for __, column in ipairs(isbn and ISBN_COLUMNS or COLUMNS) do
+    for __, column in ipairs(COLUMNS) do
         table.insert(params, "columns%5B%5D=" .. column)
     end
     table.insert(params, "objects%5B%5D=f")
@@ -425,7 +424,7 @@ function LibgenSearch:fetchResults(search)
     local next_page = page
     local results_read = 0
     for __ = 1, MAX_PAGES do
-        local html, err, url = fetchResults(LibgenSearch.buildParams(query, next_page, book_types, search.isbn))
+        local html, err, url = fetchResults(LibgenSearch.buildParams(query, next_page, book_types))
         if not html then
             -- show what earlier pages found, carrying on from the page that failed, rather than throwing it away
             if #books > 0 or (results_read > 0 and err ~= HttpUtil.CANCELLED) then

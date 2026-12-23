@@ -2408,20 +2408,6 @@ describe("KindleFetch", function()
         end)
     end)
 
-    it("says whether an ISBN that wasn't found is one", function()
-        local plugin = openUI()
-        for isbn, said in pairs({
-            ["978-0-441-17271-9"] = " with the ISBN 978-0-441-17271-9. "
-                .. "Not every book there has its ISBN, so try its title.",
-            ["978-0-441-17271-0"] = " for “978-0-441-17271-0”. It isn't a valid ISBN, so check its digits.",
-        }) do
-            andSearch(plugin.setupUI, plugin, isbn, { "libgen" }, true)
-            local explanation = helper.lastShown()
-            assert.are.equal("Library Genesis found no books" .. said, explanation.text)
-            assert.are.same({ { "Change the search" }, { "Choose sites…" } }, rowsOf(explanation.other_buttons))
-        end
-    end)
-
     describe("searching from books", function()
         local function texts(row)
             local result = {}
