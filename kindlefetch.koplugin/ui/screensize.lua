@@ -42,8 +42,8 @@ function ScreenSize.follow(dialog)
     end, Guard.quiet)
 end
 
--- have a window that stays open for long turn with the device, along with what's behind it, as KOReader's own lists do:
--- its sensor only tells the window in front
+-- have a window that stays open for long turn with the device, along with all that's behind it, as KOReader's own lists
+-- do: its sensor only tells the window in front
 function ScreenSize.turnWith(window)
     window.onSetRotationMode = Guard.wrap("turning the screen", function(self, rotation)
         if not rotation or rotation == Screen:getRotationMode() then
@@ -53,7 +53,16 @@ function ScreenSize.turnWith(window)
         local behind = reader and reader.view or require("apps/filemanager/filemanager").instance
         if behind then
             behind:onSetRotationMode(rotation)
-            self:onScreenResize()
+            -- (which has the book itself laid out)
+            local windows = {}
+            for __, shown in ipairs(UIManager._window_stack) do
+                if shown.widget ~= reader and shown.widget.onScreenResize then
+                    table.insert(windows, shown.widget)
+                end
+            end
+            for __, shown in ipairs(windows) do
+                shown:onScreenResize(Screen:getSize())
+            end
             return true
         end
     end, Guard.quiet)

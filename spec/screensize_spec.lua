@@ -96,6 +96,28 @@ describe("ScreenSize", function()
                 end,
             }
             ScreenSize.turnWith(window)
+            require("ui/uimanager"):show(window)
+        end)
+
+        -- as its sensor only tells the window in front, which left the results behind it as they were
+        it("lays out what's behind the window too, but not the book, which is by then", function()
+            local UIManager = require("ui/uimanager")
+            local laid_out = {}
+            local function shown(name)
+                return {
+                    onScreenResize = function(_, size)
+                        table.insert(laid_out, { name, size.w })
+                    end,
+                }
+            end
+            local reader = require("apps/reader/readerui").instance
+            reader.onScreenResize = shown("book").onScreenResize
+            for i, widget in ipairs({ reader, {}, shown("results") }) do
+                table.insert(UIManager._window_stack, i, { widget = widget })
+            end
+            assert.is_true(window:onSetRotationMode(1))
+            assert.are.same({ { "results", screen:getSize().w } }, laid_out)
+            assert.are.equal(1, resized)
         end)
 
         it("turns the book or the file browser behind along with the window", function()
