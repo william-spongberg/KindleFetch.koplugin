@@ -791,6 +791,17 @@ describe("KindleFetch", function()
             assert.are.same({ curl = 1, plugin = 1, user_requested = false }, checks)
         end)
 
+        -- as an e-reader sleeps between books, rather than being turned off, when none were offered
+        it("checks for updates again a day later without KOReader restarting", function()
+            helper.state.time = 2000000
+            openUI()
+            helper.runScheduled()
+            helper.state.time = 2000000 + 24 * 60 * 60
+            openUI()
+            helper.runScheduled()
+            assert.are.same({ curl = 2, plugin = 2, user_requested = false }, checks)
+        end)
+
         it("checks for updates automatically at most once a day", function()
             helper.state.time = 2000000
             settings.last_update_check = 2000000 - 24 * 60 * 60 + 1

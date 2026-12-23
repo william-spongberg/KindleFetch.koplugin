@@ -256,6 +256,8 @@ function KindleFetch:init()
         update_check_scheduled = true
         -- (saying nothing if it goes wrong, as it wasn't asked for)
         Guard.scheduleIn(0.1, "checking for updates", function()
+            -- (again once it's due, as KOReader can go weeks without restarting)
+            update_check_scheduled = false
             -- the next check waits a day even if this fails, as too old a curl was offered updating every start (#57)
             KindleFetchSettings:setLastUpdateCheck(os.time())
             -- check curl is at min version
