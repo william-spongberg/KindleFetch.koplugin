@@ -1,3 +1,4 @@
+local NetworkMgr = require("ui/network/manager")
 local HttpUtil = require("util.httputil")
 local CurlUtil = require("util.curlutil")
 local UrlCache = require("cache.urlcache")
@@ -209,10 +210,14 @@ function UrlApi:getUrls(key, pages, refresh, name)
     return nil, err, answered or false
 end
 
--- why the mirrors couldn't be looked up: no connection if the pages can't be found or reached, else e.g. a wrong clock
+-- why the mirrors couldn't be looked up: no connection if the pages can't be reached, or that the network may be
+-- blocking them if they can't be found on it, else e.g. a wrong clock
 function UrlApi.explainLookupFailure(err)
     if err == HttpUtil.CANCELLED then
         return err
+    end
+    if err == HttpUtil.UNRESOLVED and NetworkMgr:isConnected() then
+        return Errors.unansweredAs(Errors.SITES_UNFOUND, err)
     end
     if
         err == nil

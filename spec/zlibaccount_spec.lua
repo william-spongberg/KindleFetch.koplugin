@@ -339,7 +339,7 @@ describe("ZlibAccount", function()
 
         it("says there's no internet connection when neither its addresses nor where they're listed answer", function()
             web.pages[PROFILE_URL] = nil
-            web.lookup_down = true
+            web.lookup_down = "failed to connect to server"
 
             local data, err = ZlibAccount:request("/eapi/user/profile")
             assert.is_nil(data)

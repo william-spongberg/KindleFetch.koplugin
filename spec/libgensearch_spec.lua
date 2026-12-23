@@ -985,7 +985,8 @@ describe("LibgenSearch", function()
             assert.are.equal("Library Genesis answered with an error (HTTP 500), try again later", err)
         end)
 
-        it("says there's no internet connection when the mirrors' lists can't be found either", function()
+        -- which was only said to be there being no internet connection, without offering encrypted DNS
+        it("says the network may be blocking them when the mirrors' lists can't be found either", function()
             for _, mirror in ipairs(mirrors) do
                 web.pages[searchUrl(mirror)] = function()
                     return nil, "could not resolve host"
@@ -995,11 +996,18 @@ describe("LibgenSearch", function()
 
             local books, err = LibgenSearch:search("dune", 1)
             assert.is_nil(books)
+            assert.are.equal("no internet connection, or this network is blocking the sites", err)
+            assert.are.equal("encrypted_dns", require("util.errors").fixOf(err))
+            assert.are.equal("could not resolve host", require("util.errors").causeOf(err))
+
+            helper.stubs.network.connected = false
+            books, err = LibgenSearch:search("dune", 1)
+            assert.is_nil(books)
             assert.are.equal("no internet connection", err)
         end)
 
         it("says there's no internet connection when neither the mirrors nor their lists answer", function()
-            web.lookup_down = true
+            web.lookup_down = "failed to connect to server"
 
             local books, err = LibgenSearch:search("dune", 1)
             assert.is_nil(books)
@@ -1010,7 +1018,7 @@ describe("LibgenSearch", function()
         it("keeps the mirrors when nothing answers", function()
             local UrlApi = require("api.urlapi")
             UrlApi:getLibgenUrls()
-            web.lookup_down = true
+            web.lookup_down = "failed to connect to server"
 
             local books, err = LibgenSearch:search("dune", 1)
             assert.is_nil(books)

@@ -1206,7 +1206,7 @@ describe("Downloader", function()
             for _, mirror in ipairs(mirrors) do
                 web.pages[adsUrl(mirror)] = nil
             end
-            web.lookup_down = true
+            web.lookup_down = "failed to connect to server"
 
             download()
             assert.are.same({ { ok = false, err = "no internet connection" } }, results)
@@ -1231,7 +1231,7 @@ describe("Downloader", function()
             for _, mirror in ipairs(mirrors) do
                 web.pages[adsUrl(mirror)] = nil
             end
-            web.lookup_down = true
+            web.lookup_down = "failed to connect to server"
 
             download()
             assert.are.same({ { ok = false, err = "no internet connection" } }, results)
