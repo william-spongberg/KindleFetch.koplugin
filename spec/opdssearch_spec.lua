@@ -260,6 +260,7 @@ describe("OpdsSearch", function()
                 file_size = "641 kB",
                 bytes = 656423,
                 download_url = "http://127.0.0.1:8089/get/mobi/2/Books",
+                library_url = "http://127.0.0.1:8089/opds?library_id=Books",
                 image_url = "http://127.0.0.1:8089/get/thumb/2/Books?sz=200x300",
                 full_image_url = "http://127.0.0.1:8089/get/cover/2/Books",
             }, books[1])
@@ -547,6 +548,26 @@ describe("OpdsSearch", function()
         assert.is_nil(err)
         assert.is_nil(mirror_failed)
         assert.is_nil(listed)
+    end)
+
+    -- which kept being asked for where the library was before
+    it("downloads a book found before the library's address changed from where it is now", function()
+        local library = calibreLibrary()
+        local url = library:findDownloadLink({
+            title = "Emma",
+            file_type = "epub",
+            library_url = "http://192.168.1.20:8080/opds",
+            download_url = "http://192.168.1.20:8080/get/epub/2/Books",
+        })
+        assert.are.equal("http://127.0.0.1:8089/get/epub/2/Books", url)
+        -- but not one that's on another site
+        url = library:findDownloadLink({
+            title = "Emma",
+            file_type = "epub",
+            library_url = "http://192.168.1.20:8080/opds",
+            download_url = "https://files.example/emma.epub",
+        })
+        assert.are.equal("https://files.example/emma.epub", url)
     end)
 
     it("doesn't save its searches, as its books change", function()

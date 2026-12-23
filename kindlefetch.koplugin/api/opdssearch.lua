@@ -282,6 +282,8 @@ function OpdsSearch:parseBook(entry, base_url, wanted, file_types)
         file_size = Book.formatSize(file.bytes),
         bytes = file.bytes,
         download_url = file.url,
+        -- to tell when it has moved since (see movedUrl)
+        library_url = self.library.url,
         image_url = thumbnail or image,
         full_image_url = image,
     }, id)
@@ -387,6 +389,17 @@ function OpdsSearch:parsePage(body, url, search)
 end
 
 -- the book's download link from its catalogue entry, not its size, as Calibre puts its details in the file as it's sent
+-- the address of a book's file, on the library's site now, where that has another address since the book was found, as
+-- once the router has given a computer at home another
+function OpdsSearch:movedUrl(book)
+    local from, to = StringUtil.siteOf(book.library_url), StringUtil.siteOf(self.library.url)
+    if not from or not to or from == to or StringUtil.siteOf(book.download_url) ~= from then
+        return book.download_url
+    end
+    LogUtil.info(self.NAME, "has moved since the book was found, so downloading it from there")
+    return to .. book.download_url:match("^%a+://[^/?#]*(.*)$")
+end
+
 function OpdsSearch:findDownloadLink(book)
     if not StringUtil.isSafeUrl(book.download_url) then
         return nil, T(_("%1 doesn't have this book as %2"), self.NAME, tostring(book.file_type):upper())
@@ -400,7 +413,7 @@ function OpdsSearch:findDownloadLink(book)
             tostring(book.bytes or "unknown")
         )
     )
-    return book.download_url
+    return self:movedUrl(book)
 end
 
 -- url over https, where asking for it ended up at final_url, on the same host over https, otherwise nil
