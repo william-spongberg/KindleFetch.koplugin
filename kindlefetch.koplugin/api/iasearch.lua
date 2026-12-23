@@ -500,7 +500,7 @@ function IaSearch:findDownloadLink(book)
         return nil, Errors.SEVERAL_BOOKS
     end
     if not file then
-        LogUtil.warn(string.format("found no %s file of %s", book.file_type, book.identifier))
+        LogUtil.warn(string.format("found no %s file of %q", book.file_type, book.identifier))
         return nil, T(_("%1 no longer has this book as %2"), self.NAME, book.file_type:upper())
     end
     LogUtil.info(

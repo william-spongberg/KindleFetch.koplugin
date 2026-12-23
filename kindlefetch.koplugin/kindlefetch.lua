@@ -10,6 +10,7 @@ local BD = require("ui/bidi")
 local KindleFetchSettings = require("settings.settings")
 local SettingsPage = require("settings.settingspage")
 local Diagnostics = require("ui.diagnostics")
+local Feedback = require("ui.feedback")
 local InstalledVersion = require("updater.installedversion")
 local NetworkMgr = require("ui/network/manager")
 local Connection = require("ui.connection")
@@ -334,6 +335,13 @@ function KindleFetch:addToMainMenu(menu_items)
                 text = _("Diagnostics"),
                 callback = function()
                     Diagnostics.show()
+                end,
+            },
+            {
+                -- reporting a problem or suggesting a feature on GitHub
+                text = _("Send feedback"),
+                callback = function()
+                    Feedback.choose()
                 end,
             },
         },
@@ -1399,7 +1407,7 @@ function KindleFetch:downloadBook(book, folder)
                 self:sayFailedDownload(book, err, chosen_folder)
                 return
             end
-            LogUtil.warn("download failed for", book.title, err)
+            LogUtil.warn(string.format("download of %q failed: %s", book.title, tostring(err)))
             Downloader:addFailed(book, err, chosen_folder)
             -- and why it failed is said once it's chosen in Downloads, as a message would take the next tap, and there
             -- can be one for each of many books

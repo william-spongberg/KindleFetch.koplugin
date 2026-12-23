@@ -32,6 +32,7 @@ Want to contribute or see how it works? Read [DEVELOPMENT.md](DEVELOPMENT.md).
 - **Works around blocked sites** with mirror lookup, encrypted DNS and proxy support
 - **Offline results**: recent searches are cached
 - **Works with UI plugins** such as [SimpleUI, Bookshelf, Project: Title and ZenOS](#ui-plugins)
+- **Send feedback** from the menu, without a GitHub account
 - **Self-updating**, or stays on any version you choose, and offers a newer curl on Kindles
 - **Works without curl** (e.g. on some Kobos), using KOReader's own HTTP. Updating and logging in then need KOReader v2026.07 or later
 
@@ -182,7 +183,9 @@ To restore the old curl: `mntroot rw && cp /usr/bin/curl.system.bak /usr/bin/cur
 
 ### Anything else
 
-Open **Kindle Fetch → Diagnostics** and tap **Test connection** to see which sites the device can reach, or whether the Wi-Fi needs logging into first. Then **Copy** or **Save** the report (saved as `kindlefetch-diagnostics.txt` in KOReader's folder) and attach it to an [issue](https://github.com/william-spongberg/KindleFetch.koplugin/issues). It contains versions, settings and recent logs, which name what you lately searched for and downloaded, but nothing that would give access to your accounts. KOReader's `crash.log` is also useful.
+**Kindle Fetch → Send feedback** reports a problem or suggests a feature, posted as a GitHub issue without your name. Problems include your versions and the latest errors, without the names of books unless you include the log. You can send 3 a day.
+
+For more detail, open **Kindle Fetch → Diagnostics** and tap **Test connection** to see which sites the device can reach, or whether the Wi-Fi needs logging into first. Then **Copy** or **Save** the report (saved as `kindlefetch-diagnostics.txt` in KOReader's folder) and attach it to an [issue](https://github.com/william-spongberg/KindleFetch.koplugin/issues). It contains versions, settings and recent logs, which name what you lately searched for and downloaded, but nothing that would give access to your accounts. KOReader's `crash.log` is also useful.
 
 <img width="350" alt="Kindle Fetch's diagnostics" src="docs/screenshots/27-diagnostics.png" />
 

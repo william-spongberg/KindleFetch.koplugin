@@ -281,7 +281,7 @@ function Downloader:cantDownloadTo(filepath)
         taken = taken or StringUtil.lower(download.filepath) == wanted
     end
     if taken then
-        LogUtil.warn("another book is already downloading to", filepath)
+        LogUtil.warn(string.format("another book is already downloading to %q", filepath))
         return T(
             _("“%1” is already downloading, so wait for it to finish, or choose another folder"),
             BD.filename(filepath:match("[^/]*$"))

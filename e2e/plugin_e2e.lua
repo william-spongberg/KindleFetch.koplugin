@@ -173,6 +173,22 @@ describe("KindleFetch", function()
         H.eq(true, Settings:getCheckForUpdates(), "check for updates")
     end)
 
+    -- (without sending any)
+    it("keeps feedback that was typed until it's sent", function()
+        H.openMainMenu({ "Kindle Fetch", "Send feedback" })
+        H.tapButton("Report a problem")
+        local dialog = H.windows()[1]
+        dialog:setInputText("It broke")
+        H.shot("feedback")
+        H.tapButton("Cancel")
+        assert(not H.isShown(dialog), "the feedback is still shown")
+
+        H.openMainMenu({ "Kindle Fetch", "Send feedback" })
+        H.tapButton("Report a problem")
+        H.eq("It broke", H.windows()[1]:getInputText(), "feedback typed before")
+        H.tapButton("Cancel")
+    end)
+
     it("checks for updates when asked", function()
         local since = #H.notifications
         H.asDevice(function()

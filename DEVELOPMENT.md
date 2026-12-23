@@ -75,6 +75,8 @@ Tests tagged `#live` use the real sites: mirror lookup on Open Slum and Wikipedi
 
 Z-Library's live tests are skipped unless `KINDLEFETCH_ZLIB_EMAIL` and `KINDLEFETCH_ZLIB_PASSWORD` are set. The workflow takes them from repository secrets of the same names.
 
+The feedback Worker's tests need Node: `node --test "feedback-worker/*.test.js"`
+
 ### End-to-end tests
 
 The tests in `e2e/` run KindleFetch in the KOReader Flatpak with no window, tapping through menus and dialogs as a user would. They search each site, download and open *Pride and Prejudice*, manage downloads, change settings and check for updates. They run once per emulated device in `e2e/profiles.lua` (a basic Kindle, Kindle Paperwhite, Kobo Aura One and Android phone), and always use the repository's copy of the plugin.
@@ -106,7 +108,7 @@ luacheck .
 
 | Workflow | When | What |
 | --- | --- | --- |
-| Tests | Every push and fork PR | Formatting, lint, unit tests (except live ones) and coverage |
+| Tests | Every push and fork PR | Formatting, lint, unit tests (except live ones) and coverage, and the feedback Worker's tests |
 | Live sites | Daily | The `#live` tests |
 | Site status | Hourly | Runs `.github/site-status.sh` and pushes a Shields badge file per site to the `badges` branch, which the README's status badges read. It can't use Open Slum, which blocks GitHub's servers |
 | Release | Manually | See [Releasing](#releasing) |
@@ -170,7 +172,8 @@ kindlefetch.koplugin/
 │   ├── partlybold.lua        # Text with part of it in bold
 │   ├── zliblogin.lua         # Z-Library login dialog
 │   ├── librarysettings.lua   # Adding, editing and removing libraries
-│   └── diagnostics.lua       # Diagnostics report and connection test
+│   ├── diagnostics.lua       # Diagnostics report and connection test
+│   └── feedback.lua          # Reports problems and suggests features, as GitHub issues
 ├── cache/
 │   ├── cache.lua             # Generic cache with expiry and size limits
 │   ├── searchcache.lua       # Search results (14 days, 100 entries)
@@ -275,3 +278,13 @@ A library's login is only sent to its own host and the one its catalogue names f
 - Errors with a known fix offer it as a button (Log in, Update curl, Use encrypted DNS, Turn on Wi-Fi, Try again), and a search that fails or finds nothing offers **Choose sites…**, to search again on others.
 - curl exit codes are translated into readable messages, which stay on screen until dismissed.
 - `guard.lua` wraps callbacks KOReader runs later, so a bug logs its location to `crash.log` and cleans up instead of crashing KOReader.
+
+### Feedback
+
+**Send feedback** posts to a Cloudflare Worker (`feedback-worker/`), as GitHub only takes issues from accounts and a token in the plugin could be copied by anyone. The Worker files each report as an issue, as a GitHub App's bot that can only write issues.
+
+- It takes 3 reports from an address in 24 hours (an IPv6 network counts as one address), and 50 from everyone. Addresses are only kept hashed, and are deleted within a day of the last report. A report sent again, as its answer was lost, is only filed once.
+- Links, mentions and formatting in a report are made plain text.
+- The names of books and searches are left out of the errors sent, going by the quotes they're logged in, so log them with `%q`.
+
+To set it up, run `node feedback-worker/setup.mjs` and approve the pages it opens, then set `Feedback.URL` to the address it gives. After changing the Worker, run `npx wrangler@4 deploy` in its folder. To stop taking feedback, suspend the app in GitHub's settings.

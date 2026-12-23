@@ -20,7 +20,7 @@ end
 local function download(url, path, opts)
     local file, open_err = io.open(path, "wb")
     if not file then
-        LogUtil.warn("could not write", path, "to download to:", open_err)
+        LogUtil.warn(string.format("could not write %q to download to:", path), open_err)
         return 23
     end
     -- giving up once nothing has arrived for stall_time, but however long it all takes, as a book can be large

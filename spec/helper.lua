@@ -451,6 +451,13 @@ local function createStubs(state)
     -- what plugins share with each other, such as whether AutoSuspend is to wait
     stubs.pluginshare = {}
 
+    stubs.random = {
+        uuid = function()
+            state.uuids = (state.uuids or 0) + 1
+            return string.format("%032X", state.uuids)
+        end,
+    }
+
     -- the parts of KOReader's ffi/util the plugin uses
     stubs.ffiutil = {
         -- a translated message with what's said in it put in place of %1, %2..., as KOReader does
@@ -546,6 +553,9 @@ local function createStubs(state)
             -- laid out for the screen, 100px high and 50 more for each row of buttons, in the room above its keyboard
             -- (state.above_keyboard)
             o._input_widget = { onCloseWidget = function() end }
+            o.addWidget = function(self, widget)
+                self.added_widget = widget
+            end
             o.onClose = function() end
             o.free = function() end
             o.init = function(self)
@@ -610,6 +620,15 @@ local function createStubs(state)
             end)
             text = text:gsub("&quot;", '"'):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&amp;", "&")
             return text
+        end,
+        -- (each byte that isn't part of a whole letter replaced)
+        fixUtf8 = function(text, replacement)
+            local fixed = text:gsub("[%z\1-\127\194-\244][\128-\191]*", function(char)
+                local byte = char:byte()
+                local length = byte < 0x80 and 1 or byte < 0xE0 and 2 or byte < 0xF0 and 3 or 4
+                return #char < length and replacement or char:sub(1, length)
+            end)
+            return (fixed:gsub("^[\128-\191]+", replacement))
         end,
         urlEncode = function(url)
             if url == nil then
@@ -931,6 +950,7 @@ local MODULE_STUBS = {
     ["ui/geometry"] = "geometry",
     ["ui/downloadmgr"] = "downloadmgr",
     ["pluginshare"] = "pluginshare",
+    ["random"] = "random",
     ["ffi/util"] = "ffiutil",
     ["ui/bidi"] = "bidi",
 }
@@ -950,6 +970,7 @@ local WIDGET_MODULES = {
     "ui/widget/textwidget",
     "ui/widget/imagewidget",
     "ui/widget/button",
+    "ui/widget/checkbutton",
     "ui/widget/progresswidget",
     "ui/widget/confirmbox",
     "ui/widget/infomessage",

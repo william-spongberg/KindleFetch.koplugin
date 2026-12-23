@@ -5,3 +5,4 @@ luacov.*.out
 .dev-home/
 crash.log
 e2e/.tmp/
+feedback-worker/.wrangler/

@@ -71,6 +71,16 @@ local function withoutAddresses(line, libraries)
     return line
 end
 
+-- the last lines logged this session (see LogUtil.recent), as they can be shared
+function Diagnostics.recentLog()
+    local libraries = KindleFetchSettings:getLibraries()
+    local lines = {}
+    for i, line in ipairs(LogUtil.recent()) do
+        lines[i] = withoutAddresses(line, libraries)
+    end
+    return lines
+end
+
 -- the report, with tested's results (see testConnection), in English for whoever helps, and no way into Z-Library
 function Diagnostics.report(tested)
     local lines = { Diagnostics.summary() }
@@ -133,8 +143,8 @@ function Diagnostics.report(tested)
 
     table.insert(lines, "")
     table.insert(lines, "Recent log, with what was searched for and downloaded lately:")
-    for __, line in ipairs(LogUtil.recent()) do
-        table.insert(lines, (withoutAddresses(line, KindleFetchSettings:getLibraries())))
+    for __, line in ipairs(Diagnostics.recentLog()) do
+        table.insert(lines, line)
     end
     return table.concat(lines, "\n")
 end

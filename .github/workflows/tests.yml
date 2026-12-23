@@ -61,3 +61,16 @@ jobs:
           luacov
           sed -n '/^Summary/,$p' luacov.report.out
           { echo '```'; sed -n '/^Summary/,$p' luacov.report.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  feedback-worker:
+    # branches in this repo are already tested on push, so only test pull requests from forks
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: node --test "feedback-worker/*.test.js"

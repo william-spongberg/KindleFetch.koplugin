@@ -24,7 +24,7 @@ define("CANCELLED", _("request cancelled"))
 -- curl, or the shell that runs it, couldn't be started, which isn't the same as being called off
 define("START_FAILED", _("could not start curl"))
 -- a mistake in Kindle Fetch itself, logged with where it happened (see Guard)
-define("UNEXPECTED", _("something went wrong, see crash.log"))
+define("UNEXPECTED", _("something went wrong, see crash.log"), "report")
 -- neither the mirrors nor the pages listing them answered at all, as when the device isn't connected to the internet
 define("NO_CONNECTION", _("no internet connection"), "connect")
 -- none of the sites searched could be found, as where there's none, or where the network's DNS doesn't have them (#55)

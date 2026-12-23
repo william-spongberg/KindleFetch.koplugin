@@ -15,6 +15,7 @@ local HttpUtil = require("util.httputil")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
 local Errors = require("util.errors")
+local Guard = require("util.guard")
 local _ = require("gettext")
 
 -- the buttons offered with an error for what fixes it (see Errors.fixOf), most then calling retry where given
@@ -127,6 +128,17 @@ ErrorFixes.FIXES = {
     try_again = function(retry)
         return retry and { text = _("Try again"), callback = retry }
     end,
+    -- a mistake in Kindle Fetch, which its maker can only fix once told of it
+    report = function()
+        return {
+            text = _("Report it"),
+            callback = function()
+                -- (which says what goes wrong with these)
+                local Feedback = require("ui.feedback")
+                Feedback.write(Feedback.PROBLEM)
+            end,
+        }
+    end,
     -- not even trying again (see buttons)
     nothing = function() end,
     -- with Wi-Fi on, trying again, as the internet may only have dropped
@@ -153,7 +165,7 @@ function ErrorFixes.fix(err, retry)
 end
 
 -- the kinds of fix with trying again beside them, as it may have passed, or been fixed already
-local OR_TRY_AGAIN = { encrypted_dns = true, libraries = true, proxy = true, check_updates = true }
+local OR_TRY_AGAIN = { encrypted_dns = true, libraries = true, proxy = true, check_updates = true, report = true }
 
 -- a row of buttons for what fixes err, or for trying again, where it can be, as what went wrong may have passed
 function ErrorFixes.buttons(err, retry)
@@ -198,5 +210,8 @@ function ErrorFixes.show(text, err, retry, other_rows)
     -- (which could land beside the search box, closing it)
     SecondTap.show(message)
 end
+
+-- (offering to report it)
+Guard.show = ErrorFixes.show
 
 return ErrorFixes

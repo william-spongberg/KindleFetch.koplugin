@@ -619,7 +619,9 @@ function CurlUtil.download(download_url, filepath, max_time, opts)
             })
             return true
         else
-            LogUtil.warn("download from", LogUtil.site(download_url), "to", filepath, "produced an empty file")
+            LogUtil.warn(
+                string.format("download from %s to %q produced an empty file", LogUtil.site(download_url), filepath)
+            )
             FileUtil.removeFile(filepath)
             return nil, _("download produced empty file")
         end
@@ -761,7 +763,7 @@ function CurlUtil.downloadMultiple(download_urls, filepaths, background, num_par
             successful_count = successful_count + 1
             LogUtil.debug("file downloaded successfully", filepath)
         else
-            LogUtil.warn("file download failed", filepath)
+            LogUtil.warn(string.format("file download failed: %q", filepath))
             FileUtil.removeFile(filepath)
         end
     end
