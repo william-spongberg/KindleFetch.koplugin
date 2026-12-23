@@ -54,17 +54,20 @@ function ResultsView:menuItems()
     end
 
     -- the sites that failed, saying why and offering what fixes it (see ErrorFixes) or trying again once tapped
+    local search = self.plugin.search
     for __, source in ipairs(MultiSearch.sourcesOf(session.failed)) do
-        table.insert(menu_items, {
-            text = T(_("%1 couldn't be searched"), Sites[source].NAME),
-            callback = function()
-                view.plugin:explainFailed(source)
-            end,
-        })
+        -- (unless it's being tried again)
+        if not (search and search:isPending(source)) then
+            table.insert(menu_items, {
+                text = T(_("%1 couldn't be searched"), Sites[source].NAME),
+                callback = function()
+                    view.plugin:explainFailed(source)
+                end,
+            })
+        end
     end
 
     -- the sites still searching, whose books are added once found, or Load more, where there's more
-    local search = self.plugin.search
     if search and not search:isDone() then
         table.insert(menu_items, {
             still_searching = true,

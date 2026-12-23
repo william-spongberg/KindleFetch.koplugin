@@ -617,6 +617,8 @@ function KindleFetch:searchFrom(query, pages, offline_pages)
             read_any = true
             results_read = results_read + (read or 0)
             session.next_pages[source] = next_page
+            -- (where it had failed, and was tried again meanwhile)
+            session.failed[source] = nil
             if #books == 0 then
                 LogUtil.info(
                     string.format(
@@ -1000,6 +1002,12 @@ function KindleFetch:loadMoreBooks(pages)
     local failed_source = next(pages)
     if next(pages, failed_source) or not session.failed[failed_source] then
         failed_source = nil
+    end
+    -- alongside the sites still being searched, as starting another search calls those off
+    if failed_source and self.search and self.search:isGoing() then
+        self.search:add(failed_source, pages[failed_source])
+        self.results_view:refresh()
+        return
     end
 
     -- the sites that failed (keeping their page to load again), results read, books found and how many are shown

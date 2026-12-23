@@ -2013,6 +2013,50 @@ describe("KindleFetch", function()
             assert.are.equal(1, #searches)
         end)
 
+        describe("while another site is still being searched", function()
+            local answer
+
+            before_each(function()
+                site_results.libgen = nil
+                search_results[1] = { nil, "request timed out" }
+                site_results.zlib = { { { book("Dune") } } }
+                settings.search_sources = { "zlib", "libgen", "archive" }
+                -- as KOReader does, so a search can wait
+                require("ui/trapper").wrap = function(_, fn)
+                    return coroutine.wrap(fn)()
+                end
+                require("api.sites").archive.search = function(_, query, page)
+                    table.insert(archive_searches, { query, page })
+                    local waiting = coroutine.running()
+                    answer = function(...)
+                        coroutine.resume(waiting, ...)
+                    end
+                    return coroutine.yield()
+                end
+                searchSites("x")
+            end)
+
+            -- which called off the others, whose books never came
+            it("tries a site that failed again alongside it", function()
+                local menu = menus[1]
+                assert.are.same(
+                    { "Dune", "Library Genesis couldn't be searched", "Still searching Internet Archive…" },
+                    itemTexts(menu)
+                )
+                menu.item_table[2].callback()
+                search_results[1] = { { book("Dune Messiah") }, nil, 2 }
+                local again = helper.lastShown().other_buttons[1][1]
+                assert.are.equal("Try again", again.text)
+                again.callback()
+                assert.are.same({ "Dune", "Still searching Library Genesis and Internet Archive…" }, itemTexts(menu))
+                andSearch(helper.runScheduled)
+                assert.are.same({ "Dune", "Dune Messiah", "Still searching Internet Archive…" }, itemTexts(menu))
+                assert.are.equal(1, #archive_searches)
+                answer({ book("Emma") }, nil, 2)
+                assert.are.same({ "Dune", "Dune Messiah", "Emma", "Load more" }, itemTexts(menu))
+            end)
+        end)
+
         it("lists a site that failed loading more after the books, leaving it out of the next", function()
             search_results[1] = { { book("Dune") }, nil, 2 }
             search_results[2] = { { book("Dune Messiah") }, nil, 3 }

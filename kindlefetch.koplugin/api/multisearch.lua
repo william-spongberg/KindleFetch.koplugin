@@ -130,6 +130,17 @@ function MultiSearch.start(query, pages, handlers)
     return search
 end
 
+-- search another site too, from page, along with those still being searched
+function MultiSearch:add(source, page)
+    self.pages[source] = page
+    self.pending[source] = true
+    table.insert(self.queue, source)
+    -- (or once those before it are done, see finish)
+    if HttpUtil.canCancel() then
+        self:startNext()
+    end
+end
+
 -- start searching the next site not started yet, once KOReader has shown what's been found so far
 function MultiSearch:startNext()
     local source = table.remove(self.queue, 1)
@@ -202,6 +213,16 @@ function MultiSearch:pendingSources()
         end
     end
     return sources
+end
+
+-- whether the site is still being searched
+function MultiSearch:isPending(source)
+    return self.pending[source] ~= nil
+end
+
+-- whether sites are still being searched, and it hasn't been called off, so others can be too (see add)
+function MultiSearch:isGoing()
+    return not self.cancelled and not self:isDone()
 end
 
 function MultiSearch:isDone()
