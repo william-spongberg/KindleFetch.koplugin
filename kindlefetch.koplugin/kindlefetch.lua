@@ -774,9 +774,11 @@ end
 
 -- that name, of sites, found no books for query, and what to try
 local function foundNothing(name, query, can_change_choices)
-    local advice = can_change_choices and _("Check the spelling, or choose other languages or file types.")
-        or _("Check the spelling, or try fewer words.")
-    return T(_("%1 found no books for “%2”."), name, BD.auto(query)) .. " " .. advice
+    -- (each in full, as KOReader keeps the order of what isn't translated within itself, e.g. in Arabic)
+    local text = can_change_choices
+            and _("%1 found no books for “%2”. Check the spelling, or choose other languages or file types.")
+        or _("%1 found no books for “%2”. Check the spelling, or try fewer words.")
+    return T(text, name, BD.auto(query))
 end
 
 -- say sources found none, and why (results_read: all in other languages or file types; nil: none of those file types)

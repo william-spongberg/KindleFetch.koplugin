@@ -73,6 +73,13 @@ describe("DownloadList", function()
         assert.are.same({ "Emma · 45%", "Dune · Downloaded" }, listed())
     end)
 
+    -- as KOReader marks what it hasn't translated, in Arabic and such
+    it("says only how far along a book is where that's kept left to right", function()
+        downloading("Emma", "\u{2066}76% · 452 / 589 kB\u{2069}")
+        open()
+        assert.are.same({ "Emma · 76%" }, listed())
+    end)
+
     -- it stayed as it was when it opened, however long it was open
     it("keeps up with how far along each book is", function()
         local emma, dune = downloading("Emma", "Finding a download link..."), downloading("Dune", "2.0 MB")

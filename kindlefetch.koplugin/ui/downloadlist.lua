@@ -97,7 +97,8 @@ function DownloadList:textOf(book)
     if book.widget then
         -- (which starts with how the last mirror tried went, on a line of its own)
         local status = book.widget.status_text:match("[^\n]*$")
-        progress = status:match("^%d+%%") or status
+        -- (after a mark that keeps what follows left to right, in Arabic and such)
+        progress = status:match("^[\128-\255]*(%d+%%)") or status
     end
     local longest = 0
     -- (other than Chinese and such, which can go on to the next line anywhere)
