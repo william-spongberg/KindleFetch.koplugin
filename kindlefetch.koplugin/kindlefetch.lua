@@ -165,11 +165,11 @@ function KindleFetch:onKindleFetch()
     return true
 end
 function KindleFetch:onKindleFetchArchive()
-    self:setupUI(nil, nil, { "archive" })
+    self:setupUI(nil, { "archive" })
     return true
 end
 function KindleFetch:onKindleFetchZlib()
-    self:setupUI(nil, nil, { "zlib" })
+    self:setupUI(nil, { "zlib" })
     return true
 end
 
@@ -211,7 +211,7 @@ local function addFileDialogButtons()
                         if menu and menu.file_dialog then
                             UIManager:close(menu.file_dialog)
                         end
-                        latest:searchFor(author, "author")
+                        latest:searchFor(author)
                     end),
                 },
             }
@@ -347,7 +347,7 @@ function KindleFetch:addToMainMenu(menu_items)
                 return firstAuthor(self.ui.doc_props) ~= nil
             end,
             callback = function()
-                self:searchFor(firstAuthor(self.ui.doc_props), "author")
+                self:searchFor(firstAuthor(self.ui.doc_props))
             end,
         })
     end
@@ -453,9 +453,9 @@ function KindleFetch:sitesToSearch()
     return self.box:sitesToSearch()
 end
 
--- open the search box (see SearchBox) for sources, or those ticked last, with query and scope, searching if search_now
-function KindleFetch:setupUI(query, scope, sources, search_now)
-    self.box = SearchBox.new(self, query, scope, sources)
+-- open the search box (see SearchBox) for sources, or those ticked last, with query in it, searching if search_now
+function KindleFetch:setupUI(query, sources, search_now)
+    self.box = SearchBox.new(self, query, sources)
     -- its dialog, as KOReader shows it
     self.search_box = self.box.dialog
     self.box:show()
@@ -481,8 +481,8 @@ function KindleFetch:addToHighlightDialog()
     end)
 end
 
--- open the search box with query in it, on one line, cut short where long (see MAX_QUERY_LENGTH), narrowed to scope
-function KindleFetch:searchFor(query, scope)
+-- open the search box with query in it, on one line, cut short where long (see MAX_QUERY_LENGTH)
+function KindleFetch:searchFor(query)
     query = StringUtil.trim(query or ""):gsub("%s+", " ")
     if #query > MAX_QUERY_LENGTH then
         -- at a space, or else between characters rather than partway through one (whose next byte carries on from it)
@@ -496,7 +496,7 @@ function KindleFetch:searchFor(query, scope)
         return
     end
     LogUtil.info(string.format("searching for %q, from a book", query))
-    self:setupUI(query, scope)
+    self:setupUI(query)
 end
 
 -- the button to choose the sites to search, then search them for the same again, in every message about a search
@@ -564,26 +564,8 @@ function KindleFetch:performSearch()
         end
     end
 
-    -- as nothing would be found, once the search before was for one
-    if self.box:narrowedTo() == "isbn" and not Isbn.digits(query) then
-        SecondTap.show(ConfirmBox:new {
-            text = T(_("“%1” isn't an ISBN."), BD.auto(query)),
-            ok_text = _("Search everything"),
-            ok_callback = function()
-                self:searchEverything(query)
-            end,
-        })
-        return
-    end
-
     LogUtil.debug("starting search for", query)
     self:searchOnline(query, MultiSearch.firstPages(sources))
-end
-
--- search for query without narrowing it, from now on, on the sites ticked
-function KindleFetch:searchEverything(query)
-    self.box:setScope(nil)
-    self:searchOnline(query, MultiSearch.firstPages(self:sitesToSearch()))
 end
 
 -- search from pages (see MultiSearch.start), showing books as sites find them, or why none were found once all finish;
@@ -742,17 +724,15 @@ function KindleFetch:explainFailure(query, pages, failures)
     )
 end
 
--- that name, of sites, found no books for query, by what it was narrowed to, and what to try
-local function foundNothing(name, query, scope, can_change_choices)
-    local is_isbn = scope == "isbn" or not scope and Isbn.isValid(query)
-    local text = ({
-        title = _("%1 found no books with “%2” in the title."),
-        author = _("%1 found no books by “%2”."),
-    })[scope] or is_isbn and _("%1 found no books with the ISBN %2.") or _("%1 found no books for “%2”.")
+-- that name, of sites, found no books for query, and what to try
+local function foundNothing(name, query, can_change_choices)
+    local text = _("%1 found no books for “%2”.")
     local advice
-    if is_isbn then
-        advice = Isbn.isValid(query) and _("Not every book there has its ISBN, so try its title.")
-            or _("It isn't a valid ISBN, so check its digits.")
+    if Isbn.isValid(query) then
+        text = _("%1 found no books with the ISBN %2.")
+        advice = _("Not every book there has its ISBN, so try its title.")
+    elseif Isbn.digits(query) then
+        advice = _("It isn't a valid ISBN, so check its digits.")
     elseif can_change_choices then
         advice = _("Check the spelling, or choose other languages or file types.")
     else
@@ -772,7 +752,7 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
     end
     local text
     if found_nothing then
-        text = foundNothing(name, query, self.box:narrowedTo(), can_change_choices)
+        text = foundNothing(name, query, can_change_choices)
     elseif results_read then
         text = T(
             StringUtil.plural(
@@ -827,24 +807,14 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
         table.insert(other_buttons, 1, choices)
     end
     if found_nothing then
-        local changes = {
+        table.insert(other_buttons, 1, {
             {
                 text = _("Change the search"),
                 callback = function()
                     self.search_box:onShowKeyboard()
                 end,
             },
-        }
-        local scope = self.box:narrowedTo()
-        if scope == "title" or scope == "author" then
-            table.insert(changes, 1, {
-                text = _("Search everything"),
-                callback = function()
-                    self:searchEverything(query)
-                end,
-            })
-        end
-        table.insert(other_buttons, 1, changes)
+        })
     end
     local explanation = ConfirmBox:new {
         text = text,
@@ -860,7 +830,7 @@ end
 
 -- whether pages can be searched now: connected, or all saved before; else Wi-Fi is turned on, retrying once connected
 function KindleFetch:canSearchNow(query, pages, retry)
-    if NetworkMgr:isConnected() or MultiSearch.isCached(query, pages, self.box.scope) then
+    if NetworkMgr:isConnected() or MultiSearch.isCached(query, pages) then
         return true
     end
     Connection.run(self:whileWanted(query, retry))
@@ -887,7 +857,7 @@ end
 -- not where some are saved from an earlier search, which are shown without the rest
 function KindleFetch:searchOnline(query, pages)
     if not NetworkMgr:isConnected() then
-        local saved, unsaved = MultiSearch.savedPages(query, pages, self.box.scope)
+        local saved, unsaved = MultiSearch.savedPages(query, pages)
         if next(saved) then
             self:searchFrom(query, saved, unsaved)
             return
@@ -909,8 +879,7 @@ function KindleFetch:startSearch(query, pages, waiting_text, handlers)
     self:closeWaitingMessage()
 
     local message
-    local scope = self.box.scope
-    if not MultiSearch.isCached(query, pages, scope) then
+    if not MultiSearch.isCached(query, pages) then
         message = WaitingMessage.new(waiting_text)
         UIManager:show(message)
         -- so that a second tap on what started the search doesn't land on the message
@@ -922,9 +891,9 @@ function KindleFetch:startSearch(query, pages, waiting_text, handlers)
     -- where searching holds KOReader up, the books found so far look ready to choose from, so it's said over them
     local holding_up
     local search
-    search = MultiSearch.start(query, pages, scope, {
+    search = MultiSearch.start(query, pages, {
         on_start = function(source)
-            if message and not message.closed or MultiSearch.isCached(query, { [source] = pages[source] }, scope) then
+            if message and not message.closed or MultiSearch.isCached(query, { [source] = pages[source] }) then
                 return
             end
             holding_up = WaitingMessage.new(T(_("Searching %1..."), Sites[source].NAME))

@@ -1,7 +1,6 @@
 local util = require("util")
 local JSON = require("json")
 local LogUtil = require("util.logutil")
-local Isbn = require("util.isbn")
 local StringUtil = require("util.stringutil")
 local HttpUtil = require("util.httputil")
 local KindleFetchSettings = require("settings.settings")
@@ -83,30 +82,16 @@ local function quote(term)
     return '"' .. term .. '"'
 end
 
--- what a search can be narrowed to (see Site): only the books' titles, the names of their authors, or their ISBNs
-IaSearch.SCOPES = { "title", "author", "isbn" }
-local SCOPE_FIELDS = {
-    title = "title",
-    author = "creator",
-}
+IaSearch.FINDS_ISBNS = true
 
--- each word in the title or author (or the one narrowed to), as searching all finds too much; ISBNs without hyphens
-local function wordClauses(query, scope)
-    if scope == "isbn" then
-        local isbn = Isbn.digits(query)
-        return isbn and { "isbn:" .. quote(isbn) } or {}
-    end
+-- each word in the title or author, as searching all finds too much
+local function wordClauses(query)
     local clauses = {}
     -- (without quotes and backslashes, as Internet Archive answers any search with an escaped one in it with an error)
     for word in query:gsub('[\\"]', " "):gmatch("%S+") do
         -- leaving out what's only punctuation, as there's nothing in it to find
         if word:find("[%w\128-\255]") then
-            local field = SCOPE_FIELDS[scope]
-            table.insert(
-                clauses,
-                field and string.format("%s:%s", field, quote(word))
-                    or string.format("(title:%s OR creator:%s)", quote(word), quote(word))
-            )
+            table.insert(clauses, string.format("(title:%s OR creator:%s)", quote(word), quote(word)))
         end
     end
     return clauses
@@ -122,8 +107,8 @@ end
 
 -- the search among the books anyone can download (most are only lent), or nil if there's nothing in the query to find,
 -- then true where it's for books in any language, as it would be too long with all of those chosen (see parseResults)
-function IaSearch.buildQuery(query, languages, file_types, scope)
-    local clauses = wordClauses(query, scope)
+function IaSearch.buildQuery(query, languages, file_types, isbn)
+    local clauses = isbn and { "isbn:" .. quote(isbn) } or wordClauses(query)
     if #clauses == 0 then
         return nil
     end
@@ -368,13 +353,13 @@ function IaSearch:searchUrl(search)
         LogUtil.warn(self.NAME, "has none of the file types chosen")
         return nil, Errors.NO_FILE_TYPES
     end
-    local terms = IaSearch.buildQuery(search.query, search.languages, search.file_types, search.scope)
+    local terms = IaSearch.buildQuery(search.query, search.languages, search.file_types, search.isbn)
     return terms and SITE .. "/advancedsearch.php?" .. IaSearch.buildParams(terms, search.page)
 end
 
 -- the books on a page of results, how many it had, the page after (or nil) and how many in all, or nil (and why not)
 function IaSearch:parsePage(body, __, search)
-    local any_language = select(2, IaSearch.buildQuery(search.query, search.languages, search.file_types, search.scope))
+    local any_language = select(2, IaSearch.buildQuery(search.query, search.languages, search.file_types, search.isbn))
     local books, results, total = IaSearch.parseResults(body, search.file_types, any_language and search.languages)
     if not books then
         return nil, results

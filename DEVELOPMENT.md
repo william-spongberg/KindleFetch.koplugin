@@ -151,7 +151,7 @@ kindlefetch.koplugin/
 │   ├── downloader.lua        # Finds download links and downloads, keeping the device awake
 │   └── transfer.lua          # One download's lifecycle: link, download, pause, check, done or failed
 ├── ui/
-│   ├── searchbox.lua         # Search box: query, sites and "search in"
+│   ├── searchbox.lua         # Search box: query and sites
 │   ├── resultsview.lua       # Results list with filtering and searching again
 │   ├── bookmenu.lua          # Menu with covers and pagination
 │   ├── bookfilter.lua        # Filters over the results, with counts

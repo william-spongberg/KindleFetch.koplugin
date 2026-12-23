@@ -68,23 +68,12 @@ describe("IaSearch", function()
             )
         end)
 
-        it("looks for each word in only the title, or the author's name, where the search is narrowed to it", function()
-            assert.matches(
-                '^title:"emma" AND title:"austen" AND ',
-                IaSearch.buildQuery("emma austen", {}, { "epub" }, "title")
-            )
-            assert.matches('^creator:"austen" AND ', IaSearch.buildQuery("austen", {}, { "epub" }, "author"))
-            assert.are.same({ "title", "author", "isbn" }, IaSearch.SCOPES)
-        end)
-
-        -- as it's saved, without its hyphens
-        it("looks for an ISBN's digits, where the search is narrowed to ISBNs", function()
+        it("looks for only the ISBN where it's one", function()
             assert.matches(
                 '^isbn:"9780441013593" AND ',
-                IaSearch.buildQuery("978-0-441-01359-3", {}, { "epub" }, "isbn")
+                IaSearch.buildQuery("978-0-441-01359-3", {}, { "epub" }, "9780441013593")
             )
-            assert.matches('^isbn:"044101359X" AND ', IaSearch.buildQuery("ISBN 0-441-01359-x", {}, { "epub" }, "isbn"))
-            assert.is_nil(IaSearch.buildQuery("no digits", {}, { "epub" }, "isbn"))
+            assert.is_true(IaSearch.FINDS_ISBNS)
         end)
 
         -- most of its books are lent out instead, as files only its app can open

@@ -1,6 +1,5 @@
 local util = require("util")
 local LogUtil = require("util.logutil")
-local Isbn = require("util.isbn")
 local StringUtil = require("util.stringutil")
 local HttpUtil = require("util.httputil")
 local KindleFetchSettings = require("settings.settings")
@@ -212,25 +211,16 @@ function LibgenSearch.hasMorePages(html, page, results)
     return results >= FULL_PAGE
 end
 
--- what a search can be narrowed to (see Site): only its box ticked on the search page, not titles, authors and series
-LibgenSearch.SCOPES = { "title", "author", "isbn" }
-local SCOPE_COLUMNS = {
-    title = { "t" },
-    author = { "a" },
-    isbn = { "i" },
-}
-local COLUMNS = { "t", "a", "s" }
+LibgenSearch.FINDS_ISBNS = true
+-- the boxes ticked on its search page: titles, authors and series, or only ISBNs for one of those (see Site.isbnIn)
+local COLUMNS, ISBN_COLUMNS = { "t", "a", "s" }, { "i" }
 
-function LibgenSearch.buildParams(query, page, book_types, scope)
-    if scope == "isbn" then
-        -- without its hyphens or spaces, as it's listed
-        query = Isbn.digits(query) or query
-    end
+function LibgenSearch.buildParams(query, page, book_types, isbn)
     local params = {
-        "req=" .. util.urlEncode(query),
+        "req=" .. util.urlEncode(isbn or query),
         "res=" .. RESULTS_PER_PAGE,
     }
-    for __, column in ipairs(SCOPE_COLUMNS[scope] or COLUMNS) do
+    for __, column in ipairs(isbn and ISBN_COLUMNS or COLUMNS) do
         table.insert(params, "columns%5B%5D=" .. column)
     end
     table.insert(params, "objects%5B%5D=f")
@@ -427,7 +417,7 @@ end
 
 -- the books on Library Genesis' results from the search's page on, as Site:search returns them, until enough are found
 function LibgenSearch:fetchResults(search)
-    local query, page, scope = search.query, search.page, search.scope
+    local query, page = search.query, search.page
     local languages, file_types, book_types = search.languages, search.file_types, search.book_types
     local books = {}
     -- Library Genesis can list the same file more than once, e.g. for each edition it's in
@@ -435,7 +425,7 @@ function LibgenSearch:fetchResults(search)
     local next_page = page
     local results_read = 0
     for __ = 1, MAX_PAGES do
-        local html, err, url = fetchResults(LibgenSearch.buildParams(query, next_page, book_types, scope))
+        local html, err, url = fetchResults(LibgenSearch.buildParams(query, next_page, book_types, search.isbn))
         if not html then
             -- show what earlier pages found, carrying on from the page that failed, rather than throwing it away
             if #books > 0 or (results_read > 0 and err ~= HttpUtil.CANCELLED) then

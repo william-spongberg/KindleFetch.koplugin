@@ -205,20 +205,11 @@ describe("OpdsSearch", function()
             end
         )
 
-        it("narrows the search down to the books' titles, authors or ISBNs", function()
-            assert.matches(
-                '^%(title:"pride" and title:"prejudice"%) and ',
-                OpdsSearch.calibreSearch("pride prejudice", "title", { "en" }, { "epub" })
-            )
-            assert.matches(
-                '^%(authors:"austen"%) and ',
-                OpdsSearch.calibreSearch("austen", "author", { "en" }, { "epub" })
-            )
+        it("searches the books' ISBNs for one", function()
             assert.matches(
                 '^%(identifiers:"=isbn:080442957X"%) and ',
-                OpdsSearch.calibreSearch("0-8044-2957-x", "isbn", { "en" }, { "epub" })
+                OpdsSearch.calibreSearch("0-8044-2957-x", "080442957X", { "en" }, { "epub" })
             )
-            assert.is_nil(OpdsSearch.calibreSearch("no digits", "isbn", { "en" }, { "epub" }))
         end)
 
         -- which KOReader opens saved as an AZW, as it takes their MIME type to be that
@@ -237,10 +228,9 @@ describe("OpdsSearch", function()
             assert.is_nil(OpdsSearch.calibreSearch("emma", nil, every, { "epub" }):find("languages:", 1, true))
         end)
 
-        it("can be narrowed down, as its search can", function()
-            assert.are.same({ "title", "author", "isbn" }, calibreLibrary().SCOPES)
-            assert.is_nil(calibreWebLibrary().SCOPES)
-            -- (and is only asked for books in the languages and file types chosen)
+        it("can be searched for an ISBN, and is only asked for books in the languages and file types chosen", function()
+            assert.is_true(calibreLibrary().FINDS_ISBNS)
+            assert.is_false(calibreWebLibrary().FINDS_ISBNS)
             assert.is_true(calibreLibrary().ASKED_FOR_CHOICES)
             assert.is_false(calibreWebLibrary().ASKED_FOR_CHOICES)
         end)

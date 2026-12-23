@@ -12,14 +12,9 @@ local StringUtil = require("util.stringutil")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
--- the search box: what's searched for, on which sites (see chooseSites) and narrowed down to what (see chooseScope)
+-- the search box: what's searched for, and on which sites (see chooseSites)
 local SearchBox = {}
 SearchBox.__index = SearchBox
-
--- the name of what a search can be narrowed to (see SCOPES in Site), or of searching all a site does
-local function scopeName(scope)
-    return ({ title = _("Title"), author = _("Author"), isbn = _("ISBN") })[scope] or _("All")
-end
 
 -- whether source is among the sites in sources
 local function isTicked(sources, source)
@@ -76,8 +71,7 @@ local function isCovered(dialog)
     return false
 end
 
--- the search box's buttons, with the first two side by side rather than on rows of their own where is_compact
-function SearchBox:buttons(is_compact)
+function SearchBox:buttons()
     local box, plugin = self, self.plugin
     -- which sites to search (see chooseSites)
     local sites = {
@@ -87,17 +81,7 @@ function SearchBox:buttons(is_compact)
             box:chooseSites()
         end,
     }
-    -- what the search is narrowed down to, on the sites that can be (see chooseScope)
-    local scope = {
-        text = box:scopeButtonText(),
-        id = "scope",
-        enabled = box:canNarrow(),
-        callback = function()
-            box:chooseScope()
-        end,
-    }
-    local rows = is_compact and { { sites, scope } } or { { sites }, { scope } }
-    table.insert(rows, {
+    local others = {
         {
             text = _("Cancel"),
             -- so Back and a tap beside the box do the same
@@ -122,8 +106,8 @@ function SearchBox:buttons(is_compact)
                 plugin:performSearch()
             end,
         },
-    })
-    return rows
+    }
+    return { { sites }, others }
 end
 
 -- whether all of the search box is above its keyboard, which can cover its buttons where KOReader's DPI is set high
@@ -143,16 +127,16 @@ function SearchBox:layOut(is_compact)
     dialog.width, dialog.text_width, dialog.text_height, dialog.keyboard_visible = nil, nil, nil, nil
     dialog._buttons_backup_done = nil
     dialog.condensed = is_compact
-    dialog.buttons = self:buttons(is_compact)
+    dialog.buttons = self:buttons()
     dialog:init()
     if has_keyboard then
         dialog:onShowKeyboard()
     end
 end
 
--- the search box for sources, or those ticked last, with query and scope where given, searching through plugin
-function SearchBox.new(plugin, query, scope, sources)
-    local box = setmetatable({ plugin = plugin, scope = scope, sources = {} }, SearchBox)
+-- the search box for sources, or those ticked last, with query where given, searching through plugin
+function SearchBox.new(plugin, query, sources)
+    local box = setmetatable({ plugin = plugin, sources = {} }, SearchBox)
     local chosen = sources or KindleFetchSettings:getSearchSources()
     local offered = MultiSearch.sources()
     box.offered = offered
@@ -235,43 +219,11 @@ function SearchBox:sitesButtonText()
     return sitesText(#sources > 0 and sources or self.sources)
 end
 
--- whether any of the sites the Sites button says can be narrowed down (see SCOPES in Site), as Z-Library can't
-function SearchBox:canNarrow()
-    local sources = self:sitesToSearch()
-    for __, source in ipairs(#sources > 0 and sources or self.sources) do
-        if Sites[source].SCOPES then
-            return true
-        end
-    end
-    return false
-end
-
--- what the search is narrowed to, if it is, which is kept for when a site that can be narrowed down is ticked
-function SearchBox:narrowedTo()
-    return self:canNarrow() and self.scope or nil
-end
-
-function SearchBox:scopeButtonText()
-    return T(_("Search in: %1"), scopeName(self:narrowedTo()))
-end
-
--- narrow searches to scope (see SCOPES in Site) from now on, or nil for all the sites search
-function SearchBox:setScope(scope)
-    self.scope = scope
-    LogUtil.info("searching", scope and "by " .. scope or "all", "from now on")
-    local scope_button = self.dialog.button_table:getButtonById("scope")
-    scope_button:setText(self:scopeButtonText(), scope_button.width)
-    self:refresh()
-end
-
--- have the Sites button say which are searched now, and the one below it what they're searched for
+-- have the Sites button say which are searched now
 function SearchBox:updateSitesButton()
     local sites_button = self.dialog.button_table and self.dialog.button_table:getButtonById("sites")
     if sites_button then
         sites_button:setText(self:sitesButtonText(), sites_button.width)
-        local scope_button = self.dialog.button_table:getButtonById("scope")
-        scope_button:setText(self:scopeButtonText(), scope_button.width)
-        scope_button:enableDisable(self:canNarrow())
         self:refresh()
     end
 end
@@ -385,38 +337,6 @@ function SearchBox:chooseSites(on_search)
         title = _("Sites"),
         title_align = "center",
         buttons = rows,
-    }
-    self:showList(dialog)
-end
-
--- choose what the search box narrows to (see SCOPES in Site): whatever any site can, as the rest search everything
-function SearchBox:chooseScope()
-    local box = self
-    local dialog
-    local row = {}
-    local scopes, offered = { false }, {}
-    for __, source in ipairs(MultiSearch.sources()) do
-        for __, scope in ipairs(Sites[source].SCOPES or {}) do
-            if not offered[scope] then
-                offered[scope] = true
-                table.insert(scopes, scope)
-            end
-        end
-    end
-    for __, scope in ipairs(scopes) do
-        scope = scope or nil
-        table.insert(row, {
-            text = (scope == box.scope and "✓ " or "") .. scopeName(scope),
-            callback = function()
-                UIManager:close(dialog)
-                box:setScope(scope)
-            end,
-        })
-    end
-    dialog = ButtonDialog:new {
-        title = _("Search in"),
-        title_align = "center",
-        buttons = { row },
     }
     self:showList(dialog)
 end

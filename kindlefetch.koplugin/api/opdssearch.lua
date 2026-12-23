@@ -1,6 +1,5 @@
 local util = require("util")
 local LogUtil = require("util.logutil")
-local Isbn = require("util.isbn")
 local StringUtil = require("util.stringutil")
 local HttpUtil = require("util.httputil")
 local CurlUtil = require("util.curlutil")
@@ -82,12 +81,12 @@ local IMAGES = {
 -- how big a thumbnail to ask Calibre's content server for (whose own are 60 by 80), for the covers in the results
 local CALIBRE_THUMBNAIL_SIZE = "200x300"
 
--- a library's site as source, from its name, url, kind and search_url (see discover); only Calibre's can be narrowed
+-- a library's site as source, from its name, url, kind and search_url (see discover)
 function OpdsSearch.new(source, library)
     local site = setmetatable({
         NAME = library.name,
         SOURCE = source,
-        SCOPES = library.kind == OpdsSearch.CALIBRE and { "title", "author", "isbn" } or nil,
+        FINDS_ISBNS = library.kind == OpdsSearch.CALIBRE,
         ASKED_FOR_CHOICES = library.kind == OpdsSearch.CALIBRE,
         library = library,
         -- the addresses of later pages of results, by search (see searchKey), as each page links to the next
@@ -112,20 +111,15 @@ local function calibreQuoted(word)
     return '"' .. word:gsub('[\\"]', "\\%0") .. '"'
 end
 
--- the Calibre search for query, narrowed to scope, in the file types and languages chosen (or unknown), or nil
-function OpdsSearch.calibreSearch(query, scope, languages, file_types)
+-- the Calibre search for query, or isbn where it's one, in the file types and languages chosen (or unknown), or nil
+function OpdsSearch.calibreSearch(query, isbn, languages, file_types)
     local search
-    if scope == "isbn" then
-        local isbn = Isbn.digits(query)
-        if not isbn then
-            return nil
-        end
+    if isbn then
         search = string.format('identifiers:"=isbn:%s"', isbn)
     else
-        local field = ({ title = "title:", author = "authors:" })[scope] or ""
         local terms = {}
         for word in query:gmatch("%S+") do
-            table.insert(terms, field .. calibreQuoted(word))
+            table.insert(terms, calibreQuoted(word))
         end
         if #terms == 0 then
             return nil
@@ -156,7 +150,7 @@ end
 
 -- what's searched for, for the address of the page after (see next_urls in new)
 local function searchKey(search, page)
-    return table.concat({ search.query, search.scope or "", tostring(page) }, "\n")
+    return table.concat({ search.query, tostring(page) }, "\n")
 end
 
 -- the search's address from its OpenSearch template (words and first page filled in, the rest empty), or nil
@@ -171,7 +165,7 @@ function OpdsSearch:searchUrl(search)
     end
     local terms
     if self.library.kind == OpdsSearch.CALIBRE then
-        terms = OpdsSearch.calibreSearch(search.query, search.scope, search.languages, search.file_types)
+        terms = OpdsSearch.calibreSearch(search.query, search.isbn, search.languages, search.file_types)
     else
         terms = StringUtil.trim(search.query)
     end

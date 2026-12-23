@@ -58,42 +58,27 @@ describe("LibgenSearch", function()
         end)
 
         -- the boxes ticked for which fields to search, as libgen.li's search page archived on 2026-10-11 has them
-        it("searches the books' titles, authors and series, or the one field the search is narrowed to", function()
-            local function columns(scope)
+        it("searches the books' titles, authors and series, or their ISBNs for one of those", function()
+            local function columns(isbn)
                 local found = {}
-                for column in LibgenSearch.buildParams("dune", 1, {}, scope):gmatch("columns%%5B%%5D=(%a)") do
+                for column in LibgenSearch.buildParams("dune", 1, {}, isbn):gmatch("columns%%5B%%5D=(%a)") do
                     table.insert(found, column)
                 end
                 return found
             end
             assert.are.same({ "t", "a", "s" }, columns(nil))
-            assert.are.same({ "t" }, columns("title"))
-            assert.are.same({ "a" }, columns("author"))
-            assert.are.same({ "i" }, columns("isbn"))
-            assert.are.same({ "title", "author", "isbn" }, LibgenSearch.SCOPES)
+            assert.are.same({ "i" }, columns("9780441172719"))
         end)
 
         -- which found nothing with them
         it("searches for an ISBN without its hyphens or spaces", function()
-            local function searchedFor(query, scope)
-                return LibgenSearch.buildParams(query, 1, {}, scope):match("req=([^&]*)")
-            end
-            assert.are.equal("9780441172719", searchedFor("978-0-441-17271-9", "isbn"))
-            assert.are.equal("080442957X", searchedFor(" 0 8044 2957 x", "isbn"))
-            -- but leaves anything else as it was typed
-            assert.are.equal("dune", searchedFor("dune", "isbn"))
-            assert.are.equal("978-0-441-17271-9", searchedFor("978-0-441-17271-9", "title"))
-        end)
-
-        -- which finds different books
-        it("saves a search that's narrowed down apart from one that isn't", function()
             local book_types = require("settings.settings"):getPreferredBookTypes()
-            web.pages[mirrors[1] .. "/index.php?" .. LibgenSearch.buildParams("dune", 1, book_types, "author")] =
+            web.pages[mirrors[1] .. "/index.php?" .. LibgenSearch.buildParams("", 1, book_types, "9780441172719")] =
                 fixtures.libgenResults({ fixtures.DUNE })
-            assert.are.equal(1, #LibgenSearch:search("dune", 1, "author"))
-            assert.is_true(LibgenSearch:isCached("dune", 1, "author"))
-            assert.is_false(LibgenSearch:isCached("dune", 1))
-            assert.is_truthy(helper.logged("info", '^searching Library Genesis for "dune" by author from page 1, in '))
+            assert.are.equal(1, #LibgenSearch:search("978-0-441-17271-9", 1))
+            assert.is_truthy(
+                helper.logged("info", '^searching Library Genesis for "978%-0%-441%-17271%-9" by ISBN from page 1, in ')
+            )
         end)
 
         it("maps every book type to its Library Genesis topics", function()

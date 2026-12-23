@@ -145,7 +145,7 @@ describe("KindleFetch", function()
 
     -- open the search dialog for the site (Library Genesis unless given) and search for query
     local function search(plugin, query, source)
-        plugin:setupUI(nil, nil, { source or "libgen" })
+        plugin:setupUI(nil, { source or "libgen" })
         plugin.search_box.input_text = query
         andSearch(button(plugin.search_box, "Search").callback)
     end
@@ -309,9 +309,8 @@ describe("KindleFetch", function()
         helper.stub("api.libgensearch", {
             NAME = "Library Genesis",
             HAS_BOOK_TYPES = true,
-            SCOPES = { "title", "author", "isbn" },
-            search = function(_, query, page, scope)
-                table.insert(searches, { query, page, scope })
+            search = function(_, query, page)
+                table.insert(searches, { query, page })
                 table.insert(trap_widgets, require("util.httputil").getTrapWidget() or false)
                 -- books, error, page to carry on from and how many results were read (or a function to run instead)
                 local result = search_results[page] or { {} }
@@ -327,9 +326,8 @@ describe("KindleFetch", function()
         -- which finds the same books, but has no book types
         helper.stub("api.iasearch", {
             NAME = "Internet Archive",
-            SCOPES = { "title", "author", "isbn" },
-            search = function(_, query, page, scope)
-                table.insert(archive_searches, { query, page, scope })
+            search = function(_, query, page)
+                table.insert(archive_searches, { query, page })
                 local result = (site_results.archive or search_results)[page] or { {} }
                 if type(result) == "function" then
                     return result()
@@ -343,8 +341,8 @@ describe("KindleFetch", function()
         helper.stub("api.zlibsearch", {
             NAME = "Z-Library",
             NEEDS_LOGIN = true,
-            search = function(_, query, page, scope)
-                table.insert(zlib_searches, { query, page, scope })
+            search = function(_, query, page)
+                table.insert(zlib_searches, { query, page })
                 local result = (site_results.zlib or search_results)[page] or { {} }
                 if type(result) == "function" then
                     return result()
@@ -358,8 +356,8 @@ describe("KindleFetch", function()
         -- which has neither book types nor ways to narrow a search down, like Z-Library, but needs no account
         helper.stub("api.gutenbergsearch", {
             NAME = "Project Gutenberg",
-            search = function(_, query, page, scope)
-                table.insert(gutenberg_searches, { query, page, scope })
+            search = function(_, query, page)
+                table.insert(gutenberg_searches, { query, page })
                 local result = (site_results.gutenberg or search_results)[page] or { {} }
                 if type(result) == "function" then
                     return result()
@@ -1033,7 +1031,7 @@ describe("KindleFetch", function()
             plugin:setupUI()
             assert.is_true(plugin.search_box.keyboard_shown)
 
-            plugin:searchFor("Jane Austen", "author")
+            plugin:searchFor("Jane Austen")
             assert.is_nil(plugin.search_box.keyboard_shown)
         end)
 
@@ -1049,7 +1047,7 @@ describe("KindleFetch", function()
         it("closes the keyboard to show what's chosen from in the search box", function()
             settings.recent_searches = { "emma" }
             local plugin = openUI()
-            for _, id in ipairs({ "sites", "scope", "recent" }) do
+            for _, id in ipairs({ "sites", "recent" }) do
                 plugin:setupUI()
                 buttonWithId(plugin.search_box, id).callback()
                 assert.is_true(plugin.search_box.keyboard_closed)
@@ -1114,7 +1112,7 @@ describe("KindleFetch", function()
                 settings.recent_searches = { "emma", "dune" }
                 search_results[1] = { { book("Emma") } }
                 local plugin = openUI()
-                plugin:setupUI(nil, nil, { "libgen" })
+                plugin:setupUI(nil, { "libgen" })
                 assert.is_true(button(plugin.search_box, "Recent").enabled)
                 button(plugin.search_box, "Recent").callback()
 
@@ -1132,7 +1130,7 @@ describe("KindleFetch", function()
 
             it("can't be chosen before there are any", function()
                 local plugin = openUI()
-                plugin:setupUI(nil, nil, { "libgen" })
+                plugin:setupUI(nil, { "libgen" })
                 assert.is_false(button(plugin.search_box, "Recent").enabled)
 
                 -- until something has been found from the search box that's open
@@ -1183,7 +1181,7 @@ describe("KindleFetch", function()
         -- e.g. once Z-Library has logged Kindle Fetch out, which can be since the search box was opened
         it("logs in to Z-Library again before searching it", function()
             local plugin = openUI()
-            plugin:setupUI(nil, nil, { "zlib" })
+            plugin:setupUI(nil, { "zlib" })
             zlib_logged_in = false
             plugin.search_box.input_text = "1984"
             andSearch(button(plugin.search_box, "Search").callback)
@@ -2275,8 +2273,8 @@ describe("KindleFetch", function()
             local library_searches = {}
             require("api.multisearch").addSite("library_1", {
                 NAME = "Home library",
-                search = function(_, query, page, scope)
-                    table.insert(library_searches, { query, page, scope })
+                search = function(_, query, page)
+                    table.insert(library_searches, { query, page })
                     return {}, nil, nil, 0
                 end,
                 isCached = function()
@@ -2410,104 +2408,18 @@ describe("KindleFetch", function()
         end)
     end)
 
-    -- e.g. only the books' authors, on the sites that can be
-    describe("narrowing a search down", function()
-        it("searches what's chosen in the search box", function()
-            local plugin = openUI()
-            plugin:setupUI(nil, nil, { "libgen" })
-            local scope = button(plugin.search_box, "Search in: All")
-            assert.are.equal("scope", scope.id)
-
-            scope.callback()
-            local chooser = helper.lastShown()
-            assert.are.equal("✓ All", chooser.buttons[1][1].text)
-            assert.are.equal("Author", chooser.buttons[1][3].text)
-            chooser.buttons[1][3].callback()
-            assert.is_true(helper.wasClosed(chooser))
-            assert.are.equal("Search in: Author", scope.text)
-
-            plugin.search_box.input_text = "herbert"
-            andSearch(button(plugin.search_box, "Search").callback)
-            assert.are.same({ { "herbert", 1, "author" } }, searches)
-        end)
-
-        -- which can't be
-        it("searches everything on Z-Library", function()
-            andSearch(openUI().setupUI, openUI(), "1984", "author", { "zlib" }, true)
-            assert.are.same({ { "1984", 1 } }, zlib_searches)
-        end)
-
-        it("searches the sites chosen next narrowed down as these were, where they can be", function()
-            local plugin = openUI()
-            andSearch(plugin.setupUI, plugin, "herbert", "author", { "libgen" }, true)
-            button({ buttons = helper.lastShown().other_buttons }, "Choose sites…").callback()
-            local dialog = helper.lastShown()
-            button(dialog, "Internet Archive").callback()
-            andSearch(button(dialog, "Search").callback)
-            assert.are.same({ { "herbert", 1, "author" } }, archive_searches)
-            assert.are.equal("Search in: Author", button(plugin.search_box, "Search in: Author").text)
-        end)
-
-        -- rather than that there are none, or blaming the languages chosen
-        it("says so when nothing was found, offering to search everything", function()
-            local plugin = openUI()
-            for scope, said in pairs({
-                title = "^Library Genesis found no books with “herbert” in the title%. Check the spelling",
-                author = "^Library Genesis found no books by “herbert”%. Check the spelling",
-            }) do
-                searches = {}
-                andSearch(plugin.setupUI, plugin, "herbert", scope, { "libgen" }, true)
-                local explanation = helper.lastShown()
-                assert.matches(said, explanation.text)
-                assert.are.same(
-                    { { "Search everything", "Change the search" }, { "Choose sites…" } },
-                    rowsOf(explanation.other_buttons)
-                )
-                andSearch(explanation.other_buttons[1][1].callback)
-                assert.are.same({ { "herbert", 1, scope }, { "herbert", 1 } }, searches)
-                assert.are.equal("Search in: All", buttonWithId(plugin.search_box, "scope").text)
-            end
-        end)
-
-        it("says whether an ISBN that wasn't found is one", function()
-            local plugin = openUI()
-            for isbn, advice in pairs({
-                ["978-0-441-17271-9"] = "Not every book there has its ISBN, so try its title.",
-                ["978-0-441-17271-0"] = "It isn't a valid ISBN, so check its digits.",
-            }) do
-                andSearch(plugin.setupUI, plugin, isbn, "isbn", { "libgen" }, true)
-                local explanation = helper.lastShown()
-                assert.are.equal(
-                    "Library Genesis found no books with the ISBN " .. isbn .. ". " .. advice,
-                    explanation.text
-                )
-                assert.are.same({ { "Change the search" }, { "Choose sites…" } }, rowsOf(explanation.other_buttons))
-            end
-        end)
-
-        -- as when the search before was for an ISBN, and the next for a title
-        it("asks before searching the ISBNs for anything else", function()
-            local plugin = openUI()
-            plugin:setupUI("Don Quixote", "isbn", { "libgen" }, true)
-            local question = helper.lastShown()
-            assert.are.equal("“Don Quixote” isn't an ISBN.", question.text)
-            assert.are.equal("Search everything", question.ok_text)
-            assert.are.equal(0, #searches)
-            andSearch(question.ok_callback)
-            assert.are.same({ { "Don Quixote", 1 } }, searches)
-
-            -- though not where no site ticked can be narrowed down
-            andSearch(plugin.setupUI, plugin, "1984", "isbn", { "zlib" }, true)
-            assert.are.same({ { "1984", 1 } }, zlib_searches)
-        end)
-
-        it("searches the authors' names for more by an author", function()
-            local plugin = openUI()
-            plugin:searchFor("Frank Herbert", "author")
-            assert.are.equal("Search in: Author", buttonWithId(plugin.search_box, "scope").text)
-            andSearch(button(plugin.search_box, "Search").callback)
-            assert.are.same({ { "Frank Herbert", 1, "author" } }, searches)
-        end)
+    it("says whether an ISBN that wasn't found is one", function()
+        local plugin = openUI()
+        for isbn, said in pairs({
+            ["978-0-441-17271-9"] = " with the ISBN 978-0-441-17271-9. "
+                .. "Not every book there has its ISBN, so try its title.",
+            ["978-0-441-17271-0"] = " for “978-0-441-17271-0”. It isn't a valid ISBN, so check its digits.",
+        }) do
+            andSearch(plugin.setupUI, plugin, isbn, { "libgen" }, true)
+            local explanation = helper.lastShown()
+            assert.are.equal("Library Genesis found no books" .. said, explanation.text)
+            assert.are.same({ { "Change the search" }, { "Choose sites…" } }, rowsOf(explanation.other_buttons))
+        end
     end)
 
     describe("searching from books", function()
@@ -2583,7 +2495,6 @@ describe("KindleFetch", function()
                 assert.are.same({ "More by this author" }, texts(row))
                 row[1].callback()
                 assert.are.equal("Frank Herbert", helper.lastShown().input)
-                assert.are.equal("Search in: Author", buttonWithId(helper.lastShown(), "scope").text)
             end)
 
             -- which were all searched for at once, only finding the books they wrote together

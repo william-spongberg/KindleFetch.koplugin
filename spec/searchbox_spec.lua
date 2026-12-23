@@ -4,10 +4,6 @@ describe("SearchBox", function()
     local SearchBox, chosen, offered
 
     -- the button with the id in the box, as it is now
-    local function button(box, id)
-        return box.dialog.button_table:getButtonById(id)
-    end
-
     -- tap a site in the list of them, as its name starts with a tick where it's ticked
     local function tapSite(box, source)
         box:chooseSites()
@@ -20,7 +16,7 @@ describe("SearchBox", function()
         helper.reset()
         helper.state.data_dir = helper.tmpdir("data")
         helper.stub("api.sites", {
-            libgen = { NAME = "Library Genesis", SCOPES = { "title", "author", "isbn" } },
+            libgen = { NAME = "Library Genesis" },
             gutenberg = { NAME = "Project Gutenberg" },
         })
         offered, chosen = { "libgen", "gutenberg" }, { "libgen" }
@@ -65,30 +61,28 @@ describe("SearchBox", function()
             return ids
         end
 
-        it("has Sites and Search in on rows of their own where there's room", function()
-            helper.state.above_keyboard = 250
+        it("is as KOReader has it where there's room", function()
+            helper.state.above_keyboard = 200
             local box = SearchBox.new({}, "herbert")
-            assert.are.same({ { "sites" }, { "scope" }, { "close", "recent", "Search" } }, rows(box))
+            assert.are.same({ { "sites" }, { "close", "recent", "Search" } }, rows(box))
             assert.is_nil(box.dialog.condensed)
         end)
 
-        it("has them side by side where there isn't", function()
-            helper.state.above_keyboard = 249
+        it("has less space between its rows where there isn't", function()
+            helper.state.above_keyboard = 199
             local box = SearchBox.new({}, "herbert")
-            assert.are.same({ { "sites", "scope" }, { "close", "recent", "Search" } }, rows(box))
             assert.is_true(box.dialog.condensed)
             assert.are.equal("herbert", box.dialog.input)
         end)
     end)
 
     describe("as the screen changes size", function()
-        it("is laid out for it, keeping what's typed, its keyboard and what was chosen", function()
+        it("is laid out for it, keeping what's typed and its keyboard", function()
             local box = SearchBox.new({}, "her")
             local dialog = box.dialog
             box:show()
             dialog:onShowKeyboard()
             dialog.input_text, dialog.width = "herbert", 480
-            box.scope = "author"
             local laid_out = 0
             local init = dialog.init
             function dialog:init()
@@ -98,18 +92,16 @@ describe("SearchBox", function()
             end
 
             -- (the keyboard leaving less room, as when a phone is turned)
-            helper.state.above_keyboard = 200
+            helper.state.above_keyboard = 199
             dialog:onScreenResize()
             assert.are.equal(2, laid_out)
             assert.are.equal(dialog, box.dialog)
             assert.is_nil(dialog.width)
             assert.are.equal("herbert", dialog.input)
-            assert.are.equal("Search in: Author", button(box, "scope").text)
-            assert.are.equal(2, #dialog.buttons)
+            assert.is_true(dialog.condensed)
 
             helper.state.above_keyboard = 400
             dialog:onScreenResize()
-            assert.are.equal(3, #dialog.buttons)
             assert.is_nil(dialog.condensed)
         end)
     end)
@@ -117,9 +109,9 @@ describe("SearchBox", function()
     -- which landed beside the box, closing it with what was typed in it
     it("ignores a second tap on what closes a list over it", function()
         require("ui/widget/buttondialog").handleEvent = function(self)
-            self.buttons[1][3].callback()
+            require("ui/uimanager"):close(self)
         end
-        SearchBox.new({}, "herbert"):chooseScope()
+        SearchBox.new({}, "herbert"):chooseSites()
         helper.lastShown():handleEvent({ handler = "onGesture" })
         assert.are.equal(0.3, helper.state.input_inhibited)
     end)
@@ -133,51 +125,12 @@ describe("SearchBox", function()
         }, "herbert")
         helper.state.refreshes = {}
         tapSite(box, "gutenberg")
-        box:chooseScope()
-        helper.lastShown().buttons[1][3].callback()
 
         local list, frame = { "ui", helper.lastShown().movable.dimen }, { "ui", box.dialog.dialog_frame.dimen }
-        assert.are.equal(3, #helper.state.refreshes)
-        for i, expected in ipairs({ frame, list, frame }) do
+        assert.are.equal(2, #helper.state.refreshes)
+        for i, expected in ipairs({ frame, list }) do
             assert.are.equal(expected[1], helper.state.refreshes[i][1])
             assert.are.equal(expected[2].w, helper.state.refreshes[i][2].w)
         end
-    end)
-
-    -- which did nothing there, without saying so
-    describe("Search in", function()
-        local plugin
-
-        before_each(function()
-            plugin = {
-                needsLogin = function()
-                    return false
-                end,
-            }
-        end)
-
-        it("is greyed out while only sites that can't be narrowed down are ticked", function()
-            local box = SearchBox.new(plugin, "dune", nil, { "gutenberg" })
-            assert.is_false(button(box, "scope").enabled)
-
-            tapSite(box, "libgen")
-            assert.is_true(button(box, "scope").enabled)
-        end)
-
-        it("remembers what was chosen for when one that can be is ticked again", function()
-            local box = SearchBox.new(plugin, "herbert", "author")
-            assert.are.equal("Search in: Author", button(box, "scope").text)
-            assert.is_true(button(box, "scope").enabled)
-
-            tapSite(box, "gutenberg")
-            assert.are.equal("Search in: Author", button(box, "scope").text)
-            tapSite(box, "libgen")
-            assert.are.equal("Search in: All", button(box, "scope").text)
-            assert.is_false(button(box, "scope").enabled)
-
-            tapSite(box, "libgen")
-            assert.are.equal("Search in: Author", button(box, "scope").text)
-            assert.are.equal("author", box.scope)
-        end)
     end)
 end)
