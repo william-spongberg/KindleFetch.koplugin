@@ -593,13 +593,18 @@ function SettingsPage:tickSeveral(title, choices, ticked, save, none_text, on_cl
             end
         end
 
+        local changed = #result ~= #ticked
+        for __, code in ipairs(ticked) do
+            changed = changed or not selected[code]
+        end
+
         local refused = false
         if #result == 0 then
             NotifyUtil.info(none_text)
             if not going_home then
                 return
             end
-        else
+        elseif changed then
             refused = save(result) == false
             if refused and not going_home then
                 -- what's ticked can't be saved, as save has said
@@ -609,10 +614,6 @@ function SettingsPage:tickSeveral(title, choices, ticked, save, none_text, on_cl
         UIManager:close(menu)
         this:refresh()
         if on_closed then
-            local changed = #result ~= #ticked
-            for __, code in ipairs(ticked) do
-                changed = changed or not selected[code]
-            end
             on_closed(changed and #result > 0 and not refused)
         end
     end)

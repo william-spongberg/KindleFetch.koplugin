@@ -704,6 +704,15 @@ describe("SettingsPage", function()
             assert.are.same({ true }, closes)
         end)
 
+        -- as when every book has been downloaded, with those hidden, which couldn't be closed
+        it("closes without saving where nothing was changed", function()
+            local list = tickSites()
+            list.onClose()
+            assert.are.same({}, saves)
+            assert.is_true(helper.wasClosed(list))
+            assert.are.same({ false }, closes)
+        end)
+
         -- which KOReader's Home key closes, then sends Home on again until what's on top has changed
         it("closes, as it was, where KOReader's Home key closes it and what's ticked can't be saved", function()
             local Menu = require("ui/widget/menu")
