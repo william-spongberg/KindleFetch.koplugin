@@ -1,6 +1,5 @@
 local Screen = require("device").screen
 local ScreenSize = require("ui.screensize")
-local Guard = require("util.guard")
 
 -- what Kindle Fetch's menus have in common: the settings, their lists and the results each fill the screen, and are
 -- listed again in place as what's in them changes
@@ -50,7 +49,7 @@ function FullScreenMenu.new(MenuClass, options)
     end
     -- laid out for the screen's new size, as in Android's split screen, on the page with what was at this one's top
     local top_item, turned_to
-    menu.onScreenResize = Guard.wrap("laying a menu out for the screen's new size", function(self)
+    ScreenSize.onResize(menu, "laying a menu out for the screen's new size", function(self)
         local page = self.page
         -- (or before the last time, where no other page was turned to since, so that turning back undoes it)
         if page ~= turned_to then
@@ -63,7 +62,7 @@ function FullScreenMenu.new(MenuClass, options)
         -- (older versions of KOReader have as many to a page whatever its size)
         turned_to = self.getPageNumber and self:getPageNumber(top_item) or page
         self:onGotoPage(turned_to)
-    end, Guard.quiet)
+    end)
     ScreenSize.turnWith(menu)
     return menu
 end

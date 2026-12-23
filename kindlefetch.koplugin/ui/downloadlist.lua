@@ -32,9 +32,9 @@ function DownloadList.show(on_read, on_failed)
         title_align = "center",
         buttons = self:buildButtons(),
     }
-    self.dialog.onScreenResize = Guard.wrap("laying the downloads out for the screen's new size", function()
+    ScreenSize.onResize(self.dialog, "laying the downloads out for the screen's new size", function()
         self:layOutAgain(self.books)
-    end, Guard.quiet)
+    end)
     ScreenSize.turnWith(self.dialog)
     SecondTap.show(self.dialog)
     open_dialog = self.dialog

@@ -90,11 +90,10 @@ describe("ScreenSize", function()
             end
             helper.stub("apps/filemanager/filemanager", { instance = turn("files") })
             helper.stub("apps/reader/readerui", { instance = { view = turn("book") } })
-            window = {
-                onScreenResize = function()
-                    resized = resized + 1
-                end,
-            }
+            window = {}
+            ScreenSize.onResize(window, "laying it out", function()
+                resized = resized + 1
+            end)
             ScreenSize.turnWith(window)
             require("ui/uimanager"):show(window)
         end)
@@ -104,15 +103,23 @@ describe("ScreenSize", function()
             local UIManager = require("ui/uimanager")
             local laid_out = {}
             local function shown(name)
-                return {
+                -- (as KOReader's own are, by what all of their kind do)
+                local Window = {
                     onScreenResize = function(_, size)
                         table.insert(laid_out, { name, size.w })
                     end,
                 }
+                return setmetatable({}, { __index = Window })
             end
             local reader = require("apps/reader/readerui").instance
             reader.onScreenResize = shown("book").onScreenResize
-            for i, widget in ipairs({ reader, {}, shown("results") }) do
+            -- as another plugin has its own way, e.g. ZenOS's home screen, which closed what was over it
+            local home = {
+                onScreenResize = function()
+                    error("not the home screen")
+                end,
+            }
+            for i, widget in ipairs({ reader, {}, home, shown("results") }) do
                 table.insert(UIManager._window_stack, i, { widget = widget })
             end
             assert.is_true(window:onSetRotationMode(1))
@@ -128,6 +135,27 @@ describe("ScreenSize", function()
             require("apps/reader/readerui").instance = nil
             assert.is_true(window:onSetRotationMode(3))
             assert.are.same({ "files", 3 }, turned)
+        end)
+
+        -- as SimpleUI closes its home screen and opens it again, which hid the results
+        it("stays in front of a home screen that opens again", function()
+            local stack = require("ui/uimanager")._window_stack
+            local files = require("apps/filemanager/filemanager").instance
+            local home, message, results = { covers_fullscreen = true }, {}, { covers_fullscreen = true }
+            require("apps/reader/readerui").instance = nil
+            table.insert(stack, 1, { widget = files })
+            table.insert(stack, 2, { widget = results })
+            files.onSetRotationMode = function()
+                table.insert(stack, { widget = home })
+                table.insert(stack, { widget = message })
+            end
+            window:onSetRotationMode(1)
+            -- and stays where it is from then on, with nothing else moved
+            helper.runScheduled()
+            assert.are.equal(5, #stack)
+            for i, widget in ipairs({ files, home, results, window, message }) do
+                assert.are.equal(widget, stack[i].widget)
+            end
         end)
 
         it("does nothing where it's that way up already", function()

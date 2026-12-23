@@ -16,7 +16,6 @@ local Geom = require("ui/geometry")
 local Screen = Device.screen
 local UIManager = require("ui/uimanager")
 local BD = require("ui/bidi")
-local Guard = require("util.guard")
 local SecondTap = require("ui.secondtap")
 local ScreenSize = require("ui.screensize")
 local _ = require("gettext")
@@ -164,14 +163,14 @@ function DownloadProgress:build()
         return true
     end
     -- laid out for the screen's new size, as in Android's split screen, in the window that's open
-    self.container.onScreenResize = Guard.wrap("laying the progress out for the screen's new size", function()
+    ScreenSize.onResize(self.container, "laying the progress out for the screen's new size", function()
         local container = progress.container
         progress:build()
         container.dimen, container.layout = progress.container.dimen, progress.container.layout
         container[1] = progress.container[1]
         progress.container = container
         UIManager:setDirty("all", "ui")
-    end, Guard.quiet)
+    end)
     ScreenSize.turnWith(self.container)
 end
 

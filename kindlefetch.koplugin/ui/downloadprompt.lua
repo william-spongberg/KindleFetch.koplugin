@@ -31,6 +31,7 @@ local StringUtil = require("util.stringutil")
 local KindleFetchSettings = require("settings.settings")
 local CoverCache = require("cache.covercache")
 local CoverPlaceholder = require("ui.coverplaceholder")
+local ScreenSize = require("ui.screensize")
 local Guard = require("util.guard")
 local SecondTap = require("ui.secondtap")
 local T = require("ffi/util").template
@@ -109,14 +110,14 @@ function DownloadPrompt.new(book, filepath, on_download, on_read)
         end
     end, Guard.quiet)
     -- laid out for the screen's new size, as in Android's split screen, along with the cover over it
-    self.outer_container.onScreenResize = Guard.wrap("laying the prompt out for the screen's new size", function()
+    ScreenSize.onResize(self.outer_container, "laying the prompt out for the screen's new size", function()
         parent_ref:build()
         if parent_ref.fullscreen_cover_shown then
             parent_ref:closeFullscreenCover()
             parent_ref:showFullscreenCover()
         end
         UIManager:setDirty("all", "ui")
-    end, Guard.quiet)
+    end)
 
     self:build()
     return self
