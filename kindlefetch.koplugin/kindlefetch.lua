@@ -1245,8 +1245,16 @@ function KindleFetch:bookButtons(filepath, close)
     return row
 end
 
--- say why a book didn't download to folder, offering what fixes it, then downloading it there again (see ErrorFixes)
+-- say why a book didn't download to folder, offering what fixes it, then downloading it there again (see ErrorFixes),
+-- or ask which of the several books in it to download there
 function KindleFetch:sayFailedDownload(book, err, folder)
+    if err == Errors.SEVERAL_BOOKS then
+        BookChooser.show(book, function(chosen)
+            Downloader:forgetFailed(book.id)
+            self:downloadBook(chosen, folder)
+        end)
+        return
+    end
     ErrorFixes.show(err and T(_("Download failed: %1"), err) or _("Download failed"), err, function()
         self:downloadBook(book, folder)
     end)
@@ -1305,10 +1313,9 @@ function KindleFetch:downloadBook(book, folder)
         else
             -- to try again in the folder that was chosen
             local chosen_folder = saved_filepath and saved_filepath:match("^(.*)/") or folder
-            if err == Errors.SEVERAL_BOOKS then
-                BookChooser.show(book, function(chosen)
-                    self:downloadBook(chosen, chosen_folder)
-                end)
+            local has_several = err == Errors.SEVERAL_BOOKS
+            if has_several and not hidden then
+                self:sayFailedDownload(book, err, chosen_folder)
                 return
             end
             LogUtil.warn("download failed for", book.title, err)
@@ -1316,7 +1323,10 @@ function KindleFetch:downloadBook(book, folder)
             -- and why it failed is said once it's chosen in Downloads, as a message would take the next tap, and there
             -- can be one for each of many books
             if hidden then
-                say(_("Couldn't download “%1”"))
+                say(
+                    has_several and _("Choose which book in “%1” to download, in Downloads")
+                        or _("Couldn't download “%1”")
+                )
                 return
             end
             self:sayFailedDownload(book, err, chosen_folder)

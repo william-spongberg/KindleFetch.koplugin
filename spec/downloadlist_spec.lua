@@ -165,6 +165,16 @@ describe("DownloadList", function()
         assert.are.same({ { "Emma", "/books/Emma.epub" } }, read)
     end)
 
+    -- e.g. each volume of a set, looked up while the download was hidden
+    it("says that which of several books in one to download is still to be chosen", function()
+        table.insert(
+            finished,
+            { id = "emma", title = "Emma", failed = true, err = require("util.errors").SEVERAL_BOOKS, book = "emma" }
+        )
+        open()
+        assert.are.same({ "Emma · Choose which" }, listed())
+    end)
+
     it("keeps a book that failed, to say why and try it again", function()
         downloading("Emma", "45% · 0.5 / 1.1 MB")
         downloading("Dune", "5% · 0.1 / 1.1 MB")

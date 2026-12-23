@@ -84,9 +84,7 @@ function Downloader:track(id, download)
     downloads_started = downloads_started + 1
     download.order = downloads_started
     self.active_downloads[id] = download
-    self:_forgetFinished(function(finished)
-        return finished.failed and finished.id == id
-    end)
+    self:forgetFailed(id)
     self:updateAwake()
 end
 
@@ -453,9 +451,7 @@ end
 -- remember a book that failed to download to folder with err, until it's tried again, as it can be from Downloads, or
 -- KOReader is closed
 function Downloader:addFailed(book, err, folder)
-    self:_forgetFinished(function(finished)
-        return finished.failed and finished.id == book.id
-    end)
+    self:forgetFailed(book.id)
     table.insert(self.finished_downloads, 1, {
         id = book.id,
         title = book.display_title or book.title,
@@ -464,6 +460,13 @@ function Downloader:addFailed(book, err, folder)
         book = book,
         folder = folder,
     })
+end
+
+-- forget that a book failed to download, if it did
+function Downloader:forgetFailed(id)
+    self:_forgetFinished(function(finished)
+        return finished.failed and finished.id == id
+    end)
 end
 
 -- the books that have downloaded, but for those deleted or moved since, and those that failed, the last first

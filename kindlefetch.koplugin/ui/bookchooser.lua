@@ -1,5 +1,6 @@
 local Menu = require("ui/widget/menu")
 local UIManager = require("ui/uimanager")
+local SecondTap = require("ui.secondtap")
 local Sites = require("api.sites")
 local FullScreenMenu = require("ui.fullscreenmenu")
 local T = require("ffi/util").template
@@ -27,6 +28,8 @@ function BookChooser.show(book, on_chosen)
         item_table = items,
     })
     UIManager:show(menu)
+    -- (as it opens by itself once they're looked up, where something else may be being tapped)
+    SecondTap.ignore()
 end
 
 return BookChooser

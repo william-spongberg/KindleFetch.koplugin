@@ -429,6 +429,13 @@ describe("KindleFetch", function()
                     { id = finished_book.id, title = finished_book.title, filepath = filepath }
                 )
             end,
+            forgetFailed = function(_, id)
+                for i = #finished_downloads, 1, -1 do
+                    if finished_downloads[i].failed and finished_downloads[i].id == id then
+                        table.remove(finished_downloads, i)
+                    end
+                end
+            end,
             addFailed = function(_, failed_book, err, folder)
                 table.insert(finished_downloads, {
                     id = failed_book.id,
@@ -3656,24 +3663,49 @@ describe("KindleFetch", function()
             assert.are.equal("/mnt/us/novels/Dune (1).epub", downloads[2].filepath)
         end)
 
-        -- e.g. each volume of a set on Internet Archive
-        it("asks which of several books in one to download", function()
-            local set = book("Dune")
-            set.source = "archive"
-            local volumes = { book("Dune Vol 1"), book("Dune Vol 2") }
-            require("api.sites").archive.booksIn = function(found)
-                return found == set and volumes
-            end
-            plugin:downloadBook(set)
-            downloads[1].callback(false, require("util.errors").SEVERAL_BOOKS, "/mnt/us/novels/Dune.epub")
+        describe("a set on Internet Archive, e.g. of volumes", function()
+            local SEVERAL_BOOKS, set, volumes
 
-            local menu = helper.lastShown()
-            assert.are.equal("Choose one of these 2 to download", menu.title)
-            assert.are.equal("Dune Vol 2", menu.item_table[2].text)
-            menu.item_table[2].callback()
-            assert.is_true(helper.wasClosed(menu))
-            assert.are.equal(volumes[2], downloads[2].book)
-            assert.are.equal("/mnt/us/novels/Dune Vol 2.epub", downloads[2].filepath)
+            before_each(function()
+                SEVERAL_BOOKS = require("util.errors").SEVERAL_BOOKS
+                set, volumes = book("Dune"), { book("Dune Vol 1"), book("Dune Vol 2") }
+                set.source = "archive"
+                require("api.sites").archive.booksIn = function(found)
+                    return found == set and volumes
+                end
+                plugin:downloadBook(set)
+            end)
+
+            local function chooseSecond()
+                local menu = helper.lastShown()
+                assert.are.equal("Choose one of these 2 to download", menu.title)
+                assert.are.equal("Dune Vol 2", menu.item_table[2].text)
+                menu.item_table[2].callback()
+                assert.is_true(helper.wasClosed(menu))
+                assert.are.equal(volumes[2], downloads[2].book)
+                assert.are.equal("/mnt/us/novels/Dune Vol 2.epub", downloads[2].filepath)
+            end
+
+            it("asks which to download", function()
+                downloads[1].callback(false, SEVERAL_BOOKS, "/mnt/us/novels/Dune.epub")
+                assert.are.equal(0.3, helper.state.input_inhibited)
+                chooseSecond()
+            end)
+
+            -- as the list opened over the book being read, where the next tap to turn the page chose from it
+            it("asks from Downloads where it was hidden", function()
+                local shown = #helper.state.shown
+                downloads[1].callback(false, SEVERAL_BOOKS, "/mnt/us/novels/Dune.epub", true)
+                assert.are.equal(shown, #helper.state.shown)
+                assert.are.equal("Choose which book in “Dune” to download, in Downloads", helper.lastNotification())
+
+                plugin:showDownloads()
+                local dialog = helper.lastShown()
+                assert.are.same({ { "Dune · Choose which" } }, rowsOf(dialog.buttons))
+                dialog.buttons[1][1].callback()
+                chooseSecond()
+                assert.are.equal(0, #finished_downloads)
+            end)
         end)
 
         -- rather than its link being looked up, only for Z-Library to say so

@@ -4,6 +4,7 @@ local BD = require("ui/bidi")
 local Downloader = require("api.downloader")
 local SecondTap = require("ui.secondtap")
 local ScreenSize = require("ui.screensize")
+local Errors = require("util.errors")
 local Guard = require("util.guard")
 local StringUtil = require("util.stringutil")
 local _ = require("gettext")
@@ -90,7 +91,9 @@ end
 
 -- a book's title, then how far along it is, or what it's doing when that isn't known, or it isn't getting further
 function DownloadList:textOf(book)
-    local progress = book.failed and _("Failed") or _("Downloaded")
+    local progress = book.err == Errors.SEVERAL_BOOKS and _("Choose which")
+        or book.failed and _("Failed")
+        or _("Downloaded")
     if book.widget then
         -- (which starts with how the last mirror tried went, on a line of its own)
         local status = book.widget.status_text:match("[^\n]*$")
