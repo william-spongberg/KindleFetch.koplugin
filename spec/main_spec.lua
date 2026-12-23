@@ -3550,6 +3550,8 @@ describe("KindleFetch", function()
             selectBook("Dune")
             downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
             assert.are.equal(1, refreshes)
+            -- with its own cover, rather than that of a book it was downloaded over
+            assert.are.equal("InvalidateMetadataCache", helper.state.broadcasts[#helper.state.broadcasts])
         end)
 
         it("offers what KOReader's file browser has for the book, beneath the question's answers", function()

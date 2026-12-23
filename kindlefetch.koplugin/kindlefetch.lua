@@ -4,6 +4,7 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local ButtonDialog = require("ui/widget/buttondialog")
 local ConfirmBox = require("ui/widget/confirmbox")
 local Device = require("device")
+local Event = require("ui/event")
 local UIManager = require("ui/uimanager")
 local BD = require("ui/bidi")
 local KindleFetchSettings = require("settings.settings")
@@ -1366,6 +1367,8 @@ function KindleFetch:downloadBook(book, folder)
             -- and listed in the file browser, which didn't show it until it was left and gone back to
             local FileManager = require("apps/filemanager/filemanager")
             if FileManager.instance then
+                -- (with its own cover and title, rather than those of a book it was downloaded over)
+                UIManager:broadcastEvent(Event:new("InvalidateMetadataCache", saved_filepath))
                 FileManager.instance:onRefresh()
             end
             -- just saying so where its progress was hidden, as something else is being done, e.g. reading another book
