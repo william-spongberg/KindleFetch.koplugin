@@ -3461,6 +3461,22 @@ describe("KindleFetch", function()
             assert.is_true(helper.wasClosed(plugin.search_box))
         end)
 
+        -- which looked as if nothing had happened
+        it("shows it from behind a list the search was made from, e.g. KOReader's history", function()
+            local UIManager = require("ui/uimanager")
+            local history = { name = "history" }
+            UIManager:show(FileManager.instance)
+            UIManager:show(history)
+            search_results[2] = { { book("Dune") } }
+            search(plugin, "herbert")
+            selectBook("Dune")
+            downloads[1].callback(true, nil, "/mnt/us/books/Dune.epub")
+            helper.tick()
+            button(helper.lastShown(), "Show folder").callback()
+            assert.is_true(helper.wasClosed(history))
+            assert.is_false(helper.wasClosed(FileManager.instance))
+        end)
+
         -- rather than that it found no books, as if these results were still open
         it("says why the next search failed, once the folder has been shown", function()
             selectBook("Dune")

@@ -1225,8 +1225,9 @@ function KindleFetch:bookButtons(filepath, close)
             row,
             filemanagerutil.genShowFolderButton(filepath, function()
                 close()
-                -- which would otherwise hide the folder
+                -- which would otherwise hide the folder, as would e.g. History, searched for more by an author from
                 self:closeSearch()
+                closeAllOver(ui)
             end)
         )
     end
