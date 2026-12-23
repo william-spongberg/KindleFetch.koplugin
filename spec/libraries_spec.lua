@@ -111,6 +111,25 @@ describe("Libraries", function()
         assert.are.equal("My Books", Libraries.find(library.id).name)
     end)
 
+    -- which failed for good, once e.g. its password had been put right in the middle of a search
+    it("keeps the next pages of a library's results when it's changed, but not once it's at another address", function()
+        local library = Libraries.add(CALIBRE)
+        local source = Libraries.source(library)
+        Sites[source].next_urls["emma\n2"] = "http://nas:8080/opds/search/emma?offset=50"
+        library.password = "secret"
+        Libraries.update(library)
+        assert.are.equal(
+            "http://nas:8080/opds/search/emma?offset=50",
+            Sites[source]:searchUrl({ query = "emma", page = 2 })
+        )
+
+        library.url = "http://nas2:8080/opds"
+        Libraries.update(library)
+        local url, err = Sites[source]:searchUrl({ query = "emma", page = 2 })
+        assert.is_nil(url)
+        assert.are.equal("the library has changed since, so search again", err)
+    end)
+
     it("removes a library, which is no longer offered, logged into, or ticked", function()
         local library = Libraries.add(CALIBRE, { username = "will", password = "secret" })
         local other = Libraries.add(CALIBRE_WEB)

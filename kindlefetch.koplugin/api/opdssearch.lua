@@ -166,7 +166,7 @@ function OpdsSearch:searchUrl(search)
         local url = self.next_urls[searchKey(search, search.page)]
         if not url then
             LogUtil.warn("there's no address for page", search.page, "of", self.NAME .. "'s results")
-            return nil, Errors.UNEXPECTED
+            return nil, Errors.LIBRARY_CHANGED
         end
         return url
     end

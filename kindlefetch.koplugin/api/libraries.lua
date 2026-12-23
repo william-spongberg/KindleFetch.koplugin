@@ -2,6 +2,7 @@ local UIManager = require("ui/uimanager")
 local Event = require("ui/event")
 local KindleFetchSettings = require("settings.settings")
 local MultiSearch = require("api.multisearch")
+local Sites = require("api.sites")
 local OpdsSearch = require("api.opdssearch")
 local LibrarySites = require("util.librarysites")
 local LogUtil = require("util.logutil")
@@ -30,7 +31,8 @@ local function signature(library)
     }, "\n")
 end
 
--- offer the libraries in the settings, not those removed, keeping an unchanged one's site, with the pages it linked to
+-- offer the libraries in the settings, not those removed, keeping an unchanged one's site, and the pages it linked to
+-- while it's at the same address
 function Libraries.register()
     LibrarySites.clear()
     local current = {}
@@ -42,7 +44,11 @@ function Libraries.register()
         local source = Libraries.source(library)
         current[source] = signature(library)
         if registered[source] ~= current[source] then
-            MultiSearch.addSite(source, OpdsSearch.new(source, library))
+            local site, before = OpdsSearch.new(source, library), Sites[source]
+            if before and before.library and before.library.url == library.url then
+                site.next_urls = before.next_urls
+            end
+            MultiSearch.addSite(source, site)
         end
     end
     for source in pairs(registered) do

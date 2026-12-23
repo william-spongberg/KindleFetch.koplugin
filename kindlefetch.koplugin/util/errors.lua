@@ -119,6 +119,8 @@ define(
     _("the library can't be reached. Check it's running, and that this device is on its network"),
     "try_again"
 )
+-- a library's next page of results, which was linked to from where the library was before
+define("LIBRARY_CHANGED", _("the library has changed since, so search again"), "nothing")
 -- a library, e.g. Kavita, Komga or COPS, answers a search with what's to be opened to get to its books, not with them
 define(
     "LIBRARY_SERIES",
