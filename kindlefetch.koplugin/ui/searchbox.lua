@@ -247,8 +247,9 @@ end
 
 -- tick the sites searched from now on, or by this box where it was given some (Z-Library only once logged into, logging
 -- in on ticking), keeping at least one
--- on_search, if given, is called by a Search button beneath them, where there's a search to do again
-function SearchBox:chooseSites(on_search)
+-- on_search, if given, is called by a Search button beneath them, where there's a search to do again, and the sites
+-- ticked before (or given as such) are ticked again where it isn't tapped
+function SearchBox:chooseSites(on_search, before)
     local box = self
     local dialog
     local function shownTicked(source)
@@ -261,6 +262,20 @@ function SearchBox:chooseSites(on_search)
         end
         return text
     end
+    -- from now on, unless they're only for this box
+    local function keep()
+        LogUtil.info("searching", table.concat(box.sources, ", "), box.keeps_sources and "from now on" or "for now")
+        if box.keeps_sources then
+            local saved, err = KindleFetchSettings:setSearchSources(box.sources)
+            if not saved then
+                NotifyUtil.error(err)
+            end
+        end
+    end
+    local function putBack()
+        box.sources = before
+        box:updateSitesButton()
+    end
     local function tick(source, ticked)
         local sources = {}
         for __, site in ipairs(MultiSearch.sources()) do
@@ -269,17 +284,14 @@ function SearchBox:chooseSites(on_search)
             end
         end
         box.sources = sources
-        LogUtil.info("searching", table.concat(sources, ", "), box.keeps_sources and "from now on" or "for now")
-        if box.keeps_sources then
-            local saved, err = KindleFetchSettings:setSearchSources(sources)
-            if not saved then
-                NotifyUtil.error(err)
-            end
+        if not on_search then
+            keep()
         end
         box:updateSitesButton()
     end
 
     self:updateSites()
+    before = before or self.sources
     local rows = {}
     for __, source in ipairs(self.offered) do
         table.insert(rows, {
@@ -292,16 +304,21 @@ function SearchBox:chooseSites(on_search)
                         NotifyUtil.info(_("Choose at least one site to search"))
                         return
                     end
+                    local ticked_by_now = box.sources
                     if
                         not ticked
                         and box.plugin:needsLogin(source, function()
+                            box.sources = ticked_by_now
                             tick(source, true)
                             if on_search then
-                                box:chooseSites(on_search)
+                                box:chooseSites(on_search, before)
                             end
                         end)
                     then
                         UIManager:close(dialog)
+                        if on_search then
+                            putBack()
+                        end
                         return
                     end
                     tick(source, not ticked)
@@ -321,6 +338,7 @@ function SearchBox:chooseSites(on_search)
                 id = "close",
                 callback = function()
                     UIManager:close(dialog)
+                    putBack()
                 end,
             },
             {
@@ -332,6 +350,7 @@ function SearchBox:chooseSites(on_search)
                         return
                     end
                     UIManager:close(dialog)
+                    keep()
                     on_search()
                 end,
             },
@@ -341,6 +360,8 @@ function SearchBox:chooseSites(on_search)
         title = _("Sites"),
         title_align = "center",
         buttons = rows,
+        -- on Back or a tap beside it
+        tap_close_callback = on_search and putBack or nil,
     }
     self:showList(dialog)
 end

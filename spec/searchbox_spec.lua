@@ -122,6 +122,60 @@ describe("SearchBox", function()
         assert.are.same({ "libgen", "gutenberg" }, chosen)
     end)
 
+    -- which looked cancelled, but the next search was of those ticked
+    describe("choosing sites to search again", function()
+        local box, list, searched
+
+        before_each(function()
+            searched = 0
+            box = SearchBox.new({
+                needsLogin = function(_, source, on_logged_in)
+                    if source == "zlib" then
+                        list.logged_in = on_logged_in
+                        return true
+                    end
+                    return false
+                end,
+            }, "dune")
+            offered = { "zlib", "libgen", "gutenberg" }
+            package.loaded["api.sites"].zlib = { NAME = "Z-Library" }
+            box:chooseSites(function()
+                searched = searched + 1
+            end)
+            list = helper.lastShown()
+            list.buttontable:getButtonById("gutenberg").callback()
+            assert.are.same({ "libgen", "gutenberg" }, box.sources)
+        end)
+
+        it("keeps them once searched", function()
+            assert.are.same({ "libgen" }, chosen)
+            list.buttons[#list.buttons][2].callback()
+            assert.are.equal(1, searched)
+            assert.are.same({ "libgen", "gutenberg" }, chosen)
+        end)
+
+        it("ticks those before again on Cancel, Back or a tap beside the list", function()
+            for _, close in ipairs({ list.buttons[#list.buttons][1].callback, list.tap_close_callback }) do
+                box.sources = { "gutenberg" }
+                close()
+                assert.are.same({ "libgen" }, box.sources)
+                assert.are.same({ "libgen" }, chosen)
+            end
+            assert.are.equal(0, searched)
+        end)
+
+        it("does so after logging in to one too, and while that's given up on", function()
+            list.buttontable:getButtonById("zlib").callback()
+            assert.are.same({ "libgen" }, box.sources)
+            list.logged_in()
+            assert.are.same({ "zlib", "libgen", "gutenberg" }, box.sources)
+            list = helper.lastShown()
+            list.tap_close_callback()
+            assert.are.same({ "libgen" }, box.sources)
+            assert.are.same({ "libgen" }, chosen)
+        end)
+    end)
+
     -- which landed beside the box, closing it with what was typed in it
     it("ignores a second tap on what closes a list over it", function()
         require("ui/widget/buttondialog").handleEvent = function(self)
