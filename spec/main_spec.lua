@@ -2055,6 +2055,18 @@ describe("KindleFetch", function()
                 answer({ book("Emma") }, nil, 2)
                 assert.are.same({ "Dune", "Dune Messiah", "Emma", "Load more" }, itemTexts(menu))
             end)
+
+            it("leaves it to Load more where another search is made, and finds nothing", function()
+                plugin:changeChoices(require("settings.settingspage").changeLanguages)
+                site_results.zlib = { { {}, nil, nil, 0 } }
+                search_results[1] = { {}, nil, nil, 0 }
+                require("api.sites").archive.search = function()
+                    return {}, nil, nil, 0
+                end
+                andSearch(choosers[1].on_closed, true)
+                assert.is_false(helper.wasClosed(menus[1]))
+                assert.are.same({ "Dune", "Library Genesis couldn't be searched", "Load more" }, itemTexts(menus[1]))
+            end)
         end)
 
         it("lists a site that failed loading more after the books, leaving it out of the next", function()

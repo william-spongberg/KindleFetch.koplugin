@@ -587,8 +587,9 @@ function KindleFetch:searchFrom(query, pages, offline_pages)
     for __, source in ipairs(offline_sources) do
         table.insert(all_sources, source)
     end
+    -- (self.session once it has books, as the results before stay open until then, see addBooks)
     local session = SearchSession.new(query, all_sources)
-    self.session = session
+    self.query = query
     -- failures before books showed, results read finding none, sites lacking the file types chosen, and if called off
     local failures, results_read, no_file_types = {}, 0, {}
     for __, source in ipairs(offline_sources) do
@@ -696,10 +697,12 @@ function KindleFetch:explainFailed(source)
     )
 end
 
--- add the books a site has found to the session's, showing them once they're the first
+-- add the books a site has found to the session's, showing them once they're the first, in place of any results before
 function KindleFetch:addBooks(session, books)
     if session:addBooks(books) then
         self:closeWaitingMessage()
+        self:closeResults()
+        self.session = session
         self:rememberSearch(session.query)
         self:showBooks(session)
     elseif self.results_view then
@@ -813,6 +816,7 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
             {
                 text = _("Change the search"),
                 callback = function()
+                    self:closeResults()
                     self.search_box:onShowKeyboard()
                 end,
             },
@@ -875,9 +879,7 @@ end
 
 -- search without holding KOReader up (see HttpUtil), calling off any before, as one search's books show at a time
 function KindleFetch:startSearch(query, pages, waiting_text, handlers)
-    if self.search then
-        self.search:cancel()
-    end
+    self:callOffSearch()
     self:closeWaitingMessage()
 
     local message
@@ -938,21 +940,39 @@ function KindleFetch:startSearch(query, pages, waiting_text, handlers)
     end
 end
 
+-- call off the sites still being searched, leaving them to Load more in the results open, which may stay open
+function KindleFetch:callOffSearch()
+    local search = self.search
+    if not search or not search:isGoing() then
+        return
+    end
+    self.search = nil
+    if self.results_view then
+        for __, source in ipairs(search:pendingSources()) do
+            if not self.session.failed[source] then
+                self.session.next_pages[source] = search.pages[source]
+            end
+        end
+        self.results_view:finish()
+    end
+    search:cancel()
+end
+
 -- close the message saying the search is going on, once books have been found, or the search has finished
 function KindleFetch:closeWaitingMessage()
     WaitingMessage.close(self.waiting_message)
     self.waiting_message = nil
 end
 
--- change sites, languages, file types or book types with change, searching again in place of the results once changed
+-- change sites, languages, file types or book types with change, searching again once changed, in place of the results
+-- there are once that finds any books
 function KindleFetch:changeChoices(change)
-    local query = self.session.query
+    local query = self.query
     change(SettingsPage, function(changed)
         if not changed then
             return
         end
         LogUtil.info(string.format("searching for %q again with the new choices", query))
-        self:closeResults()
         self:searchOnline(query, MultiSearch.firstPages(self:sitesToSearch()))
     end)
 end
