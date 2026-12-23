@@ -788,6 +788,29 @@ function KindleFetchSettings:setZlibEmail(email)
     return save("zlib_email", email)
 end
 
+-- unsent_feedback, what was typed of a kind (see Feedback) and not sent yet, as { text, id, with_log }, or nil
+function KindleFetchSettings:getUnsentFeedback(kind)
+    local saved = getSettingsFile():readSetting("unsent_feedback")
+    local draft = type(saved) == "table" and saved[kind]
+    if
+        type(draft) == "table"
+        and StringUtil.assertValidString(draft.text)
+        and StringUtil.assertValidString(draft.id)
+    then
+        return { text = draft.text, id = draft.id, with_log = draft.with_log == true or nil }
+    end
+end
+-- or nil once it's sent. not logged, as the log can be sent with it
+function KindleFetchSettings:setUnsentFeedback(kind, draft)
+    local saved = getSettingsFile():readSetting("unsent_feedback")
+    local drafts = {}
+    for other_kind, other_draft in pairs(type(saved) == "table" and saved or {}) do
+        drafts[other_kind] = other_draft
+    end
+    drafts[kind] = draft
+    return save("unsent_feedback", next(drafts) and drafts or nil)
+end
+
 -- download_dir, or the default while the folder saved can't be found, which is kept, as it may be back
 -- the download folder chosen, where it can't be found, e.g. with its SD card out, or nil
 function KindleFetchSettings:getMissingDownloadDir()

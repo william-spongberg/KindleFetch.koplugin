@@ -196,7 +196,7 @@ For more detail, open **Kindle Fetch → Diagnostics** and tap **Test connection
 - **Report a problem** comes with your device, versions and the latest errors, without the names of books. Tick the box to include your settings and log, which do name them.
 - **Suggest a feature** comes with only your device and versions.
 
-It's posted without your name, for anyone to read. You can send 3 a day.
+It's posted without your name, for anyone to read. You can send 3 a day, and what you typed is saved until it's sent.
 
 <img width="350" alt="Reporting a problem" src="docs/screenshots/33-feedback.png" />
 

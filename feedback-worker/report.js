@@ -2,6 +2,7 @@
 // exports for a part of the Worker).
 
 // how many reports can be sent in 24 hours: from one address, and from everyone, whoever is flooding it
+// (which the plugin says too, once it's reached)
 export const PER_ADDRESS = 3;
 export const PER_DAY = 50;
 

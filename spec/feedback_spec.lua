@@ -134,6 +134,46 @@ describe("Feedback", function()
         assert.are.equal("", write("Report a problem").input)
     end)
 
+    it("still has what was typed once KOReader is restarted, until it's sent", function()
+        local function restart()
+            package.loaded["settings.settings"] = nil
+            package.loaded["ui.feedback"] = nil
+            Feedback = require("ui.feedback")
+        end
+        answer = { '{"error":"address limit","wait":7201}', nil, 429 }
+        local dialog = write("Report a problem", 'It "broke"\nwhen I searched')
+        dialog.added_widget.checked = true
+        press(dialog, "Send")
+        press(write("Suggest a feature", "Audiobooks"), "Cancel")
+
+        restart()
+        assert.are.equal("Audiobooks", write("Suggest a feature").input)
+        dialog = write("Report a problem")
+        assert.are.equal('It "broke"\nwhen I searched', dialog.input)
+        assert.is_true(dialog.added_widget.checked)
+        answer = { '{"number":12}', nil, 200 }
+        press(dialog, "Send")
+        assert.are.equal(posted[1].id, posted[2].id)
+
+        restart()
+        assert.are.equal("", write("Report a problem").input)
+        press(write("Suggest a feature", " "), "Cancel")
+        restart()
+        assert.are.equal("", write("Suggest a feature").input)
+    end)
+
+    it("starts afresh where what was saved can't be read", function()
+        for _, saved in ipairs({
+            3,
+            { problem = "It broke" },
+            { problem = { text = 5, id = "a" } },
+            { problem = { text = "a" } },
+        }) do
+            Settings:setSetting("unsent_feedback", saved)
+            assert.are.equal("", write("Report a problem").input)
+        end
+    end)
+
     it("sends the same one again where it couldn't be, but another once it's changed", function()
         answer = { nil, "operation timed out" }
         local message = press(write("Report a problem", "It broke"), "Send")
@@ -157,13 +197,13 @@ describe("Feedback", function()
     it("says when the next can be sent, keeping this one, once there have been too many", function()
         answer = { '{"error":"address limit","wait":7201}', nil, 429 }
         assert.are.equal(
-            "You've sent as much feedback as you can for now. This is kept to send in 3 hours.",
+            "You can send 3 reports a day. What you typed is saved, so you can send it in 3 hours.",
             press(write("Report a problem", "It broke"), "Send").text
         )
         answer = { '{"error":"address limit","wait":5}', nil, 429 }
-        assert.matches("send in 1 hour%.$", press(write("Report a problem"), "Send").text)
+        assert.matches("send it in 1 hour%.$", press(write("Report a problem"), "Send").text)
         answer = { '{"error":"daily limit","wait":5}', nil, 429 }
-        assert.matches("kept to send tomorrow%.$", press(write("Report a problem"), "Send").text)
+        assert.matches("saved, so you can send it tomorrow%.$", press(write("Report a problem"), "Send").text)
         assert.are.equal("It broke", write("Report a problem").input)
     end)
 

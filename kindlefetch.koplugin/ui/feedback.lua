@@ -11,6 +11,7 @@ local Connection = require("ui.connection")
 local Diagnostics = require("ui.diagnostics")
 local ErrorFixes = require("ui.errorfixes")
 local SecondTap = require("ui.secondtap")
+local KindleFetchSettings = require("settings.settings")
 local HttpUtil = require("util.httputil")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
@@ -45,9 +46,6 @@ Feedback.IDEA = {
     hint = _("What should Kindle Fetch do?"),
     description = _("It's posted on GitHub without your name, for anyone to read, with your device and versions."),
 }
-
--- each kind's feedback until it's sent, as { text, with_log, id }, so that none has to be typed again
-local drafts = {}
 
 -- text without the name of whoever uses this computer, which the path of their own folder has in it
 local function withoutHome(text)
@@ -91,15 +89,15 @@ local function details(kind, with_log)
     return util.fixUtf8(report, "?")
 end
 
--- say why a kind's draft couldn't be sent, going by the answer to it and what went wrong
+-- say why a kind's feedback couldn't be sent, going by the answer to it and what went wrong
 local function sayUnsent(kind, answer, err)
     if answer.error == "address limit" then
         local hours = math.max(1, math.ceil((tonumber(answer.wait) or 0) / 3600))
         NotifyUtil.message(
             T(
                 StringUtil.plural(
-                    _("You've sent as much feedback as you can for now. This is kept to send in %1 hour."),
-                    _("You've sent as much feedback as you can for now. This is kept to send in %1 hours."),
+                    _("You can send 3 reports a day. What you typed is saved, so you can send it in %1 hour."),
+                    _("You can send 3 reports a day. What you typed is saved, so you can send it in %1 hours."),
                     hours
                 ),
                 hours
@@ -107,7 +105,9 @@ local function sayUnsent(kind, answer, err)
         )
         return
     elseif answer.error == "daily limit" then
-        NotifyUtil.message(_("There's been a lot of feedback today. This is kept to send tomorrow."))
+        NotifyUtil.message(
+            _("There's been a lot of feedback today. What you typed is saved, so you can send it tomorrow.")
+        )
         return
     end
     ErrorFixes.show(
@@ -119,9 +119,9 @@ local function sayUnsent(kind, answer, err)
     )
 end
 
--- send a kind's draft, turning Wi-Fi on if need be, then say which issue it is
+-- send what was typed of a kind, turning Wi-Fi on if need be, then say which issue it is
 function Feedback.send(kind)
-    local draft = drafts[kind]
+    local draft = KindleFetchSettings:getUnsentFeedback(kind.id)
     Connection.run(function()
         BackgroundTask.withMessage("sending feedback", _("Sending your feedback..."), function()
             return HttpUtil.getBody(Feedback.URL, {
@@ -147,7 +147,7 @@ function Feedback.send(kind)
                 return
             end
             LogUtil.info("sent feedback, which is issue", number)
-            drafts[kind] = nil
+            KindleFetchSettings:setUnsentFeedback(kind.id, nil)
             NotifyUtil.message(T(_("Thank you! It's issue #%1 on Kindle Fetch's GitHub page."), number))
         end)
     end)
@@ -155,19 +155,23 @@ end
 
 -- type a kind of feedback in, and send it
 function Feedback.write(kind)
-    local draft = drafts[kind] or { text = "" }
-    drafts[kind] = draft
+    local draft = KindleFetchSettings:getUnsentFeedback(kind.id) or { text = "" }
     local wide = Screen:getWidth() > Screen:getHeight()
     local dialog, log_box
-    -- keep what's been typed, as one that's new where it isn't what was sent before
+    -- save what's been typed until it's sent, as one that's new where it isn't what was typed before
     local function keep()
         -- (closed first, as a Chinese keyboard keeps its suggestions in the box until then)
         dialog:onCloseKeyboard()
         local text = StringUtil.trim(dialog:getInputText())
-        if text ~= draft.text or not draft.id then
-            draft.text, draft.id = text, random.uuid():lower()
+        local with_log = log_box and log_box.checked or nil
+        if text == draft.text and with_log == draft.with_log then
+            return
         end
-        draft.with_log = log_box and log_box.checked
+        local id = text == draft.text and draft.id or random.uuid():lower()
+        KindleFetchSettings:setUnsentFeedback(
+            kind.id,
+            text ~= "" and { text = text, id = id, with_log = with_log } or nil
+        )
     end
     dialog = InputDialog:new {
         title = kind.name,
