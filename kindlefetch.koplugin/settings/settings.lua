@@ -686,13 +686,6 @@ function KindleFetchSettings:load()
     if next(settings_file.data) == nil then
         fill("preferred_languages", firstLanguages())
     end
-    -- (keeping one that has gone missing, as it may be back, e.g. on an SD card that has been taken out)
-    if not StringUtil.assertValidString(settings_file:readSetting("download_dir")) then
-        local download_dir = self:getDownloadDir()
-        if FileUtil.isValidDirectory(download_dir) then
-            fill("download_dir", download_dir)
-        end
-    end
     -- each SCHEMA says to fill, as it's used, e.g. with old book types renamed (the others are saved once changed)
     for name, setting in pairs(SCHEMA) do
         if setting.fill then
@@ -803,13 +796,13 @@ function KindleFetchSettings:getDownloadDir()
 
         if download_dir == "" then
             download_dir = "/mnt/us/documents"
-            LogUtil.warn("settings home directory not found, defaulting to", download_dir)
+            LogUtil.debug("there's no home folder set, defaulting to", download_dir)
         end
 
         if not FileUtil.isValidDirectory(download_dir) then
             -- home_dir is nil on some devices, so fall back to the koreader dir
             download_dir = Device.home_dir or lfs.currentdir()
-            LogUtil.warn("documents directory does not exist, defaulting to device home directory", download_dir)
+            LogUtil.debug("which isn't there, defaulting to the device's home folder", download_dir)
         end
     end
 

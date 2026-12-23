@@ -640,10 +640,15 @@ describe("KindleFetchSettings", function()
     end)
 
     describe("load", function()
-        it("saves a usable download folder on devices without a home dir", function()
-            helper.stubs.device.home_dir = nil
+        -- which was saved as if it had been chosen, so books kept going there once a home folder was set
+        it("leaves the download folder to follow KOReader's home folder until one is chosen", function()
             Settings:load()
-            assert.are.equal(helper.ROOT, pluginSettings().download_dir)
+            assert.is_nil(pluginSettings().download_dir)
+
+            local books = helper.abs(helper.tmpdir("books"))
+            helper.state.reader_settings.home_dir = books
+            Settings:load()
+            assert.are.equal(books, Settings:getDownloadDir())
         end)
 
         describe("preferred languages", function()
