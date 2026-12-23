@@ -92,6 +92,8 @@ function WaitingMessage.new(text, can_cancel)
         message.key_events.Close = { { Device.input.group.Back } }
     end
     return addStatus(message, text, "title", function(self)
+        -- (what keys move between, or they'd press Cancel where it was, which did nothing)
+        self.layout = nil
         -- which KOReader's dialogs have since v2025.08
         if self.reinit then
             self:reinit()

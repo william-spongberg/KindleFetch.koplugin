@@ -46,6 +46,22 @@ describe("WaitingMessage", function()
             assert.are.equal(200, combined)
         end)
 
+        -- as KOReader keeps the buttons keys move between, which then pressed Cancel where it was before
+        it("with Cancel still pressed by keys", function()
+            CurlVersion.canFetch = function()
+                return true
+            end
+            local message = WaitingMessage.new("Searching Library Genesis...")
+            message.layout = { { "Cancel, where it was" } }
+            local kept = "not laid out again"
+            function message:reinit()
+                kept = self.layout
+            end
+
+            message:setStatus("Trying libgen.li (mirror 1 of 2)...")
+            assert.is_nil(kept)
+        end)
+
         -- whose dialogs have no reinit, which failed the search
         it("before KOReader v2025.08 too", function()
             CurlVersion.canFetch = function()
