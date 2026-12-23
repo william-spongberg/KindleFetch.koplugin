@@ -84,17 +84,35 @@ end
 
 IaSearch.FINDS_ISBNS = true
 
--- each word in the title or author, as searching all finds too much
-local function wordClauses(query)
-    local clauses = {}
+-- add a clause to clauses for each word in text, to be in any of fields
+local function addWords(clauses, text, fields)
     -- (without quotes and backslashes, as Internet Archive answers any search with an escaped one in it with an error)
-    for word in query:gsub('[\\"]', " "):gmatch("%S+") do
+    for word in text:gsub('[\\"]', " "):gmatch("%S+") do
         -- leaving out what's only punctuation, as there's nothing in it to find
         if word:find("[%w\128-\255]") then
-            table.insert(clauses, string.format("(title:%s OR creator:%s)", quote(word), quote(word)))
+            local places = {}
+            for __, field in ipairs(fields) do
+                table.insert(places, field .. ":" .. quote(word))
+            end
+            table.insert(clauses, #places > 1 and "(" .. table.concat(places, " OR ") .. ")" or places[1])
         end
     end
-    return clauses
+end
+
+-- each word in the title or author, as searching all finds too much, or for "Emma by Jane Austen" also that title by
+-- that author, as few books have the "by" in either
+local function wordClauses(query)
+    local clauses, by_author = {}, {}
+    addWords(clauses, query, { "title", "creator" })
+    local title, author = StringUtil.titleAndAuthor(query)
+    if author then
+        addWords(by_author, title, { "title" })
+        addWords(by_author, author, { "creator" })
+    end
+    if #by_author == 0 then
+        return clauses
+    end
+    return { "((" .. table.concat(clauses, " AND ") .. ") OR (" .. table.concat(by_author, " AND ") .. "))" }
 end
 
 local function orTerms(terms)

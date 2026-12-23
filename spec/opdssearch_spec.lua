@@ -205,6 +205,14 @@ describe("OpdsSearch", function()
             end
         )
 
+        -- which found nothing, unless "by" was somewhere in the book's details
+        it("searches for the title by its author too, where it's typed as that", function()
+            assert.matches(
+                '^%(%("emma" and "by" and "austen"%) or %(title:"emma" and authors:"austen"%)%) and ',
+                OpdsSearch.calibreSearch("emma by austen", nil, { "en" }, { "epub" })
+            )
+        end)
+
         it("searches the books' ISBNs for one", function()
             assert.matches(
                 '^%(identifiers:"=isbn:080442957X"%) and ',

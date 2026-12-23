@@ -111,6 +111,13 @@ local function calibreQuoted(word)
     return '"' .. word:gsub('[\\"]', "\\%0") .. '"'
 end
 
+-- add a term to terms for each word in text, to be in field, e.g. "title:", or anywhere where that's empty
+local function addWords(terms, text, field)
+    for word in text:gmatch("%S+") do
+        table.insert(terms, field .. calibreQuoted(word))
+    end
+end
+
 -- the Calibre search for query, or isbn where it's one, in the file types and languages chosen (or unknown), or nil
 function OpdsSearch.calibreSearch(query, isbn, languages, file_types)
     local search
@@ -118,13 +125,19 @@ function OpdsSearch.calibreSearch(query, isbn, languages, file_types)
         search = string.format('identifiers:"=isbn:%s"', isbn)
     else
         local terms = {}
-        for word in query:gmatch("%S+") do
-            table.insert(terms, calibreQuoted(word))
-        end
+        addWords(terms, query, "")
         if #terms == 0 then
             return nil
         end
         search = table.concat(terms, " and ")
+        -- for "Emma by Jane Austen", also that title by that author, as few books have the "by" anywhere
+        local title, author = StringUtil.titleAndAuthor(query)
+        if author then
+            local by_author = {}
+            addWords(by_author, title, "title:")
+            addWords(by_author, author, "authors:")
+            search = "(" .. search .. ") or (" .. table.concat(by_author, " and ") .. ")"
+        end
     end
     local clauses = { "(" .. search .. ")" }
 

@@ -39,6 +39,11 @@ function StringUtil.trim(text)
     return text:gsub("^%s+", ""):gsub("%s+$", "")
 end
 
+-- the title (empty in "by Bram Stoker") and author in e.g. "Dracula by Bram Stoker", at the last "by", or nil
+function StringUtil.titleAndAuthor(text)
+    return (" " .. text):match("^(.*)%s[Bb][Yy]%s+(%S.*)$")
+end
+
 function StringUtil.collapseWhitespace(text)
     if not StringUtil.assertValidString(text) then
         return ""

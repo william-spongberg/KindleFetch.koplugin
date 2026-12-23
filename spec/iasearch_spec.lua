@@ -68,6 +68,24 @@ describe("IaSearch", function()
             )
         end)
 
+        -- which found next to nothing, as "by" had to be in the title or the author's name
+        it("looks for the title by its author too, where it's typed as that", function()
+            local search = IaSearch.buildQuery("Emma by Jane Austen", { "en" }, { "epub" })
+            local both = '(title:"%s" OR creator:"%s")'
+            local words = {}
+            for word in ("Emma by Jane Austen"):gmatch("%S+") do
+                table.insert(words, both:format(word, word))
+            end
+            local expected = "(("
+                .. table.concat(words, " AND ")
+                .. ') OR (title:"Emma" AND creator:"Jane" AND creator:"Austen")) AND mediatype:texts AND '
+            assert.are.equal(expected, search:sub(1, #expected))
+            assert.is_truthy(
+                IaSearch.buildQuery("by Austen", {}, { "epub" }):find(' OR (creator:"Austen")) AND', 1, true)
+            )
+            assert.is_falsy(IaSearch.buildQuery("- by -", { "en" }, { "epub" }):find("()", 1, true))
+        end)
+
         it("looks for only the ISBN where it's one", function()
             assert.matches(
                 '^isbn:"9780441013593" AND ',

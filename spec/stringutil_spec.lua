@@ -37,6 +37,20 @@ describe("StringUtil", function()
         assert.are.equal("dune", StringUtil.trim("  \tdune \n"))
     end)
 
+    it("tells a title from its author at the last “by”", function()
+        for text, expected in pairs({
+            ["Dracula by Bram Stoker"] = { "Dracula", "Bram Stoker" },
+            ["Stand by Me BY  Stephen King"] = { "Stand by Me", "Stephen King" },
+            ["by Bram Stoker"] = { "", "Bram Stoker" },
+            ["Dracula"] = {},
+            ["Bygones Lullaby"] = {},
+            ["Stand by "] = {},
+        }) do
+            local title, author = StringUtil.titleAndAuthor(text)
+            assert.are.same(expected, { title and StringUtil.trim(title), author })
+        end
+    end)
+
     it("collapses repeated whitespace, dots and dashes", function()
         assert.are.equal("a b c", StringUtil.collapseWhitespace("a  \t b\n\nc"))
         assert.are.equal("a.b.c", StringUtil.collapseDots("a...b..c"))
