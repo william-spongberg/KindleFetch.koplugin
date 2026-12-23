@@ -1740,6 +1740,28 @@ describe("Downloader", function()
             assert.are.equal("https://dl1.example/1984.epub", spawned[2].url)
         end)
 
+        -- which was said to be the book no longer being there, though trying again downloaded it
+        it("asks for another link when the one it had has run out by the time it carries on", function()
+            download()
+            require("ui/network/manager").connected = false
+            curlWrote(MB / 2, 6)
+            helper.tick()
+            require("ui/network/manager").connected = true
+            helper.tick()
+            assert.are.equal(2, #spawned)
+            serverAnswered(404)
+            helper.tick()
+
+            assert.are.equal(2, links)
+            assert.are.equal("https://dl2.example/1984.epub", spawned[3].url)
+            assert.is_truthy(
+                helper.logged("info", "^asking for another download link, as this one seems to have run out")
+            )
+            curlWrote(MB, 0)
+            helper.runScheduled()
+            assert.are.same({ { ok = true } }, results)
+        end)
+
         -- rather than showing again, as a new download's would
         it("keeps a hidden download's progress hidden while it asks for another link", function()
             download()

@@ -15,6 +15,7 @@ local ZlibSearch = Site:extend {
     NEEDS_LOGIN = true,
     -- its links each go to one of its servers, which can fail, and asking again the same day isn't another download
     NEW_LINK_WHEN_SERVER_FAILS = true,
+    LINKS_RUN_OUT = true,
     ASKED_FOR_CHOICES = true,
     SOURCE = "zlib",
 }

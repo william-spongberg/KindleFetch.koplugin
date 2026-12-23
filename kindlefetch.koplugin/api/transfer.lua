@@ -274,6 +274,8 @@ function Transfer:resume()
     self.on_pause()
     self.carry_on = true
     self.resumed = true
+    -- (unlike resumed, only where there was a link before, see retry)
+    self.carried_on = true
     self.quiet_polls = 0
     FileUtil.removeFile(self.process.exit_file)
     local started, err = self:spawn()
@@ -338,10 +340,13 @@ function Transfer:retry(exit_code, http_status, bad_book)
     if self.on_link_failed and (bad_book or server_failed or http_status) then
         self.on_link_failed(self.download_url)
     end
-    if self.on_relink and (bad_book or server_failed) then
+    -- as overnight, with the device asleep
+    local ran_out = self.carried_on and http_status and http_status >= 400 and http_status < 500 and http_status ~= 429
+    if self.on_relink and (ran_out or not self.relink_only_once_run_out and (bad_book or server_failed)) then
         LogUtil.info(
-            "asking for another download link, as the server the link went to",
-            bad_book and "didn't send the book" or "failed"
+            "asking for another download link, as",
+            ran_out and "this one seems to have run out"
+                or "the server the link went to " .. (bad_book and "didn't send the book" or "failed")
         )
         self:relink()
         return true

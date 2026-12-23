@@ -15,6 +15,8 @@ local LibgenSearch = Site:extend {
     NAME = "Library Genesis",
     -- searches are narrowed down to the book types chosen in the settings, which are Library Genesis' topics
     HAS_BOOK_TYPES = true,
+    -- its links have a key in them, which stops working after a while
+    LINKS_RUN_OUT = true,
     SOURCE = "libgen",
 }
 

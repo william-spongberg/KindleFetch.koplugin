@@ -226,8 +226,9 @@ function Downloader:_startDownload(book, filepath, callback, how)
         return
     end
 
-    -- the site's links each go to one of its servers, so ask for another link once rather than fail with that server
-    if site.NEW_LINK_WHEN_SERVER_FAILS and not how.retrying then
+    -- ask for another link once, rather than fail with the server this one goes to, or as it has run out meanwhile
+    transfer.relink_only_once_run_out = not site.NEW_LINK_WHEN_SERVER_FAILS
+    if (site.NEW_LINK_WHEN_SERVER_FAILS or site.LINKS_RUN_OUT) and not how.retrying then
         transfer.on_relink = function(link, hidden)
             local again = { hidden = hidden, overwrite = how.overwrite, retrying = true, failed_url = link }
             self:_startDownloadInBackground(book, filepath, callback, again)
