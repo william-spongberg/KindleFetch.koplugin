@@ -183,7 +183,7 @@ To restore the old curl: `mntroot rw && cp /usr/bin/curl.system.bak /usr/bin/cur
 
 ### Anything else
 
-**Kindle Fetch → Send feedback** reports a problem or suggests a feature, posted as a GitHub issue without your name. Problems include your versions and the latest errors, without the names of books unless you include the log. You can send 3 a day.
+**Kindle Fetch → Send feedback** reports a problem or suggests a feature, posted as a GitHub issue without your name. Problems include your versions and the latest errors, without the names of books unless you include your settings and log. You can send 3 a day.
 
 For more detail, open **Kindle Fetch → Diagnostics** and tap **Test connection** to see which sites the device can reach, or whether the Wi-Fi needs logging into first. Then **Copy** or **Save** the report (saved as `kindlefetch-diagnostics.txt` in KOReader's folder) and attach it to an [issue](https://github.com/william-spongberg/KindleFetch.koplugin/issues). It contains versions, settings and recent logs, which name what you lately searched for and downloaded, but nothing that would give access to your accounts. KOReader's `crash.log` is also useful.
 

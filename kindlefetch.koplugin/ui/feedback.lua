@@ -205,7 +205,7 @@ function Feedback.write(kind)
     }
     if kind.with_errors then
         log_box = CheckButton:new {
-            text = _("Include the log, which names books you looked for"),
+            text = _("Include settings and log (names books you looked for)"),
             checked = draft.with_log,
             parent = dialog,
         }
