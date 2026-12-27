@@ -337,6 +337,23 @@ describe("ZlibAccount", function()
             assert.matches("which may be blocking them", err, 1, true)
         end)
 
+        -- as one that isn't blocked may only answer browsers
+        it("says so too when most can't be, whatever another answers with", function()
+            local function unfound()
+                return nil, "could not resolve host"
+            end
+            web.pages[SLUM_URL] =
+                fixtures.slumStatus({ zlibrary = { "z-lib.example", "z-library.example", "other.example" } })
+            web.pages[PROFILE_URL] = unfound
+            web.pages[OTHER_SITE .. "/eapi/user/profile"] = unfound
+            web.pages["https://other.example/eapi/user/profile"] = function()
+                return "<html>Verifying your browser</html>", nil, 513
+            end
+
+            local _, err = ZlibAccount:request("/eapi/user/profile")
+            assert.are.equal(require("util.errors").ZLIB_UNFOUND, err)
+        end)
+
         it("says there's no internet connection when neither its addresses nor where they're listed answer", function()
             web.pages[PROFILE_URL] = nil
             web.lookup_down = "failed to connect to server"

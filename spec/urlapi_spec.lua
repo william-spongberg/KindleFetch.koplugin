@@ -223,20 +223,22 @@ describe("UrlApi", function()
                 assert.is_truthy(
                     helper.logged(
                         "warn",
-                        "^using the mirrors known when Kindle Fetch was written, as no page could be reached: "
-                            .. "could not resolve host$"
+                        "^using the mirrors known, as no page could be reached: could not resolve host$"
                     )
                 )
             end)
 
-            it("are the ones looked up before, however long ago", function()
+            it("are the ones looked up before, however long ago, then those known when it was written", function()
+                local built_in = UrlApi:peekLibgenUrls()
                 helper.state.time = os.time()
                 local urls = UrlApi:getLibgenUrls()
                 helper.state.time = helper.state.time + 8 * 24 * 60 * 60
                 unreachable()
 
+                for _, url in ipairs(built_in) do
+                    table.insert(urls, url)
+                end
                 assert.are.same(urls, UrlApi:getLibgenUrls())
-                assert.is_truthy(helper.logged("warn", "^using the mirrors looked up before"))
                 -- kept, rather than both being asked again for every page of every search
                 UrlApi:getLibgenUrls()
                 assert.are.equal(3, #http.requests)
@@ -296,7 +298,7 @@ describe("UrlApi", function()
 
                 assert.are.equal("https://libgen.vg", urls[1])
                 assert.are.equal(5, #urls)
-                assert.is_truthy(helper.logged("warn", "^using the mirrors known when Kindle Fetch was written"))
+                assert.is_truthy(helper.logged("warn", "^using the mirrors known, as no page listed any"))
                 -- saying what each answered with, for crash.log
                 assert.matches("Page not found", helper.logged("warn", "^found no mirrors on .* %(HTTP 404, "))
             end)
@@ -313,7 +315,7 @@ describe("UrlApi", function()
                 assert.are.equal(2, #http.requests)
 
                 -- the built-in list itself is left as it was
-                assert.are.equal("https://libgen.vg", UrlApi:getLibgenUrls(true)[1])
+                assert.are.equal(5, #UrlApi:getLibgenUrls(true))
                 assert.are.equal(4, #http.requests)
             end)
         end)
@@ -321,6 +323,21 @@ describe("UrlApi", function()
 
     -- which it moves between as they're taken down
     describe("Z-Library's addresses", function()
+        -- those known when the plugin was written
+        local built_in
+        before_each(function()
+            built_in = UrlApi:peekZlibUrls()
+        end)
+
+        -- those, then the ones given
+        local function builtInThen(...)
+            local urls = { unpack(built_in) }
+            for _, url in ipairs({ ... }) do
+                table.insert(urls, url)
+            end
+            return urls
+        end
+
         -- Wikipedia answering with the page, as Open Slum can't be reached
         local function wikipediaAnswers(page)
             serve({ slum = false, wikipedia = page })
@@ -332,7 +349,7 @@ describe("UrlApi", function()
             assert.is_truthy(helper.logged("info", "^looking up mirrors on open%-slum.org"))
         end)
 
-        it("are looked up on the live Open Slum, else Wikipedia, else the one built in #live", function()
+        it("are looked up on the live Open Slum, else Wikipedia, else those built in #live", function()
             serve({ slum = "live", wikipedia = "live" })
             local urls = UrlApi:getZlibUrls()
             checkSlumLookup()
@@ -342,8 +359,8 @@ describe("UrlApi", function()
             end
         end)
 
-        -- as logging in sends them the password: not the pages that only link to them, nor other libraries'
-        it("are only those on Open Slum named as Z-Library's are", function()
+        -- as logging in sends the password to the first that answers
+        it("are all those on Open Slum, those with Z-Library's names first and those down last (#102)", function()
             serve({
                 slum = fixtures.slumStatus({
                     zlibrary = {
@@ -351,17 +368,18 @@ describe("UrlApi", function()
                         { url = "https://z-library.sk", status = "PROTECTED" },
                         { url = "https://go-to-library.sk", status = "PROTECTED" },
                         { url = "https://1lib.sk", status = "UP" },
-                        { url = "https://evil.example", status = "UP" },
-                        { url = "https://free-z-lib.sk", status = "UP" },
                     },
                     libgen = { "z-lib.libgen" },
                 }),
             })
 
-            assert.are.same({ "https://z-library.sk", "https://1lib.sk", "https://z-lib.gl" }, UrlApi:getZlibUrls())
+            assert.are.same(
+                { "https://z-library.sk", "https://1lib.sk", "https://go-to-library.sk", "https://z-lib.gl" },
+                UrlApi:getZlibUrls()
+            )
         end)
 
-        it("are looked up on the live Wikipedia, else the one built in #live", function()
+        it("are looked up on the live Wikipedia, else those built in #live", function()
             serve({ slum = false, wikipedia = "live" })
             local urls = UrlApi:getZlibUrls()
             skipIfUnreached("Wikipedia", "wikipedia.org")
@@ -378,7 +396,7 @@ describe("UrlApi", function()
             wikipediaAnswers(fixtures.wikipediaZlib({ "z-lib.example" }))
             UrlApi:getZlibUrls()
 
-            assert.are.same({ "https://z-lib.sk", "https://z-lib.example" }, UrlApi:getZlibUrls())
+            assert.are.same(builtInThen("https://z-lib.example"), UrlApi:getZlibUrls())
             assert.are.equal(2, #http.requests)
             assert.is_nil(require("cache.urlcache"):get("libgen"))
         end)
@@ -401,29 +419,31 @@ describe("UrlApi", function()
                     'z-lib.sk" bad="',
                 }))
 
-                assert.are.same({
-                    "https://z-lib.sk",
-                    "https://z-library.example",
-                    "https://1lib.sk",
-                    "https://singlelogin.re",
-                }, UrlApi:getZlibUrls())
+                assert.are.same(
+                    builtInThen("https://z-library.example", "https://singlelogin.re"),
+                    UrlApi:getZlibUrls()
+                )
             end
         )
 
         -- as anyone can add one there too, and the first that answers is sent the password
-        it("are asked after the one known when the plugin was written, from Wikipedia", function()
+        it("are asked after those known when the plugin was written, from Wikipedia", function()
             wikipediaAnswers(fixtures.wikipediaZlib({ "z-lib.example", "z-lib.sk" }))
-            assert.are.same({ "https://z-lib.sk", "https://z-lib.example" }, UrlApi:getZlibUrls())
+            assert.are.same(builtInThen("https://z-lib.example"), UrlApi:getZlibUrls())
         end)
 
-        it("are the one known when the plugin was written, when neither page lists any", function()
+        -- as Wikipedia, which no longer lists any, answers where Open Slum can't be reached
+        it("are those looked up before, then those known when it was written, when neither page lists any", function()
             serve({
                 slum = fixtures.slumStatus({ libgen = { "libgen.example" } }),
                 wikipedia = "<html><body>Page not found</body></html>",
             })
+            assert.are.same(built_in, UrlApi:getZlibUrls())
 
-            assert.are.same({ "https://z-lib.sk" }, UrlApi:getZlibUrls())
-            assert.is_truthy(helper.logged("warn", "^using the mirrors known when Kindle Fetch was written"))
+            require("cache.urlcache"):set({ "https://z-lib.example" }, "zlib")
+            table.insert(built_in, 1, "https://z-lib.example")
+            assert.are.same(built_in, UrlApi:getZlibUrls(true))
+            assert.is_truthy(helper.logged("warn", "^using the mirrors known, as no page listed any"))
         end)
 
         it("can have the one that answered tried first, and those that failed removed", function()
@@ -432,10 +452,9 @@ describe("UrlApi", function()
 
             UrlApi:preferZlibUrl("https://1lib.example")
             UrlApi:deleteZlibUrl("https://z-lib.example")
-            assert.are.same(
-                { "https://1lib.example", "https://z-lib.sk", "https://z-library.example" },
-                UrlApi:getZlibUrls()
-            )
+            local expected = builtInThen("https://z-library.example")
+            table.insert(expected, 1, "https://1lib.example")
+            assert.are.same(expected, UrlApi:getZlibUrls())
             assert.are.equal(2, #http.requests)
         end)
     end)

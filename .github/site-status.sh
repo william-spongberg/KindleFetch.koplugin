@@ -66,9 +66,9 @@ for mirror in "${mirrors[@]}"; do
 done
 badge libgen "Library Genesis" "${results[@]}"
 
-# its API, which answers without logging in (see ui/diagnostics.lua)
+# its API, which answers without logging in (see ui/diagnostics.lua), at each address built in (see api/urlapi.lua)
 results=()
-for address in z-lib.sk z-library.sk 1lib.sk; do
+for address in z-lib.sk z-lib.gl z-library.sk z-lib.gd 1lib.sk library-access.sk go-to-library.sk; do
     results+=("$(check "https://${address}/eapi/info/languages" '"success"')")
 done
 badge zlib "Z-Library" "${results[@]}"
