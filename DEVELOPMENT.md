@@ -223,7 +223,7 @@ kindlefetch.koplugin/
 ### Mirrors
 
 - Library Genesis mirrors and Z-Library addresses are looked up on [Open Slum](https://open-slum.org), then Wikipedia, then the last known list, then the list built into the release. Mirrors Open Slum reports as down are tried last.
-- Only plain host names are accepted, as Wikipedia can be edited by anyone. A Z-Library address must have exactly one of Z-Library's names (z-lib, z-library, 1lib or singlelogin, with any ending), since your password is sent to it, and the built-in address is tried before any from Wikipedia. A redirect is only followed to another of the addresses found.
+- Only plain host names are accepted, as Wikipedia can be edited by anyone. As your password is sent to Z-Library's addresses, those from Wikipedia must have exactly one of its names (z-lib, z-library, 1lib or singlelogin, with any ending) and are tried after the built-in ones, and those from Open Slum with one of its names are tried first. A redirect is only followed to another of the addresses found.
 - The last mirror that worked is tried first. A mirror that doesn't answer, or whose file fails to download, is moved to the back for an hour. One that answers with something other than Library Genesis is dropped. A mirror that connects but sends nothing for 20 seconds is abandoned.
 - If Library Genesis' shared database is overloaded, every mirror reports it at once, so KindleFetch says so rather than looking mirrors up again.
 - If nothing answers when three mirrors' names in a row are looked up, the network's DNS is down, so the others aren't tried and encrypted DNS is offered.

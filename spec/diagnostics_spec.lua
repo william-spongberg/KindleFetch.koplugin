@@ -83,7 +83,7 @@ describe("Diagnostics", function()
             assert.matches("\nDownload folder: [^\n]+\n", report)
             -- the ones known when it was written, as none have been looked up
             assert.matches("\nLibrary Genesis mirrors: https://libgen.vg, ", report, 1, true)
-            assert.matches("\nZ-Library: not logged in, at https://z-lib.sk\n", report, 1, true)
+            assert.matches("\nZ-Library: not logged in, at https://z-lib.sk, ", report, 1, true)
             assert.matches("\nLanguages: en\n", report, 1, true)
             assert.matches("\nEncrypted DNS: off\n", report, 1, true)
             assert.matches("\nCovers: on\n", report, 1, true)
@@ -218,9 +218,10 @@ describe("Diagnostics", function()
             assert.are.equal("https://open-slum.org/status.json", asked[1])
             assert.are.equal("https://en.wikipedia.org/wiki/Library_Genesis", asked[2])
             assert.are.equal("https://libgen.vg/", asked[3])
-            assert.matches("^https://archive.org/advancedsearch.php", asked[#asked - 2])
-            assert.are.equal("https://www.gutenberg.org/ebooks/1342.opds", asked[#asked - 1])
-            assert.are.equal("https://z-lib.sk/eapi/info/languages", asked[#asked])
+            local zlib = #asked - #require("api.urlapi"):peekZlibUrls() + 1
+            assert.matches("^https://archive.org/advancedsearch.php", asked[zlib - 2])
+            assert.are.equal("https://www.gutenberg.org/ebooks/1342.opds", asked[zlib - 1])
+            assert.are.equal("https://z-lib.sk/eapi/info/languages", asked[zlib])
 
             local tested = viewer().text:match("\nConnection test:\n(.-)\n\n")
             assert.matches(
@@ -330,7 +331,7 @@ describe("Diagnostics", function()
             Diagnostics.testConnection()
 
             local opts = asked_with["https://z-lib.sk/eapi/info/languages"]
-            assert.are.same({ cookies = "", trusted = { "https://z-lib.sk" } }, opts)
+            assert.are.same({ cookies = "", trusted = require("api.urlapi"):peekZlibUrls() }, opts)
             assert.is_nil(asked_with["https://libgen.vg/"])
         end)
 
