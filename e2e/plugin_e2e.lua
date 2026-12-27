@@ -70,6 +70,35 @@ describe("KindleFetch", function()
         assert(not H.isShown(dialog), "search dialog is still open")
     end)
 
+    -- which KOReader only shows where no other is connected, as one always is to a computer
+    it("shows the on-screen keyboard to type a search in, and again once the sites are chosen", function()
+        local Device = require("device")
+        local hasKeyboard = Device.hasKeyboard
+        Device.hasKeyboard = function()
+            return false
+        end
+        -- (what KOReader says once it starts would cover the box)
+        H.closeAll()
+        local ok, err = pcall(function()
+            local plugin = H.plugin()
+            plugin:setupUI()
+            H.pump()
+            local dialog = plugin.search_box
+            assert(dialog:isKeyboardVisible(), "the keyboard isn't shown with the search box")
+            H.shot("search-keyboard")
+
+            H.tapButton(plugin.box:sitesButtonText())
+            assert(not dialog:isKeyboardVisible(), "the keyboard covers the sites")
+            H.tapAt(20, 20)
+            assert(H.isShown(dialog), "the search box has closed with the sites")
+            assert(dialog:isKeyboardVisible(), "the keyboard isn't shown again once the sites are closed")
+            H.sleep(0.5)
+            H.tapButton("Cancel", dialog)
+        end)
+        Device.hasKeyboard = hasKeyboard
+        assert(ok, err)
+    end)
+
     it("changes settings", function()
         local Settings = require("settings.settings")
         -- the setting in the list, once it's as it should be, shown on its right

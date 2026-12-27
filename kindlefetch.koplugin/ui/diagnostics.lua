@@ -130,6 +130,10 @@ function Diagnostics.report(tested)
         onOff(KindleFetchSettings:getEncryptedDns())
             .. (CurlVersion.canUseEncryptedDns() and "" or " (which curl can't do)")
     )
+    -- (which it hides, even on tapping what's to be typed in, once it finds a keyboard connected)
+    local hidden = Device:hasKeyboard() and not G_reader_settings:readSetting("virtual_keyboard_enabled")
+    local why = " (KOReader finds a keyboard connected, see Settings → Device → Keyboard → Show virtual keyboard)"
+    add("On-screen keyboard", onOff(not hidden) .. (hidden and why or ""))
     add("Covers", onOff(KindleFetchSettings:getShowBookCovers()))
     add("Update checks", onOff(KindleFetchSettings:getCheckForUpdates()))
 

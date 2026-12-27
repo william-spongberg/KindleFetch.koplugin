@@ -240,9 +240,15 @@ function SearchBox:updateRecent()
     end
 end
 
--- show a list to choose from over the box, without its keyboard, which would cover the list
+-- show a list to choose from over the box, without its keyboard, which would cover the list, until that's closed
 function SearchBox:showList(dialog)
-    self.dialog:onCloseKeyboard()
+    if self.dialog:isKeyboardVisible() then
+        self.dialog:onCloseKeyboard()
+        dialog.tap_close_callback = dialog.tap_close_callback
+            or function()
+                self.dialog:onShowKeyboard()
+            end
+    end
     -- (which could land beside the box, closing that too and losing what was typed)
     SecondTap.show(dialog)
 end
