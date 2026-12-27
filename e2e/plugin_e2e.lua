@@ -189,6 +189,25 @@ describe("KindleFetch", function()
         H.tapButton("Cancel")
     end)
 
+    -- as SimpleUI's home screen, which opens as KOReader starts, covered the offer to update curl, which then kept
+    -- KOReader open on exit (#103)
+    it("asks what nobody asked for over windows opened after it, closing it as KOReader exits", function()
+        local InputDialog = require("ui/widget/inputdialog")
+        local Menu = require("ui/widget/menu")
+        H.closeAll()
+        local question = InputDialog:new { title = "Update curl?", input = "Update curl now?", readonly = true }
+        require("ui.secondtap").showUnasked(question)
+        local home = Menu:new { title = "Home", item_table = {}, covers_fullscreen = true }
+        UIManager:show(home)
+        H.pump()
+        H.shot("unasked")
+        H.eq(question, H.windows()[1], "window on top")
+        assert(H.isShown(home), "what was opened after it isn't shown")
+
+        question:handleEvent(Event:new("Exit"))
+        assert(not H.isShown(question), "it keeps KOReader open")
+    end)
+
     it("checks for updates when asked", function()
         local since = #H.notifications
         H.asDevice(function()
