@@ -325,6 +325,35 @@ describe("ZlibAccount", function()
             assert.are.same({ SITE }, addresses())
         end)
 
+        -- as when the network blocks them, where waiting for each again took as long again (#102)
+        it("doesn't wait again for those that timed out, once they're looked up again", function()
+            local function timedOut()
+                return nil, "request timed out"
+            end
+            require("cache.urlcache"):set({ SITE, OTHER_SITE }, "zlib")
+            web.pages[SLUM_URL] =
+                fixtures.slumStatus({ zlibrary = { "z-lib.example", "z-library.example", "1lib.example" } })
+            web.pages[OTHER_SITE .. "/eapi/user/profile"] = timedOut
+            local new_url = "https://1lib.example/eapi/user/profile"
+            web.pages[new_url] = web.pages[PROFILE_URL]
+            web.pages[PROFILE_URL] = timedOut
+
+            assert.are.equal(1, ZlibAccount:request("/eapi/user/profile").user.downloads_today)
+            assert.are.same({ PROFILE_URL, OTHER_SITE .. "/eapi/user/profile", SLUM_URL, new_url }, web.fetched)
+            assert.are.same({ "https://1lib.example", SITE, OTHER_SITE }, addresses())
+
+            -- nor any, where that's all of them
+            web.pages[new_url], web.fetched = timedOut, {}
+            local data, err = ZlibAccount:request("/eapi/user/profile")
+            assert.is_nil(data)
+            assert.are.equal("Z-Library didn't answer (request timed out)", err)
+            assert.are.equal(4, #web.fetched)
+            -- but they are the next time
+            web.fetched = {}
+            ZlibAccount:request("/eapi/user/profile")
+            assert.are.equal(4, #web.fetched)
+        end)
+
         -- as when the network is blocking them, as for Library Genesis (#55)
         it("says when none of its addresses can be found on this network, though where they're listed can", function()
             web.pages[PROFILE_URL] = function()
@@ -335,6 +364,23 @@ describe("ZlibAccount", function()
             assert.is_nil(data)
             assert.are.equal(require("util.errors").ZLIB_UNFOUND, err)
             assert.matches("which may be blocking them", err, 1, true)
+        end)
+
+        -- as one that isn't blocked may only answer browsers
+        it("says so too when most can't be, whatever another answers with", function()
+            local function unfound()
+                return nil, "could not resolve host"
+            end
+            web.pages[SLUM_URL] =
+                fixtures.slumStatus({ zlibrary = { "z-lib.example", "z-library.example", "other.example" } })
+            web.pages[PROFILE_URL] = unfound
+            web.pages[OTHER_SITE .. "/eapi/user/profile"] = unfound
+            web.pages["https://other.example/eapi/user/profile"] = function()
+                return "<html>Verifying your browser</html>", nil, 513
+            end
+
+            local _, err = ZlibAccount:request("/eapi/user/profile")
+            assert.are.equal(require("util.errors").ZLIB_UNFOUND, err)
         end)
 
         it("says there's no internet connection when neither its addresses nor where they're listed answer", function()
