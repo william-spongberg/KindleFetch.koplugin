@@ -1,5 +1,6 @@
 local JSON = require("json")
 local HttpUtil = require("util.httputil")
+local CurlUtil = require("util.curlutil")
 local LogUtil = require("util.logutil")
 local KindleFetchSettings = require("settings.settings")
 local UrlApi = require("api.urlapi")
@@ -15,6 +16,9 @@ local ZlibAccount = {
 
 -- where it's logged in to, whose answers aren't logged, as they have the account's key and email in them
 local LOGIN_PATH = "/eapi/user/login"
+
+-- what went wrong with an address that was waited for in vain
+local TIMED_OUT = CurlUtil.getErrorMeaning(28)
 
 -- the account saved, whose key and email are never logged from then on, as Z-Library can say either back
 local function savedAccount()
@@ -70,8 +74,9 @@ local function readAnswer(self, data, path, account)
 end
 
 -- ask Z-Library's API at path, posting form if given, trying each address, then looking them up again if none answer
--- (with refresh, and answer_err, what went wrong with the last that did, which says more than why another didn't)
-function ZlibAccount:request(path, form, refresh, answer_err)
+-- (with refresh, answer_err, what went wrong with the last that did, which says more than why another didn't, and
+-- timed_out, those that did, by address, which aren't waited for again)
+function ZlibAccount:request(path, form, refresh, answer_err, timed_out)
     local urls, urls_err = UrlApi:getZlibUrls(refresh)
     if not urls then
         return nil, urls_err ~= HttpUtil.CANCELLED and answer_err or UrlApi.explainLookupFailure(urls_err)
@@ -84,10 +89,20 @@ function ZlibAccount:request(path, form, refresh, answer_err)
     local unanswered = {}
     local unresolved = 0
     local answered = false
+    timed_out = timed_out or {}
+    local to_try = {}
+    for __, url in ipairs(urls) do
+        if timed_out[url] then
+            table.insert(unanswered, url)
+            last_err = Errors.noAnswer("Z-Library", TIMED_OUT)
+        else
+            table.insert(to_try, url)
+        end
+    end
     -- what happened with the address tried last, said while the next is tried, so that it doesn't look stuck
     local before
-    for index, url in ipairs(urls) do
-        local trying = T(_("Trying %1 (address %2 of %3)..."), LogUtil.site(url), index, #urls)
+    for index, url in ipairs(to_try) do
+        local trying = T(_("Trying %1 (address %2 of %3)..."), LogUtil.site(url), index, #to_try)
         HttpUtil.sayStatus(before and before .. "\n" .. trying or trying)
         local body, err, status = HttpUtil.getBody(url .. path, {
             form = form,
@@ -139,6 +154,7 @@ function ZlibAccount:request(path, form, refresh, answer_err)
             UrlApi:deleteZlibUrl(url)
         else
             table.insert(unanswered, url)
+            timed_out[url] = err == TIMED_OUT or nil
             last_err = Errors.noAnswer("Z-Library", err)
             if err == HttpUtil.UNRESOLVED then
                 unresolved = unresolved + 1
@@ -158,7 +174,7 @@ function ZlibAccount:request(path, form, refresh, answer_err)
 
     if not refresh then
         LogUtil.info("none of Z-Library's addresses answered, looking them up again")
-        return self:request(path, form, true, answer_err)
+        return self:request(path, form, true, answer_err, timed_out)
     end
     -- most addresses' names couldn't be looked up just after their list's was, so the network's likely blocking them
     -- (#55)
