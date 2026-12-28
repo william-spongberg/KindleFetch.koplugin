@@ -4,7 +4,8 @@ local ffi = require("ffi")
 ffi.cdef [[int setenv(const char *name, const char *value, int overwrite);]]
 
 local repo = assert(os.getenv("E2E_REPO"), "run the end-to-end tests with e2e/run.sh")
-package.path = repo .. "/e2e/?.lua;" .. package.path
+-- (with the pages the specs' sites answer with, see spec/fixtures.lua)
+package.path = repo .. "/e2e/?.lua;" .. repo .. "/spec/?.lua;" .. package.path
 local profile_name = os.getenv("E2E_PROFILE")
 local profile = assert(require("profiles")[profile_name], "unknown device profile " .. tostring(profile_name))
 
@@ -34,7 +35,7 @@ Device.input.dummy = true
 
 local H = require("helpers")
 
--- KOReader loads every copy of a plugin it finds, so test only the one linked into KO_HOME, not one in KOReader itself
+-- KOReader loads every copy of a plugin it finds, so test only the one copied into KO_HOME, not one in KOReader itself
 local PluginLoader = require("pluginloader")
 local discover = PluginLoader._discover
 function PluginLoader:_discover()
@@ -144,7 +145,10 @@ local function runTest(node)
 
     local started = os.time()
     local ok, err = xpcall(function()
-        H.clearCaches()
+        -- (one a test started keeps those from before it restarted, see offline_updates_e2e.lua)
+        if not os.getenv("E2E_STEP") then
+            H.clearCaches()
+        end
         for _, b in ipairs(chain) do
             for _, fn in ipairs(b.before_each) do
                 fn()

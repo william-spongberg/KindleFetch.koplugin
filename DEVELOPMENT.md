@@ -79,7 +79,7 @@ The feedback Worker's tests need Node: `node --test "feedback-worker/*.test.js"`
 
 ### End-to-end tests
 
-The tests in `e2e/` run KindleFetch in the KOReader Flatpak with no window, tapping through menus and dialogs as a user would. They search each site, download and open *Pride and Prejudice*, manage downloads, change settings and check for updates. They run once per emulated device in `e2e/profiles.lua` (a basic Kindle, Kindle Paperwhite, Kobo Aura One and Android phone), and always use the repository's copy of the plugin.
+The tests in `e2e/` run KindleFetch in the KOReader Flatpak with no window, tapping through menus and dialogs as a user would. They search each site, download and open *Pride and Prejudice*, manage downloads, change settings and check for updates. They run once per emulated device in `e2e/profiles.lua` (a basic Kindle, Kindle Paperwhite, Kobo Aura One and Android phone), and always use a copy of the repository's plugin, made as they start, as some install other versions over it.
 
 They need internet access, take a few minutes, and aren't run in CI. The Flatpak can't see `/tmp`, so run them from a copy in your home folder.
 
@@ -91,6 +91,7 @@ e2e/run.sh -k koreader/koreader-emulator-x86_64-linux-gnu-debug/koreader   # KOR
 ```
 
 - **Z-Library** tests need the same environment variables as above. Only the Kindle Paperwhite downloads from it, as each download counts against the account's daily limit.
+- **Offline** tests (`e2e/offline_*_e2e.lua`) need Python 3 and OpenSSL, but no internet. `run.sh` starts `e2e/standin.py`, which curl and KOReader's HTTP then ask instead of the real sites, and each test says what every address answers with `StandIn.serve` (`e2e/standin.lua`), such as an error, half a book or nothing. Run only these with `e2e/run.sh -p kindle "Offline"`. Those that update or damage KindleFetch start a KOReader of their own, whose logs and screenshots go in a folder named after the test.
 - **Library** tests (`e2e/library_e2e.lua`) need Calibre installed (e.g. `sudo dnf install calibre`) and not open. `run.sh` starts Calibre's content server on a test library in `e2e/.tmp/calibre`, with a login, so that Digest authentication is covered.
 
 Screenshots of each step, downloaded books and KOReader's log go in `e2e/.tmp/<device>/`, along with a screenshot of any failure.

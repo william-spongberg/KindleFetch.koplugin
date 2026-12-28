@@ -3,6 +3,7 @@
 local Device = require("device")
 local Event = require("ui/event")
 local Geom = require("ui/geometry")
+local MD5 = require("ffi/MD5")
 local UIManager = require("ui/uimanager")
 local ffiUtil = require("ffi/util")
 local time = require("ui/time")
@@ -46,10 +47,46 @@ function H.poll(timeout, check)
     return ok and result or nil
 end
 
+-- wait for what check() returns, failing at once where a message says something went wrong instead
+function H.waitUnlessError(what, check)
+    return H.waitFor(what, 30, function()
+        local failure = H.errorShown()
+        if failure then
+            error(failure, 0)
+        end
+        return check()
+    end)
+end
+
 function H.eq(expected, actual, what)
     if expected ~= actual then
         error(string.format("%s: expected %s, got %s", what or "value", tostring(expected), tostring(actual)), 2)
     end
+end
+
+-- check that text has part in it, or that it hasn't
+function H.includes(text, part)
+    if not text:find(part, 1, true) then
+        error(string.format("%q isn't in: %s", part, text), 2)
+    end
+end
+function H.leavesOut(text, part)
+    if text:find(part, 1, true) then
+        error(string.format("%q is in: %s", part, text), 2)
+    end
+end
+
+function H.readFile(path)
+    local file = assert(io.open(path, "rb"))
+    local content = file:read("*a")
+    file:close()
+    return content
+end
+
+function H.writeFile(path, content)
+    local file = assert(io.open(path, "wb"))
+    file:write(content)
+    file:close()
 end
 
 -- text without the marks that keep a title the right way round in a sentence in Hebrew or Arabic, which don't show
@@ -73,6 +110,23 @@ function H.isShown(widget)
         end
     end
     return false
+end
+
+-- the window in front, under any notification
+function H.frontWindow()
+    for _, window in ipairs(H.windows()) do
+        if not window.toast then
+            return window
+        end
+    end
+end
+
+-- wait for the menu or dialog called title to be the window in front, returning it
+function H.waitForWindow(title)
+    return H.waitUnlessError(title, function()
+        local window = H.frontWindow()
+        return window.title == title and window
+    end)
 end
 
 -- skip references back to the rest of KOReader, so searches stay within the widget
@@ -122,6 +176,12 @@ function H.findButton(text, root)
     end, root)
 end
 
+function H.waitForButton(text)
+    return H.waitUnlessError("a button saying " .. text, function()
+        return H.findButton(text)
+    end)
+end
+
 -- tap the screen at x, y, as a finger would
 function H.tapAt(x, y)
     UIManager:sendEvent(Event:new("Gesture", {
@@ -148,6 +208,55 @@ end
 function H.tapButton(text, root)
     H.pump()
     H.tap(assert(H.findButton(text, root), "no button labelled " .. text))
+end
+
+-- tap the icon called name at the top of a menu, e.g. "close"
+function H.tapIcon(menu, name)
+    H.tap(H.find(function(widget)
+        return widget.icon == name and widget.onTapIconButton
+    end, menu))
+end
+
+-- hold a finger on the middle of a widget
+function H.hold(widget)
+    local dimen = widget.dimen
+    UIManager:sendEvent(Event:new("Gesture", {
+        ges = "hold",
+        pos = Geom:new {
+            x = dimen.x + math.floor(dimen.w / 2),
+            y = dimen.y + math.floor(dimen.h / 2),
+            w = 0,
+            h = 0,
+        },
+        time = time.now(),
+    }))
+    H.pump()
+end
+
+-- type text into the dialog in front, or a table of texts into its fields by their numbers, and tap a button of its
+function H.typeAndTap(text, button)
+    local dialog = H.waitUnlessError("a dialog to type in", function()
+        local window = H.frontWindow()
+        return window.getInputText and window
+    end)
+    if type(text) == "table" then
+        for i, field_text in pairs(text) do
+            dialog.input_fields[i]:setText(field_text)
+        end
+    else
+        dialog:setInputText(text)
+    end
+    H.tapButton(button, dialog)
+end
+
+-- hold the folder at path in the list of them to choose from, and choose it
+function H.chooseFolder(path)
+    H.hold(H.waitUnlessError("the folder " .. path, function()
+        return H.find(function(widget)
+            return widget.onHoldSelect and widget.entry and widget.entry.path == path
+        end)
+    end))
+    H.tapButton("Choose")
 end
 
 -- wait for the prompt to download a book, whose button says so again where an earlier test left the book there
@@ -223,6 +332,12 @@ function H.openMainMenu(path)
         assert(menu_item, "no menu entry " .. text)
         H.tap(menu_item)
     end
+end
+
+-- open Kindle Fetch's settings, returning their menu
+function H.openSettings()
+    H.openMainMenu({ "Kindle Fetch", "Settings" })
+    return H.waitForWindow("Kindle Fetch Settings")
 end
 
 -- what to search for: a popular book, mostly in other languages on the first pages of Library Genesis' results
@@ -328,6 +443,22 @@ function H.books(menu)
     return books
 end
 
+-- wait for the results to list the books with these titles, in this order, and no others, returning their menu
+function H.waitForBooks(...)
+    local titles = table.concat({ ... }, ", ")
+    return H.waitUnlessError("the results to list " .. titles, function()
+        local menu = H.plugin().books_menu
+        if not (menu and H.isShown(menu)) then
+            return nil
+        end
+        local listed = {}
+        for _, book in ipairs(H.books(menu)) do
+            table.insert(listed, book.display_title)
+        end
+        return table.concat(listed, ", ") == titles and menu
+    end)
+end
+
 -- turn to the page with the book (or other entry) and tap it
 function H.tapMenuEntry(menu, predicate)
     local index
@@ -361,10 +492,63 @@ function H.tapMenuEntry(menu, predicate)
     ))
 end
 
+-- the same for the entry that says text
+function H.tapEntry(menu, text)
+    H.tapMenuEntry(menu, function(item)
+        return item.text == text
+    end)
+end
+
+-- what a menu says on the right of the entry that says text, e.g. how a setting is set
+function H.valueOf(menu, text)
+    for _, item in ipairs(menu.item_table) do
+        if item.text == text then
+            return item.mandatory
+        end
+    end
+    error("no entry " .. text, 2)
+end
+
 function H.tapBook(menu, book)
     H.tapMenuEntry(menu, function(item)
         return item.book == book
     end)
+end
+
+-- choose the book called title in the results, showing the prompt to download it
+function H.chooseBook(menu, title)
+    H.tapMenuEntry(menu, function(item)
+        return item.book and item.book.display_title == title
+    end)
+    H.waitForDownloadPrompt()
+end
+
+-- and download it
+function H.download(menu, title)
+    H.chooseBook(menu, title)
+    H.tapButton("Download")
+end
+
+-- where an epub called title is downloaded to
+function H.pathOf(title)
+    return H.books_dir .. "/" .. title .. ".epub"
+end
+
+-- wait to be asked whether to read the book just downloaded to path, checking that it's all there
+function H.waitForDownload(path, md5)
+    -- (which the prompt to download a book again hasn't, though it has Read now)
+    H.waitForButton("Not now")
+    H.eq(md5, MD5.sumFile(path), "md5 of the book")
+end
+
+-- tap Read now, and wait for the book at path to open
+function H.readNow(path)
+    local ReaderUI = require("apps/reader/readerui")
+    H.tapButton("Read now")
+    local document = H.waitUnlessError("the book to open", function()
+        return ReaderUI.instance and ReaderUI.instance.document
+    end)
+    H.eq(path, document.file, "book opened")
 end
 
 -- remove a downloaded book, and what KOReader noted down about it while it was read
@@ -456,6 +640,18 @@ function H.dismissError()
             return
         end
     end
+end
+
+-- wait to be told that something went wrong, which has to be what text says
+function H.waitForError(text)
+    H.includes(H.waitFor("what went wrong to be said", 30, H.errorShown), text)
+end
+
+-- wait for a message saying text, returning all it says
+function H.waitForMessage(text)
+    return H.waitUnlessError("a message saying " .. text, function()
+        return H.messageSaying(text)
+    end)
 end
 
 -- wait for a notification containing text, shown after the first `since` notifications

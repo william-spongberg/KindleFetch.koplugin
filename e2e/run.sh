@@ -44,6 +44,10 @@ if [[ -z "${koreader_dir}" ]] && ! flatpak info rocks.koreader.KOReader >/dev/nu
     exit 2
 fi
 
+# what's started for the tests, stopped once they're over
+started=()
+trap 'kill "${started[@]}" 2>/dev/null' EXIT
+
 # serve a library holding Pride and Prejudice for e2e/library_e2e.lua, with a Digest login, unless Calibre is open
 calibre_vars=()
 if command -v calibre-server >/dev/null 2>&1 && command -v calibredb >/dev/null 2>&1; then
@@ -61,7 +65,7 @@ if command -v calibre-server >/dev/null 2>&1 && command -v calibredb >/dev/null 
         calibre-server --port "${calibre_port}" --listen-on 127.0.0.1 --disable-use-bonjour --enable-auth \
             --userdb "${calibre}/users.sqlite" "${calibre}/library" >"${calibre}/server.log" 2>&1 &
         calibre_pid=$!
-        trap 'kill "${calibre_pid}" 2>/dev/null' EXIT
+        started+=("${calibre_pid}")
         for _ in $(seq 1 30); do
             if curl -s -o /dev/null "http://127.0.0.1:${calibre_port}/opds"; then
                 calibre_vars=(
@@ -87,7 +91,18 @@ for profile in "${profiles[@]}"; do
     work="${repo}/e2e/.tmp/${profile}"
     rm -rf "${work}"
     mkdir -p "${work}/koreader/plugins" "${work}/books" "${work}/screenshots"
-    ln -s "${repo}/kindlefetch.koplugin" "${work}/koreader/plugins/kindlefetch.koplugin"
+    # (a copy, so nothing a test installs over it touches the repository's)
+    cp -r "${repo}/kindlefetch.koplugin" "${work}/koreader/plugins/"
+
+    # answer for the sites, for the tests that say what each does (see e2e/standin.lua), as if on the internet
+    if command -v python3 >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
+        python3 "${repo}/e2e/standin.py" "${work}/standin" &
+        started+=("$!")
+        for _ in $(seq 1 50); do
+            [[ -e "${work}/standin/ports" ]] && break
+            sleep 0.1
+        done
+    fi
 
     env_vars=(
         "E2E_REPO=${repo}"
