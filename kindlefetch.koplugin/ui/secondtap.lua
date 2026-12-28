@@ -31,8 +31,12 @@ function SecondTap.show(dialog)
 end
 
 -- show a dialog nobody asked for just now, ignoring taps for a moment, as one meant for the page being read, or typing,
--- would answer it
+-- would answer it; it stays over what's opened after it, to be seen, and closes as KOReader exits, which waits for it
 function SecondTap.showUnasked(dialog)
+    dialog.modal = true
+    function dialog:onExit()
+        UIManager:close(self)
+    end
     SecondTap.show(dialog)
     UIManager:forceRePaint()
     Device.input:inhibitInputUntil(1)
