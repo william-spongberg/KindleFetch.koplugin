@@ -277,6 +277,10 @@ local function createStubs(state)
         hasKeys = function(self)
             return self.keys
         end,
+        -- and ones to type with
+        hasKeyboard = function(self)
+            return self.keyboard
+        end,
         -- and ones to move between things with
         hasDPad = function(self)
             return self.dpad

@@ -1072,7 +1072,7 @@ describe("KindleFetch", function()
         end)
 
         -- which stays on top of everything
-        it("closes the keyboard to show what's chosen from in the search box", function()
+        it("closes the keyboard to show what's chosen from in the search box, until that's closed", function()
             settings.recent_searches = { "emma" }
             local plugin = openUI()
             for _, id in ipairs({ "sites", "recent" }) do
@@ -1080,6 +1080,8 @@ describe("KindleFetch", function()
                 buttonWithId(plugin.search_box, id).callback()
                 assert.is_true(plugin.search_box.keyboard_closed)
                 assert.are_not.equal(plugin.search_box, helper.lastShown())
+                helper.lastShown().tap_close_callback()
+                assert.is_true(plugin.search_box:isKeyboardVisible())
             end
         end)
 

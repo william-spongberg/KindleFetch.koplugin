@@ -149,6 +149,10 @@ Many networks and internet providers block Library Genesis. To check, try openin
 - a different DNS server on your router, such as 1.1.1.1 or 8.8.8.8
 - a proxy (**HTTP Proxy** in the settings, under **Advanced**) or VPN
 
+### The on-screen keyboard doesn't show
+
+KOReader hides it when it finds a keyboard connected, which it also looks for on Kindles since v2026.07. To show it anyway, turn on **Settings → Device → Keyboard → Show virtual keyboard** in KOReader's menu. **Kindle Fetch → Diagnostics** says whether this is why.
+
 ### Your library can't be added or reached
 
 - Make sure the server is running and the e-reader is on the same network.

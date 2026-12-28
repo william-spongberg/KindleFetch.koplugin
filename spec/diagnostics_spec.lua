@@ -86,7 +86,16 @@ describe("Diagnostics", function()
             assert.matches("\nZ-Library: not logged in, at https://z-lib.sk\n", report, 1, true)
             assert.matches("\nLanguages: en\n", report, 1, true)
             assert.matches("\nEncrypted DNS: off\n", report, 1, true)
+            assert.matches("\nOn-screen keyboard: on\n", report, 1, true)
             assert.matches("\nCovers: on\n", report, 1, true)
+        end)
+
+        it("says when KOReader hides the on-screen keyboard, as it finds one connected", function()
+            require("device").keyboard = true
+            assert.matches("\nOn-screen keyboard: off (KOReader finds a keyboard ", Diagnostics.report(), 1, true)
+
+            helper.state.reader_settings.virtual_keyboard_enabled = true
+            assert.matches("\nOn-screen keyboard: on\n", Diagnostics.report(), 1, true)
         end)
 
         it("says when another version waits for KOReader to restart", function()
