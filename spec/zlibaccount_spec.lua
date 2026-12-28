@@ -449,6 +449,6 @@ describe("ZlibAccount", function()
             assert.are.equal("number", type(data.user.downloads_limit))
         end)
     else
-        pending("logs in to the live Z-Library site (needs KINDLEFETCH_ZLIB_EMAIL and KINDLEFETCH_ZLIB_PASSWORD)")
+        pending("logs in to the live Z-Library site #live (needs KINDLEFETCH_ZLIB_EMAIL and KINDLEFETCH_ZLIB_PASSWORD)")
     end
 end)
