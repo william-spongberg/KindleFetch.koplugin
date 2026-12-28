@@ -1,3 +1,4 @@
+local ListUtil = require("util.listutil")
 local LogUtil = require("util.logutil")
 local StringUtil = require("util.stringutil")
 local KindleFetchSettings = require("settings.settings")
@@ -11,7 +12,6 @@ local _ = require("gettext")
 -- searches Z-Library as the account logged into (see ZlibAccount), and finds its books' download links (see Site)
 local ZlibSearch = Site:extend {
     NAME = "Z-Library",
-    -- searching it needs an account, logged into before searching (see ZlibLogin)
     NEEDS_LOGIN = true,
     -- its links each go to one of its servers, which can fail, and asking again the same day isn't another download
     NEW_LINK_WHEN_SERVER_FAILS = true,
@@ -47,15 +47,11 @@ end
 -- the search as the form Z-Library's API is sent: the languages by name, as it knows them (unless all are chosen)
 function ZlibSearch.buildForm(query, page, languages, file_types)
     local form = { { "message", query } }
-    local available = KindleFetchSettings:getAvailableLanguages()
-    if #languages < #available then
+    if #languages < #KindleFetchSettings:getAvailableLanguages() then
         for __, code in ipairs(languages) do
-            for __, language in ipairs(available) do
-                if language.code == code then
-                    for __, name in ipairs(LANGUAGE_NAMES[code] or { language.text:lower() }) do
-                        table.insert(form, { "languages[]", name })
-                    end
-                end
+            local name = Site.nameOfLanguage(code)
+            for __, their_name in ipairs(LANGUAGE_NAMES[code] or { name and name:lower() }) do
+                table.insert(form, { "languages[]", their_name })
             end
         end
     end
@@ -67,44 +63,31 @@ function ZlibSearch.buildForm(query, page, languages, file_types)
     return form
 end
 
--- a field of a book as text, or nil when it's empty, or isn't text at all (e.g. JSON's null)
-local function text(value)
-    if type(value) == "number" then
-        value = tostring(value)
-    end
-    if type(value) ~= "string" then
-        return nil
-    end
-    value = StringUtil.trim(StringUtil.collapseWhitespace(StringUtil.convertHtmlToText(value)))
-    return value ~= "" and value or nil
-end
-
 -- the book, or nil, and whether that's because it couldn't be read, rather than it not being in a preferred file type
-local function parseBook(book, is_preferred)
+local function parseBook(book, file_types)
     if type(book) ~= "table" then
         return nil, true
     end
     local id = tonumber(book.id)
     -- both of which are sent back in the address its download link is asked for at
-    local hash = text(book.hash)
-    hash = hash and hash:match("^%w+$")
-    local title = text(book.title)
-    local file_type = text(book.extension)
-    file_type = file_type and file_type:lower()
+    local hash = (Book.text(book.hash) or ""):match("^%w+$")
+    local title = Book.text(book.title)
+    local file_type = Book.text(book.extension)
     if not (id and hash and title and file_type) then
         LogUtil.warn("skipped a book without an id, hash, title or file type")
         return nil, true
     end
+    file_type = file_type:lower()
     -- in case Z-Library didn't keep to the file types it was asked for
-    if not is_preferred[file_type] then
+    if not ListUtil.indexOf(file_types, file_type) then
         LogUtil.debug("skipped", id, "as it isn't in a preferred file type")
         return nil
     end
 
     -- without the other ways of writing the authors' names, in brackets, or what's left of a missing name after them
-    local authors = StringUtil.cleanTitle(text(book.author) or ""):gsub("[,;&%s]+$", "")
+    local authors = StringUtil.cleanTitle(Book.text(book.author) or ""):gsub("[,;&%s]+$", "")
     local year = tonumber(book.year)
-    local cover = text(book.cover)
+    local cover = Book.text(book.cover)
     -- (named after its id where there's nothing in its title to name its file after)
     local book_id = SOURCE .. "_" .. id
     return Book.new(SOURCE, {
@@ -114,9 +97,9 @@ local function parseBook(book, is_preferred)
         title = title,
         authors = authors,
         year = year and year > 0 and tostring(year) or nil,
-        language = text(book.language),
+        language = Book.text(book.language),
         file_type = file_type,
-        file_size = text(book.filesizeString),
+        file_size = Book.text(book.filesizeString),
         -- the book is shown without a cover rather than asking curl for an address that isn't just an address
         image_url = StringUtil.isSafeUrl(cover) and cover or nil,
     }, book_id)
@@ -127,14 +110,10 @@ function ZlibSearch.parseResults(data, file_types)
     if type(data) ~= "table" or type(data.books) ~= "table" then
         return nil
     end
-    local is_preferred = {}
-    for __, file_type in ipairs(file_types) do
-        is_preferred[file_type] = true
-    end
 
     local books, read = {}, 0
     for __, result in ipairs(data.books) do
-        local book, unreadable = parseBook(result, is_preferred)
+        local book, unreadable = parseBook(result, file_types)
         if book then
             table.insert(books, book)
             LogUtil.debug("new book found", book)
@@ -169,7 +148,7 @@ function ZlibSearch:fetchResults(search)
     if next_page and next_page <= page then
         next_page = nil
     end
-    self:logPage(page, #books, #data.books, next_page, tostring(tonumber(pagination.total_items) or "unknown"))
+    self:logPage(page, #books, #data.books, next_page, tonumber(pagination.total_items) or "unknown")
     return books, nil, next_page, read
 end
 
@@ -196,7 +175,7 @@ function ZlibSearch:findDownloadLink(book, __, failed_url)
 
     local failed_site = failed_url and LogUtil.site(failed_url)
     local link
-    for __ = 1, failed_site and LINK_ASKS or 1 do
+    for __ = 1, LINK_ASKS do
         local data
         data, err = ZlibAccount:request(string.format("/eapi/book/%d/%s/file", book.zlib_id, book.hash))
         if not data then

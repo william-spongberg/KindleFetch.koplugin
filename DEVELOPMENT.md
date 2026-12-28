@@ -165,6 +165,7 @@ kindlefetch.koplugin/
 │   ├── downloadprogress.lua  # Progress with Hide and Cancel
 │   ├── downloadlist.lua      # Downloads in progress, finished and failed, updated while open
 │   ├── waitingmessage.lua    # "Waiting for…" message with Cancel
+│   ├── dialogs.lua           # Forms, questions and lists of buttons, as several places show them
 │   ├── backgroundtask.lua    # Runs network work without blocking KOReader
 │   ├── errorfixes.lua        # The fix buttons offered with errors
 │   ├── connection.lua        # Turns Wi-Fi on for what needs it
@@ -207,6 +208,7 @@ kindlefetch.koplugin/
     ├── guard.lua             # Catches errors in scheduled callbacks and cleans up
     ├── languagecodes.lua     # Language code mapping
     ├── stringutil.lua        # String helpers
+    ├── listutil.lua          # List helpers
     ├── versionutil.lua       # Version comparison
     ├── logutil.lua           # Logger wrapper
     └── notifyutil.lua        # Notifications and persistent error messages

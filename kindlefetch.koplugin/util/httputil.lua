@@ -111,17 +111,17 @@ function HttpUtil.requestBody(request_url, opts)
     end
 
     local body, err, status, final_url = CurlTransport.fetchPage(request, HttpUtil.getTrapWidget())
+    if body then
+        tls_fallbacks = 0
+    end
     if body or not canAskInstead(request, err) then
-        if body then
-            tls_fallbacks = 0
-        end
         return body, err, status, final_url
     end
     LogUtil.warn("curl couldn't fetch from", LogUtil.site(request_url) .. ":", err .. ", so trying KOReader's own HTTP")
     local curls_fault, fetched, fetch_err, fetch_status, fetch_url =
         fetchInstead(request, CurlUtil.isCertificateFailure(err))
     if not fetched then
-        return nil, Errors.isRefusal(fetch_err) and fetch_err or err, status
+        return nil, Errors.isRefusal(fetch_err) and fetch_err or err
     end
     stopIfBroken(err)
     if curls_fault then
@@ -132,7 +132,7 @@ function HttpUtil.requestBody(request_url, opts)
             )
         end
     end
-    return fetched, fetch_err, fetch_status, fetch_url
+    return fetched, nil, fetch_status, fetch_url
 end
 
 -- a page's body, or nil and why, its HTTP status, and where it was once redirected (always known for a library's); not

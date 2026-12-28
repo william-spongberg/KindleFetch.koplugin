@@ -57,21 +57,18 @@ end
 
 -- asking for each of urls at once, with one set of options: a library's login only where they're all from it
 function Request.batch(urls)
-    local all_local, group = #urls > 0, LibrarySites.groupOf(urls[1])
+    local login = LibrarySites.loginFor(urls[1])
+    local all_local, one_group = true, true
     for __, url in ipairs(urls) do
         all_local = all_local and StringUtil.isLocalUrl(url)
-        if LibrarySites.groupOf(url) ~= group then
-            group = nil
-        end
+        one_group = one_group and LibrarySites.groupOf(url) == LibrarySites.groupOf(urls[1])
     end
     -- as it would go to the others too
-    local login = LibrarySites.loginFor(urls[1] or "")
-    if login and not group then
+    if login and not one_group then
         LogUtil.warn("downloading files from several sites, so without the login of the library one is on")
         login = nil
     end
     return setmetatable({
-        urls = urls,
         is_local = all_local,
         login = login,
         check_certificate = login ~= nil and isHttps(urls[1]),
@@ -88,10 +85,7 @@ end
 -- whether its form and cookies, which can be a login, can follow a redirect to url: on its own site, or a trusted one
 function Request:canGoTo(url)
     local site = StringUtil.siteOf(url)
-    if site and site == StringUtil.siteOf(self.url) then
-        return true
-    end
-    for __, trusted in ipairs(self.trusted) do
+    for __, trusted in ipairs({ self.url, unpack(self.trusted) }) do
         if site and site == StringUtil.siteOf(trusted) then
             return true
         end

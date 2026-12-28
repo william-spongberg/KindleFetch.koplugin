@@ -33,6 +33,7 @@ local CoverCache = require("cache.covercache")
 local CoverPlaceholder = require("ui.coverplaceholder")
 local ScreenSize = require("ui.screensize")
 local Guard = require("util.guard")
+local Dialogs = require("ui.dialogs")
 local SecondTap = require("ui.secondtap")
 local T = require("ffi/util").template
 local _ = require("gettext")
@@ -59,18 +60,6 @@ local AUTHOR_FACE = Font:getFace("cfont", 17)
 local DETAIL_FACE = Font:getFace("cfont", 15)
 local LABEL_FACE = Font:getFace("cfont", 14)
 
--- have Back, on devices with one, call close
-local function closeOnBack(container, close)
-    if Device:hasKeys() then
-        container.key_events = container.key_events or {}
-        container.key_events.Close = { { Device.input.group.Back } }
-    end
-    function container.onClose()
-        close()
-        return true
-    end
-end
-
 -- so that a second tap on what opened something doesn't land on what's opened
 local function ignoreSecondTap()
     Device.input:inhibitInputUntil(true)
@@ -79,58 +68,57 @@ end
 -- on_download is called with the path chosen, and on_read, where given, with a book's that's there already
 -- missing_folder, where given, is one that can't be found, which filepath is instead of
 function DownloadPrompt.new(book, filepath, on_download, on_read, missing_folder)
-    local self = setmetatable({}, DownloadPrompt)
-
     LogUtil.debug("params given to DownloadPrompt", book.title, filepath)
 
-    self.book = book
-    self.filepath = filepath
-    self.on_download = on_download
-    self.on_read = on_read
-    self.missing_folder = missing_folder
-    self.fullscreen_cover_shown = false
+    -- what's all over the screen, for taps outside the prompt, with keys to move between what can be tapped (see
+    -- layOutKeys)
+    local window = FocusManager:new {}
+    local prompt = setmetatable({
+        book = book,
+        filepath = filepath,
+        on_download = on_download,
+        on_read = on_read,
+        missing_folder = missing_folder,
+        fullscreen_cover_shown = false,
+        outer_container = window,
+    }, DownloadPrompt)
 
-    -- wrap everything to handle outside taps
-    local parent_ref = self
-    -- (with keys to move between what can be tapped, see layOutKeys)
-    self.outer_container = FocusManager:new {}
-    function self.outer_container.onTapOutside(__, __, ges)
-        if ges.pos:notIntersectWith(parent_ref.frame.dimen) then
-            parent_ref:close()
+    function window.onTapOutside(__, __, ges)
+        if ges.pos:notIntersectWith(prompt.frame.dimen) then
+            prompt:close()
             SecondTap.ignore()
             return true
         end
         return false
     end
-    closeOnBack(self.outer_container, function()
-        self:close()
-    end)
+    function window.onClose()
+        prompt:close()
+        return true
+    end
+    Dialogs.closeOnBack(window)
     -- show the cover or drop its placeholder once it's done, not on other books'; errors are only logged (see Guard)
-    self.outer_container.onKindleFetchCoversDownloaded = Guard.wrap("showing the book's cover", function()
-        if parent_ref:coverState() ~= parent_ref.cover_state then
-            parent_ref:refreshCover()
+    window.onKindleFetchCoversDownloaded = Guard.wrap("showing the book's cover", function()
+        if prompt:coverState() ~= prompt.cover_state then
+            prompt:refreshCover()
         end
     end, Guard.quiet)
     -- laid out for the screen's new size, as in Android's split screen, along with the cover over it
-    ScreenSize.onResize(self.outer_container, "laying the prompt out for the screen's new size", function()
-        parent_ref:build()
-        if parent_ref.fullscreen_cover_shown then
-            parent_ref:closeFullscreenCover()
-            parent_ref:showFullscreenCover()
+    ScreenSize.onResize(window, "laying the prompt out for the screen's new size", function()
+        prompt:build()
+        if prompt.fullscreen_cover_shown then
+            prompt:closeFullscreenCover()
+            prompt:showFullscreenCover()
         end
         UIManager:setDirty("all", "ui")
     end)
 
-    self:build()
-    return self
+    prompt:build()
+    return prompt
 end
 
 -- lay the prompt out in the middle of the screen, as it is now
 function DownloadPrompt:build()
-    local screen_size = Geom:new {
-        w = Screen:getWidth(),
-        h = Screen:getHeight(),
-    }
+    local screen_size = Screen:getSize()
     local room = screen_size.w - 2 * (Size.padding.large + Size.border.window)
     self.content_width = math.max(MIN_CONTENT_WIDTH, math.min(CONTENT_WIDTH, room))
     self.outer_container.dimen = screen_size
@@ -161,11 +149,10 @@ function DownloadPrompt:build()
         self:layOut(),
     }
 
-    self.container = CenterContainer:new {
-        dimen = screen_size:copy(),
+    self.outer_container[1] = CenterContainer:new {
+        dimen = Screen:getSize(),
         self.frame,
     }
-    self.outer_container[1] = self.container
     self:layOutKeys()
 end
 
@@ -247,10 +234,7 @@ function DownloadPrompt:download()
     self:close()
     -- (as something may be asked before its progress shows, such as turning on Wi-Fi)
     Device.input:inhibitInputUntil(0.3)
-
-    if self.on_download then
-        self.on_download(self.filepath)
-    end
+    self.on_download(self.filepath)
 end
 
 -- the full-size cover once downloaded (after it was first enlarged), otherwise the thumbnail from the search results
@@ -280,46 +264,41 @@ function DownloadPrompt:buildCover()
 
     local cover_file = self:coverFile()
     if cover_file then
-        local cover_image = ImageWidget:new {
-            file = cover_file,
-            width = COVER_WIDTH,
-            height = COVER_HEIGHT,
-            scale_factor = 0,
-            alpha = true,
-        }
-
-        -- make cover tappable for fullscreen
-        local parent_ref = self
-        self.cover_container = InputContainer:new {}
-        self.cover_container.dimen = Geom:new {
+        local cover_size = Geom:new {
             w = COVER_WIDTH,
             h = COVER_HEIGHT,
         }
-        self.cover_container.ges_events = {
-            TapCover = {
-                GestureRange:new {
-                    ges = "tap",
-                    range = self.cover_container.dimen,
+        self.cover_container = InputContainer:new {
+            dimen = cover_size,
+            ges_events = {
+                TapCover = {
+                    GestureRange:new {
+                        ges = "tap",
+                        range = cover_size,
+                    },
+                },
+            },
+            FrameContainer:new {
+                bordersize = 0,
+                padding = 0,
+                focusable = true,
+                focus_inner_border = true,
+                CenterContainer:new {
+                    dimen = cover_size:copy(),
+                    ImageWidget:new {
+                        file = cover_file,
+                        width = COVER_WIDTH,
+                        height = COVER_HEIGHT,
+                        scale_factor = 0,
+                        alpha = true,
+                    },
                 },
             },
         }
-        function self.cover_container:onTapCover()
-            parent_ref:toggleFullscreenCover()
+        function self.cover_container.onTapCover()
+            self:toggleFullscreenCover()
             return true
         end
-        self.cover_container[1] = FrameContainer:new {
-            bordersize = 0,
-            padding = 0,
-            focusable = true,
-            focus_inner_border = true,
-            CenterContainer:new {
-                dimen = Geom:new {
-                    w = COVER_WIDTH,
-                    h = COVER_HEIGHT,
-                },
-                cover_image,
-            },
-        }
         self.cover = self.cover_container
     elseif CoverCache:isComing(self.book) then
         self.cover = CoverPlaceholder.new(COVER_WIDTH, COVER_HEIGHT)
@@ -381,6 +360,7 @@ function DownloadPrompt:buildDetails(width)
         label_width = math.max(label_width, label:getSize().w)
         label:free()
     end
+    label_width = label_width + Size.padding.small
     local gap = Size.padding.large
 
     local rows = VerticalGroup:new {
@@ -400,7 +380,7 @@ function DownloadPrompt:buildDetails(width)
             HorizontalGroup:new {
                 align = "center",
                 TextBoxWidget:new {
-                    width = label_width + Size.padding.small,
+                    width = label_width,
                     face = LABEL_FACE,
                     text = detail[1],
                     fgcolor = LABEL_COLOR,
@@ -409,7 +389,7 @@ function DownloadPrompt:buildDetails(width)
                     width = gap,
                 },
                 TextBoxWidget:new {
-                    width = width - label_width - Size.padding.small - gap,
+                    width = width - label_width - gap,
                     face = DETAIL_FACE,
                     text = detail[2],
                     fgcolor = Blitbuffer.COLOR_BLACK,
@@ -423,37 +403,31 @@ end
 -- text over as many lines as it needs, up to max_lines, ending in an ellipsis if there's more of it than that, or for a
 -- title, in its volume's number (see StringUtil.cutTitle)
 local function wrappedText(max_lines, options)
-    if options.title then
-        options.text = BD.auto(StringUtil.cutTitle(options.title, function(title)
-            local widget = TextBoxWidget:new {
-                width = options.width,
-                face = options.face,
-                text = BD.auto(title),
-                bold = options.bold,
-            }
+    local function build(text, height)
+        return TextBoxWidget:new {
+            width = options.width,
+            face = options.face,
+            text = text,
+            bold = options.bold,
+            fgcolor = options.fgcolor,
+            height = height,
+            height_adjust = height ~= nil,
+            height_overflow_show_ellipsis = height ~= nil,
+        }
+    end
+    local text = options.text
+        or BD.auto(StringUtil.cutTitle(options.title, function(title)
+            local widget = build(BD.auto(title))
             local fits = widget:getVisLineCount() <= max_lines
             widget:free()
             return fits
         end, true))
-    end
-    local function build(height)
-        return TextBoxWidget:new {
-            width = options.width,
-            face = options.face,
-            text = options.text,
-            bold = options.bold,
-            fgcolor = options.fgcolor,
-            height = height,
-            height_adjust = height and true or nil,
-            height_overflow_show_ellipsis = height and true or nil,
-        }
-    end
 
-    local widget = build()
+    local widget = build(text)
     if widget:getVisLineCount() > max_lines then
         local height = widget:getLineHeight() * max_lines
         widget:free()
-        widget = build(height)
+        widget = build(text, height)
     end
     return widget
 end
@@ -539,8 +513,7 @@ end
 
 -- the folder the book is saved in, and the name it's saved as
 function DownloadPrompt:folder()
-    local folder = self.filepath:match("^(.*)/[^/]*$")
-    return folder ~= "" and folder or "/"
+    return FileUtil.folderOf(self.filepath)
 end
 function DownloadPrompt:filename()
     return self.filepath:match("([^/]+)$") or ""
@@ -549,8 +522,7 @@ end
 -- what's said above the folder, and why it isn't the one chosen, here or in the settings, where that can't be found
 function DownloadPrompt:missingFolder()
     return self:folder() == KindleFetchSettings:getDownloadDir()
-            and (self.missing_folder or KindleFetchSettings:getMissingDownloadDir())
-        or nil
+        and (self.missing_folder or KindleFetchSettings:getMissingDownloadDir())
 end
 function DownloadPrompt:folderLabel()
     local missing_folder = self:missingFolder()
@@ -635,58 +607,50 @@ function DownloadPrompt:showFullscreenCover()
     self.fullscreen_file = cover_file
     -- only get the full-size cover once wanted, with the thumbnail till it arrives or fails, as it may have already
     CoverCache:downloadFullSize(self.book)
-    local loading_full_size = CoverCache:isFullSizeComing(self.book)
 
-    local fullscreen_image = ImageWidget:new {
-        file = cover_file,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
-        scale_factor = 0,
-        alpha = true,
-    }
-
-    self.fullscreen_frame = FrameContainer:new {
-        background = Blitbuffer.COLOR_WHITE,
-        bordersize = 0,
-        padding = 0,
-        CenterContainer:new {
-            dimen = Geom:new {
-                w = Screen:getWidth(),
-                h = Screen:getHeight(),
+    local screen_size = Screen:getSize()
+    self.fullscreen_container = InputContainer:new {
+        dimen = screen_size,
+        ges_events = {
+            TapClose = {
+                GestureRange:new {
+                    ges = "tap",
+                    range = screen_size,
+                },
             },
-            fullscreen_image,
         },
-    }
-
-    local parent_ref = self
-    self.fullscreen_container = InputContainer:new {}
-    self.fullscreen_container.dimen = Geom:new {
-        w = Screen:getWidth(),
-        h = Screen:getHeight(),
-    }
-    self.fullscreen_container.ges_events = {
-        TapClose = {
-            GestureRange:new {
-                ges = "tap",
-                range = self.fullscreen_container.dimen,
+        FrameContainer:new {
+            background = Blitbuffer.COLOR_WHITE,
+            bordersize = 0,
+            padding = 0,
+            CenterContainer:new {
+                dimen = Screen:getSize(),
+                ImageWidget:new {
+                    file = cover_file,
+                    width = screen_size.w,
+                    height = screen_size.h,
+                    scale_factor = 0,
+                    alpha = true,
+                },
             },
         },
     }
-    function self.fullscreen_container:onTapClose()
-        parent_ref:closeFullscreenCover()
+    function self.fullscreen_container.onTapClose()
+        self:closeFullscreenCover()
         SecondTap.ignore()
         return true
     end
-    closeOnBack(self.fullscreen_container, function()
+    function self.fullscreen_container.onClose()
         self:closeFullscreenCover()
-    end)
-    self.fullscreen_container[1] = self.fullscreen_frame
+        return true
+    end
+    Dialogs.closeOnBack(self.fullscreen_container)
 
     UIManager:show(self.fullscreen_container)
     UIManager:setDirty(self.fullscreen_container, "full")
     ignoreSecondTap()
     -- over the thumbnail until the full-size cover arrives, unlike other notices, so it's clear something's happening
-    if loading_full_size then
+    if CoverCache:isFullSizeComing(self.book) then
         self.loading_notice = Notification:new {
             text = _("Loading full-size cover..."),
             timeout = false,
@@ -723,9 +687,7 @@ function DownloadPrompt:show()
 end
 
 function DownloadPrompt:close()
-    if self.fullscreen_cover_shown then
-        self:closeFullscreenCover()
-    end
+    self:closeFullscreenCover()
     UIManager:close(self.outer_container)
     UIManager:setDirty(nil, function()
         return "ui", self.frame.dimen

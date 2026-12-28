@@ -16,6 +16,7 @@ local Geom = require("ui/geometry")
 local Screen = Device.screen
 local UIManager = require("ui/uimanager")
 local BD = require("ui/bidi")
+local Dialogs = require("ui.dialogs")
 local SecondTap = require("ui.secondtap")
 local ScreenSize = require("ui.screensize")
 local _ = require("gettext")
@@ -29,17 +30,17 @@ local CONTENT_WIDTH = Screen:scaleBySize(280)
 -- on_cancel is called on Cancel; hidden starts it hidden, as when retrying a download whose progress was hidden, and
 -- status_text is what it says at first
 function DownloadProgress.new(title, on_cancel, hidden, status_text)
-    local self = setmetatable({}, DownloadProgress)
-
-    self.title = title
-    self.cancelled = false
-    self.on_cancel = on_cancel
-    self.is_visible = not hidden
-    self.percentage = 0
-    self.status_text = status_text or ""
-    self:build()
-
-    return self
+    local progress = setmetatable({
+        title = title,
+        on_cancel = on_cancel,
+        cancellable = true,
+        cancelled = false,
+        is_visible = not hidden,
+        percentage = 0,
+        status_text = status_text or "",
+    }, DownloadProgress)
+    progress:build()
+    return progress
 end
 
 -- create the widgets, again whenever shown after being hidden, as KOReader frees widgets once they're closed
@@ -86,7 +87,7 @@ function DownloadProgress:build()
                 {
                     text = _("Cancel"),
                     id = "cancel",
-                    enabled = self.cancellable ~= false,
+                    enabled = self.cancellable,
                     callback = function()
                         self:cancel()
                         SecondTap.ignore()
@@ -135,52 +136,44 @@ function DownloadProgress:build()
     }
 
     -- with keys to move between and press its buttons, and Back to hide it, as devices with keys couldn't reach it
-    local progress = self
     self.container = FocusManager:new {
-        dimen = Geom:new {
-            w = Screen:getWidth(),
-            h = Screen:getHeight(),
-        },
+        dimen = Screen:getSize(),
         layout = self.button_table.layout,
         CenterContainer:new {
-            dimen = Geom:new {
-                w = Screen:getWidth(),
-                h = Screen:getHeight(),
-            },
+            dimen = Screen:getSize(),
             self.frame,
         },
     }
     -- (which moves between them, rather than the buttons doing it too)
     self.button_table.layout = nil
-    if Device:hasKeys() then
-        self.container.key_events = self.container.key_events or {}
-        self.container.key_events.Close = { { Device.input.group.Back } }
-    end
+    Dialogs.closeOnBack(self.container)
     function self.container.onClose()
-        if progress.is_visible then
-            progress:toggleVisibility()
-        end
+        self:toggleVisibility()
         return true
     end
     -- laid out for the screen's new size, as in Android's split screen, in the window that's open
     ScreenSize.onResize(self.container, "laying the progress out for the screen's new size", function()
-        local container = progress.container
-        progress:build()
-        container.dimen, container.layout = progress.container.dimen, progress.container.layout
-        container[1] = progress.container[1]
-        progress.container = container
+        local container = self.container
+        self:build()
+        container.dimen, container.layout = self.container.dimen, self.container.layout
+        container[1] = self.container[1]
+        self.container = container
         UIManager:setDirty("all", "ui")
     end)
     ScreenSize.turnWith(self.container)
 end
 
--- show the widget, refreshing only where it is, as a download refreshes it twice a second and e-ink is slow to
--- (ignoring only a second tap on what started or showed it, so that it can be hidden right away)
-function DownloadProgress:_show()
-    UIManager:show(self.container)
+-- redraw the widget, refreshing only where it is, as a download redraws it twice a second and e-ink is slow to
+function DownloadProgress:_redraw()
     UIManager:setDirty(self.container, function()
         return "ui", self.frame.dimen
     end)
+end
+
+-- put the widget on the screen, ignoring only a second tap on what started or showed it, to be hidden right away
+function DownloadProgress:_show()
+    UIManager:show(self.container)
+    self:_redraw()
     SecondTap.ignore()
 end
 
@@ -194,13 +187,12 @@ function DownloadProgress:_close()
 end
 
 function DownloadProgress:show()
-    if not self.is_visible then
-        return
+    if self.is_visible then
+        self:_show()
     end
-    self:_show()
 end
 
--- toggle visibility of the progress widget
+-- hide the widget, or show it again
 function DownloadProgress:toggleVisibility()
     self.is_visible = not self.is_visible
     if self.is_visible then
@@ -221,9 +213,7 @@ function DownloadProgress:setCancellable(cancellable)
         self.cancel_button:disable()
     end
     if self.is_visible and not self.closed then
-        UIManager:setDirty(self.container, function()
-            return "ui", self.frame.dimen
-        end)
+        self:_redraw()
     end
 end
 
@@ -234,34 +224,26 @@ function DownloadProgress:setStatus(status_text)
     else
         status_text, self.status_before = self.status_before, nil
     end
-    self:update(self.percentage or 0, status_text)
+    self:update(self.percentage, status_text)
     UIManager:forceRePaint()
 end
 
--- update percentage text and force repaint
+-- show how far along it is, and say status_text, or what it said before
 function DownloadProgress:update(percentage, status_text)
     if self.cancelled then
         return
     end
 
-    -- keep track of progress while hidden, for when it's shown again
-    local changed = percentage ~= self.percentage or (status_text ~= nil and status_text ~= self.status_text)
-    self.percentage = percentage
-    if status_text then
-        self.status_text = status_text
-    end
+    status_text = status_text or self.status_text
+    local changed = percentage ~= self.percentage or status_text ~= self.status_text
+    -- (kept while hidden, for when it's shown again)
+    self.percentage, self.status_text = percentage, status_text
     -- nothing to redraw when it's off screen, or says the same as it did
-    if not self.is_visible or not changed then
-        return
-    end
-
-    self.bar_widget.percentage = percentage
-    if status_text then
+    if self.is_visible and changed then
+        self.bar_widget.percentage = percentage
         self.status_widget:setText(status_text)
+        self:_redraw()
     end
-    UIManager:setDirty(self.container, function()
-        return "ui", self.frame.dimen
-    end)
 end
 
 function DownloadProgress:cancel()
@@ -271,7 +253,6 @@ function DownloadProgress:cancel()
     end
     self.cancelled = true
 
-    -- trigger cancel function if exists
     if self.on_cancel then
         self.on_cancel()
     end
@@ -279,10 +260,8 @@ function DownloadProgress:cancel()
     self:close()
 
     -- and stop waiting on what was waited for (set by Trapper:dismissablePopen, see HttpUtil.setTrapWidget)
-    local dismiss = self.dismiss_callback
-    self.dismiss_callback = nil
-    if dismiss then
-        dismiss()
+    if self.dismiss_callback then
+        self.dismiss_callback()
     end
 end
 
@@ -292,10 +271,9 @@ function DownloadProgress:close()
         return
     end
     self.closed = true
-    if not self.is_visible then
-        return
+    if self.is_visible then
+        self:_close()
     end
-    self:_close()
 end
 
 return DownloadProgress

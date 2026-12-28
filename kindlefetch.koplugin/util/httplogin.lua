@@ -35,9 +35,10 @@ end
 
 -- the ways a WWW-Authenticate header says to log in to a site: each scheme and parameters, their names in small letters
 function HttpLogin.challenges(header)
+    header = header or ""
     local challenges, current = {}, nil
     local pos = 1
-    while type(header) == "string" and pos <= #header do
+    while pos <= #header do
         pos = header:match("^[%s,]*()", pos)
         local name, after = header:match("^([%w!#$%%&'*+%-.^_`|~]+)()", pos)
         if not name then
@@ -124,58 +125,59 @@ local function newCnonce()
     return string.format("%08x%08x", math.random(0, 0x7fffffff), os.time() % 0x7fffffff)
 end
 
+-- whether request is to go as below: to a library's site, which may ask for its login, or with certificates to check
+function HttpLogin.isNeeded(request)
+    return request.library or request.check_certificate
+end
+
 -- send request, into a new sink each time, following redirects, logging in only on the login's own site
 function HttpLogin.request(request, headers, new_sink)
     for __ = 0, MAX_REDIRECTS do
         local url, login = request.url, request.login
-        local function ask(authorization, basic)
-            local request_headers = {}
-            for name, value in pairs(headers or {}) do
+        local function ask(authorization, user, password)
+            local request_headers = { ["Authorization"] = authorization }
+            for name, value in pairs(headers) do
                 request_headers[name] = value
             end
-            request_headers["Authorization"] = authorization
             return KoreaderHttp.send(request, {
                 url = url,
                 headers = request_headers,
                 sink = new_sink(),
                 -- followed here, as luasocket would send the login on to wherever it goes
                 redirect = false,
-                -- for luasocket to log in the Basic way, which takes the password escaped, as it unescapes it
-                user = basic and login.username or nil,
-                password = basic and util.urlEncode(login.password) or nil,
+                user = user,
+                password = password,
             })
         end
 
         local ok, code, response_headers, status = ask()
         if ok and code == 401 and login then
-            local header = type(response_headers) == "table" and response_headers["www-authenticate"]
+            local header = response_headers["www-authenticate"]
             local challenge = HttpLogin.bestChallenge(header)
-            if challenge and challenge.scheme == "digest" then
+            if not challenge then
+                LogUtil.warn(LogUtil.site(url), "asks to be logged in to in a way KOReader's HTTP can't:", header)
+            elseif challenge.scheme == "digest" then
                 ok, code, response_headers, status =
                     ask(HttpLogin.digest(login, challenge, "GET", StringUtil.pathOf(url), newCnonce()))
-            elseif challenge then
-                ok, code, response_headers, status = ask(nil, true)
             else
-                LogUtil.warn(LogUtil.site(url), "asks to be logged in to in a way KOReader's HTTP can't:", header)
+                -- which luasocket does itself, given the password escaped, as it unescapes it
+                ok, code, response_headers, status = ask(nil, login.username, util.urlEncode(login.password))
             end
         end
 
-        local location = type(response_headers) == "table" and response_headers.location
-        if not (ok and REDIRECTS[code] and type(location) == "string") then
+        local next_url = ok and REDIRECTS[code] and StringUtil.absoluteUrl(url, response_headers.location)
+        local can_go = StringUtil.isSafeUrl(next_url)
+        -- what needs its site's certificate checked needs that of wherever it goes checked too, so can't go to http
+        local checked = request.check_certificate
+        if can_go and checked and not next_url:find("^https:") then
+            LogUtil.warn(LogUtil.site(url), "redirects to", LogUtil.site(next_url), "without https, so not going there")
+            can_go = false
+        end
+        if not can_go then
             -- (with where it ended up too)
             return ok, code, response_headers, status, url
         end
-        local next_url = StringUtil.absoluteUrl(url, location)
-        if not StringUtil.isSafeUrl(next_url) then
-            return ok, code, response_headers, status, url
-        end
-        local checked = request.check_certificate
         request = Request.new(next_url)
-        -- what needs its site's certificate checked needs that of wherever it goes checked too, so can't go to http
-        if checked and not next_url:find("^https:") then
-            LogUtil.warn(LogUtil.site(url), "redirects to", LogUtil.site(next_url), "without https, so not going there")
-            return ok, code, response_headers, status, url
-        end
         request.check_certificate = request.check_certificate or checked
     end
     return nil, "too many redirects"

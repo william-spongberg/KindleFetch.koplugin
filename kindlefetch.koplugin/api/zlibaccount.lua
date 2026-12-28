@@ -44,29 +44,36 @@ function ZlibAccount:getEmailToLogIn()
 end
 
 -- what Z-Library's API answered, or nil and what went wrong, forgetting the account once Z-Library no longer accepts it
-local function readAnswer(self, data, path, account)
-    if data.success ~= 1 and data.success ~= true then
-        local message = type(data.error) == "string" and data.error ~= "" and data.error or nil
-        LogUtil.warn(
-            "Z-Library answered",
-            path,
-            "with an error:",
-            path == LOGIN_PATH and "not logged, as it may name the account" or message or "none given"
-        )
-        -- "Please login", once the key no longer logs into the account, or when it was logged out of (but not e.g. "Too
-        -- many login attempts")
-        if path ~= LOGIN_PATH and message and message:lower():find("please log%s?in") then
-            -- (but not one logged into while waiting for this answer)
-            local current = savedAccount()
-            if account and current and current.user_key == account.user_key then
-                KindleFetchSettings:setZlibAccount(nil)
-                KindleFetchSettings:setZlibEmail(account.email)
-            end
-            return nil, self.LOGGED_OUT_ERROR
-        end
-        return nil, message and T(_("Z-Library says: %1"), message) or _("unexpected response from Z-Library")
+local function readAnswer(data, path, account)
+    if data.success == 1 or data.success == true then
+        return data
     end
-    return data
+    local message = type(data.error) == "string" and data.error ~= "" and data.error or nil
+    LogUtil.warn(
+        "Z-Library answered",
+        path,
+        "with an error:",
+        path == LOGIN_PATH and "not logged, as it may name the account" or message or "none given"
+    )
+    -- "Please login", once the key no longer logs into the account, or when it was logged out of (but not e.g. "Too
+    -- many login attempts")
+    if path ~= LOGIN_PATH and message and message:lower():find("please log%s?in") then
+        -- (but not one logged into while waiting for this answer)
+        local current = savedAccount()
+        if account and current and current.user_key == account.user_key then
+            KindleFetchSettings:setZlibAccount(nil)
+            KindleFetchSettings:setZlibEmail(account.email)
+        end
+        return nil, Errors.LOGGED_OUT
+    end
+    return nil, message and T(_("Z-Library says: %1"), message) or _("unexpected response from Z-Library")
+end
+
+-- try the addresses that didn't answer after the others for a while
+local function restAll(urls)
+    for __, url in ipairs(urls) do
+        UrlApi:restZlibUrl(url)
+    end
 end
 
 -- ask Z-Library's API at path, posting form if given, trying each address, then looking them up again if none answer
@@ -81,13 +88,13 @@ function ZlibAccount:request(path, form, refresh, answer_err)
     local cookies = account and string.format("remix_userid=%s; remix_userkey=%s", account.user_id, account.user_key)
     local last_err
     -- addresses that didn't answer at all (maybe down, or the device offline), and how many couldn't be looked up
-    local unanswered = {}
-    local unresolved = 0
+    local unanswered, unresolved = {}, 0
     local answered = false
     -- what happened with the address tried last, said while the next is tried, so that it doesn't look stuck
     local before
     for index, url in ipairs(urls) do
-        local trying = T(_("Trying %1 (address %2 of %3)..."), LogUtil.site(url), index, #urls)
+        local site = LogUtil.site(url)
+        local trying = T(_("Trying %1 (address %2 of %3)..."), site, index, #urls)
         HttpUtil.sayStatus(before and before .. "\n" .. trying or trying)
         local body, err, status = HttpUtil.getBody(url .. path, {
             form = form,
@@ -102,58 +109,50 @@ function ZlibAccount:request(path, form, refresh, answer_err)
         answered = answered or body ~= nil or status ~= nil
 
         -- it answers with what went wrong as JSON too, even with an error status
-        local ok, data = false, nil
-        if body then
-            ok, data = pcall(JSON.decode, body)
-        end
+        local ok, data = pcall(JSON.decode, body or "")
         if ok and type(data) == "table" then
-            for __, unanswered_url in ipairs(unanswered) do
-                UrlApi:restZlibUrl(unanswered_url)
-            end
+            restAll(unanswered)
             UrlApi:preferZlibUrl(url)
-            return readAnswer(self, data, path, account)
+            return readAnswer(data, path, account)
         end
 
+        if body then
+            LogUtil.warn(
+                "unexpected answer from",
+                site,
+                "to",
+                path .. ": HTTP",
+                status,
+                #body,
+                "bytes:",
+                path == LOGIN_PATH and "not logged, as the account's key may be in it" or LogUtil.excerpt(body)
+            )
+        end
         if body or status then
             -- it answered, but not as Z-Library's API does: e.g. an error page, or a site that's no longer Z-Library
-            if body then
-                LogUtil.warn(
-                    "unexpected answer from",
-                    LogUtil.site(url),
-                    "to",
-                    path .. ": HTTP",
-                    status,
-                    #body,
-                    "bytes:",
-                    path == LOGIN_PATH and "not logged, as the account's key may be in it" or LogUtil.excerpt(body)
-                )
+            if status and status >= 400 then
+                answer_err = T(_("Z-Library answered with an error (HTTP %1), try again later"), status)
+                before = T(_("%1 answered with an error (HTTP %2)."), site, status)
+            else
+                answer_err = _("unexpected response from Z-Library")
+                before = T(_("%1 answered with something other than Z-Library's API."), site)
             end
-            answer_err = status
-                    and status >= 400
-                    and T(_("Z-Library answered with an error (HTTP %1), try again later"), status)
-                or _("unexpected response from Z-Library")
-            before = status
-                    and status >= 400
-                    and T(_("%1 answered with an error (HTTP %2)."), LogUtil.site(url), status)
-                or T(_("%1 answered with something other than Z-Library's API."), LogUtil.site(url))
             UrlApi:deleteZlibUrl(url)
         else
             table.insert(unanswered, url)
             last_err = Errors.noAnswer("Z-Library", err)
             if err == HttpUtil.UNRESOLVED then
                 unresolved = unresolved + 1
-                before = T(_("%1 couldn't be found."), LogUtil.site(url))
+                before = T(_("%1 couldn't be found."), site)
             else
-                before = T(_("%1 didn't answer."), LogUtil.site(url))
+                before = T(_("%1 didn't answer."), site)
             end
         end
     end
 
     -- if another answered or they were just looked up, the silent ones may be down; else the device may be offline
     if answered or refresh then
-        for __, url in ipairs(unanswered) do
-            UrlApi:restZlibUrl(url)
-        end
+        restAll(unanswered)
     end
 
     if not refresh then

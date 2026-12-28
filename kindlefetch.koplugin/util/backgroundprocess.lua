@@ -26,21 +26,14 @@ function BackgroundProcess.isPidRunning(pid)
     end
 
     -- downloads are checked on twice a second, so look in /proc rather than starting a shell each time to ask kill
-    local stat_file = io.open(string.format("%s/%d/stat", BackgroundProcess.PROC_DIR, pid), "r")
-    if stat_file then
-        local stat = stat_file:read("*l") or ""
-        stat_file:close()
+    local stat = FileUtil.readFile(string.format("%s/%d/stat", BackgroundProcess.PROC_DIR, pid))
+    if stat then
         -- a process that has finished, but hasn't been cleaned up yet, isn't running
         return stat:match(".*%)%s+(%a)") ~= "Z"
-    end
-    local self_stat = io.open(BackgroundProcess.PROC_DIR .. "/self/stat", "r")
-    if self_stat then
-        self_stat:close()
+    elseif FileUtil.readFile(BackgroundProcess.PROC_DIR .. "/self/stat") then
         return false
     end
-
-    local ok = os.execute(string.format("kill -0 %d 2>/dev/null", pid))
-    return ok == 0
+    return os.execute(string.format("kill -0 %d 2>/dev/null", pid)) == 0
 end
 
 -- the pids of the processes of KOReader's own there are (see run), until they're collected
@@ -48,70 +41,54 @@ local own = {}
 
 -- stop a process started in the background (see saveExitCode), whose shell passes the signal on to curl
 function BackgroundProcess.killPid(pid)
-    if not pid then
-        return
-    end
     -- as on a computer SDL has KOReader's own catch the signal, and carry on
     if own[pid] then
         ffiutil.terminateSubProcess(pid)
-        return
+    elseif pid then
+        os.execute(string.format("kill %d 2>/dev/null", pid))
     end
-    os.execute(string.format("kill %d 2>/dev/null", pid))
 end
 
 -- the exit code once it has finished, or nil while it runs, or while the shell is still writing it to the empty file
 function BackgroundProcess.getExitCode(exit_file)
-    local exit_code_str = FileUtil.readFile(exit_file)
-    local exit_code = exit_code_str and tonumber(exit_code_str)
-    if not exit_code then
-        return nil
+    local exit_code = tonumber(FileUtil.readFile(exit_file))
+    if exit_code then
+        FileUtil.removeFile(exit_file)
     end
-    FileUtil.removeFile(exit_file)
     return exit_code
 end
 
 -- run cmd in a shell that saves its exit code to exit_file, passing a kill on to cmd, which would otherwise carry on
-function BackgroundProcess.saveExitCode(cmd, exit_file, config_files)
-    -- (those curl was given its options in, once it has finished with them: one, or a list of them)
-    local removed = {}
-    for __, config_file in ipairs(type(config_files) == "table" and config_files or { config_files }) do
-        table.insert(removed, ShellUtil.quote(config_file))
-    end
-    local command = string.format(
+-- (config_file: what curl was given its options in, if anything, removed once it has finished with them)
+function BackgroundProcess.saveExitCode(cmd, exit_file, config_file)
+    return string.format(
         "(trap 'kill $c 2>/dev/null' TERM; %s & c=$!; wait $c; s=$?; "
-            .. "if kill -0 $c 2>/dev/null; then wait $c; s=$?; fi; %secho $s > %s)",
+            .. "if kill -0 $c 2>/dev/null; then wait $c; s=$?; fi; %secho $s > %s) >/dev/null 2>&1",
         cmd,
-        #removed > 0 and string.format("rm -f %s; ", table.concat(removed, " ")) or "",
+        config_file and string.format("rm -f %s; ", ShellUtil.quote(config_file)) or "",
         ShellUtil.quote(exit_file)
     )
-    command = string.format("%s >/dev/null 2>&1", command) -- do not print errors to terminal
-
-    return command
 end
 
 function BackgroundProcess.echoPid(cmd)
     return string.format("%s & echo $!", cmd)
 end
 
--- start cmd in the background (see echoPid), returning its pid, or nil and Errors.START_FAILED
+-- start cmd in the background, returning its pid, or nil and Errors.START_FAILED
 function BackgroundProcess.spawn(cmd)
-    -- execute command
-    local pipe = io.popen(cmd, "r")
+    local pipe = io.popen(BackgroundProcess.echoPid(cmd), "r")
     if not pipe then
         LogUtil.warn("could not start a shell to run curl")
         return nil, Errors.START_FAILED
     end
-
-    -- read pid from terminal output
-    local pid_str = pipe:read("*l")
+    local said = pipe:read("*l")
     pipe:close()
 
-    local pid = tonumber(pid_str)
+    local pid = tonumber(said)
     if not pid then
-        LogUtil.warn("curl was started, but its pid wasn't given:", tostring(pid_str))
+        LogUtil.warn("curl was started, but its pid wasn't given:", tostring(said))
         return nil, Errors.START_FAILED
     end
-
     return pid
 end
 
@@ -135,9 +112,6 @@ end
 
 -- collect a process of KOReader's own once done, or it's a zombie until KOReader closes (curl's are done at once)
 function BackgroundProcess.collectPid(pid)
-    if not pid then
-        return
-    end
     if ffiutil.isSubProcessDone(pid) then
         own[pid] = nil
         return

@@ -6,6 +6,8 @@ local Book = {}
 
 -- how many bytes are in each unit a size is written in
 local UNITS = { [""] = 1, k = 1024, m = 1024 * 1024, g = 1024 * 1024 * 1024 }
+-- the settings' file types for what sites name otherwise: AZW3 (KF8), which KOReader opens saved as AZW
+Book.FILE_TYPE_NAMES = { azw3 = "azw" }
 
 -- a book on the site named source, from fields: its title as a file name (or fallback_title) and to show, and authors
 function Book.new(source, fields, fallback_title)
@@ -18,6 +20,16 @@ function Book.new(source, fields, fallback_title)
     book.display_title = StringUtil.cleanTitle(fields.title)
     book.authors = StringUtil.assertValidString(fields.authors) and fields.authors or "Unknown author"
     return book
+end
+
+-- one of a book's details as a site gives it, as text, or nil where it's empty, or isn't text at all (e.g. JSON's null)
+function Book.text(value)
+    if type(value) ~= "string" and type(value) ~= "number" then
+        return nil
+    end
+    local text = StringUtil.convertHtmlToText(tostring(value))
+    text = StringUtil.trim(StringUtil.collapseWhitespace(text))
+    return text ~= "" and text or nil
 end
 
 -- how big a file of this many bytes is, as the sites write it, e.g. "752 kB" or "2.1 MB", or nil where it isn't known

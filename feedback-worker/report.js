@@ -17,12 +17,10 @@ export function network(address) {
         return address;
     }
     const [start, end] = address.split("::");
-    const groups = start ? start.split(":") : [];
-    if (end !== undefined) {
-        const last = end ? end.split(":") : [];
-        groups.push(...Array(Math.max(0, 8 - groups.length - last.length)).fill("0"), ...last);
-    }
-    return groups
+    const first = start ? start.split(":") : [];
+    const last = end ? end.split(":") : [];
+    const zeros = Array(Math.max(0, 8 - first.length - last.length)).fill("0");
+    return [...first, ...zeros, ...last]
         .slice(0, 4)
         .map((group) => group.replace(/^0+(?=.)/, "").toLowerCase())
         .join(":");

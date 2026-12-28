@@ -14,6 +14,7 @@ local StringUtil = require("util.stringutil")
 local LogUtil = require("util.logutil")
 local NotifyUtil = require("util.notifyutil")
 local Guard = require("util.guard")
+local Dialogs = require("ui.dialogs")
 local SecondTap = require("ui.secondtap")
 local T = require("ffi/util").template
 local _ = require("gettext")
@@ -22,19 +23,20 @@ local _ = require("gettext")
 local ResultsView = {}
 ResultsView.__index = ResultsView
 
--- whether the results show covers: when turned on, and KOReader's menu can lay them out (see BookMenu.isSupported)
-local function coversShown()
-    return BookMenu.isSupported() and KindleFetchSettings:getShowBookCovers()
-end
-
 -- session's results, downloading, loading more and searching again through plugin, then on_close(view) once closed
 function ResultsView.new(plugin, session, on_close)
     return setmetatable({ plugin = plugin, session = session, on_close = on_close }, ResultsView)
 end
 
+-- whether sites are still being searched, whose books are added once found
+function ResultsView:isSearching()
+    local search = self.plugin.search
+    return search and not search:isDone()
+end
+
 -- the books shown (see SearchSession.isShown) as entries for the menu, then Load more where there's more
 function ResultsView:menuItems()
-    local view, session = self, self.session
+    local session = self.session
     local menu_items = {}
 
     for __, book in ipairs(session.books) do
@@ -47,7 +49,7 @@ function ResultsView:menuItems()
                     return session:isDownloaded(book) and _("Downloaded") or nil
                 end,
                 callback = function()
-                    view.plugin:downloadBook(book)
+                    self.plugin:downloadBook(book)
                 end,
             })
         end
@@ -61,14 +63,14 @@ function ResultsView:menuItems()
             table.insert(menu_items, {
                 text = T(_("%1 couldn't be searched"), Sites[source].NAME),
                 callback = function()
-                    view.plugin:explainFailed(source)
+                    self.plugin:explainFailed(source)
                 end,
             })
         end
     end
 
-    -- the sites still searching, whose books are added once found, or Load more, where there's more
-    if search and not search:isDone() then
+    -- the sites still searching, or Load more, where there's more
+    if self:isSearching() then
         table.insert(menu_items, {
             still_searching = true,
             text = T(_("Still searching %1…"), MultiSearch.sitesName(search:pendingSources())),
@@ -80,7 +82,7 @@ function ResultsView:menuItems()
         table.insert(menu_items, {
             text = _("Load more"),
             callback = function()
-                view.plugin:loadMoreBooks()
+                self.plugin:loadMoreBooks()
             end,
         })
     end
@@ -100,29 +102,36 @@ function ResultsView:title()
         return T(_("%1 · %2 of %3 books"), query, session:countShown(), count)
     end
     -- there may be more to load, or still to come
-    local more = session:hasMore() or self.plugin.search and not self.plugin.search:isDone()
+    local more = session:hasMore() or self:isSearching()
     local found = more and T(_("%1+ books"), count) or T(StringUtil.plural("1 book", "%1 books", count), count)
     return string.format("%s · %s", query, found)
 end
 
+-- load the covers on a page: when turned on, and KOReader's menu can lay them out (see BookMenu.isSupported)
+function ResultsView:loadCovers(page)
+    if BookMenu.isSupported() and KindleFetchSettings:getShowBookCovers() then
+        LogUtil.debug("loading covers for page", page)
+        self.menu:loadCoversForPage(page)
+    end
+end
+
 -- show the books, returning the menu
 function ResultsView:show()
-    local view, session = self, self.session
+    local session = self.session
     -- or as KOReader's own menu lists things, where its menu can't lay them out with their covers
     local MenuClass = BookMenu.isSupported() and BookMenu or Menu
-    local menu
-    menu = FullScreenMenu.new(MenuClass, {
+    local menu = FullScreenMenu.new(MenuClass, {
         title = self:title(),
         -- rather than cutting how many books there are short
         title_shrink_font_to_fit = true,
         -- what can be done with the books found (see showMenu)
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
-            view:showMenu()
+            self:showMenu()
         end,
         -- the Search button KOReader offers on tapping the page number looks through the books found
         search_callback = function(text)
-            view:filterBooks(text)
+            self:filterBooks(text)
         end,
         item_table = self:menuItems(),
         -- (KOReader's own menu says it's closed once anything in it has been chosen, which would call off the search)
@@ -138,13 +147,10 @@ function ResultsView:show()
         end or nil,
         -- once closed (as with its X), call off the sites still searching, whose books would have nowhere to go
         close_callback = function()
-            view.on_close(view)
+            self.on_close(self)
         end,
         onPageChange = Guard.wrap("loading covers", function(page)
-            if coversShown() then
-                LogUtil.debug("loading covers for page", page)
-                menu:loadCoversForPage(page)
-            end
+            self:loadCovers(page)
         end, Guard.quiet),
     })
     self.menu = menu
@@ -152,11 +158,7 @@ function ResultsView:show()
     UIManager:show(menu)
     UIManager:setDirty(menu, "full")
 
-    -- load covers for first page
-    if coversShown() then
-        LogUtil.debug("loading covers for page 1")
-        menu:loadCoversForPage(1)
-    end
+    self:loadCovers(1)
     return menu
 end
 
@@ -164,10 +166,7 @@ end
 function ResultsView:refresh(itemnumber)
     local menu = self.menu
     menu:switchItemTable(self:title(), self:menuItems(), itemnumber or -1)
-    if coversShown() then
-        LogUtil.debug("loading covers for page", menu.page)
-        menu:loadCoversForPage(menu.page)
-    end
+    self:loadCovers(menu.page)
 end
 
 -- once all are done, end with Load more if there's more, unless the end is the same, as listing again reloads covers
@@ -177,15 +176,6 @@ function ResultsView:finish()
     local last, was = items[#items], shown[#shown]
     if #items ~= #shown or (last and last.text) ~= (was and was.text) then
         menu:switchItemTable(self:title(), items, -1)
-    end
-end
-
--- list the books shown again, from the first, once what's shown has changed (see SearchSession.isShown)
-function ResultsView:showFromFirst()
-    local menu = self.menu
-    menu:switchItemTable(self:title(), self:menuItems(), 1)
-    if coversShown() then
-        menu:loadCoversForPage(1)
     end
 end
 
@@ -199,16 +189,14 @@ function ResultsView:filterBooks(text)
     local shown = session:countShown()
     if shown == 0 then
         local none = BookFilter.isHiding(session.hidden) and _("None of the books shown have “%1” in them.")
-            or self.plugin.search and not self.plugin.search:isDone() and _(
-                "None of the books found so far have “%1” in them."
-            )
+            or self:isSearching() and _("None of the books found so far have “%1” in them.")
             or _("None of the books found have “%1” in them.")
         session.filter = previous
         NotifyUtil.message(T(none, BD.auto(text)))
         return
     end
     LogUtil.info(string.format("showing %d of the %d books found, looking for %q", shown, #session.books, text))
-    self:showFromFirst()
+    self:refresh(1)
 end
 
 -- tick the books' values for filter (see BookFilter.FILTERS) to show only those, with counts, never hiding every book
@@ -253,7 +241,7 @@ function ResultsView:chooseShown(filter)
                         filter.id
                     )
                 )
-                self:showFromFirst()
+                self:refresh(1)
             end
         end
     )
@@ -261,147 +249,85 @@ end
 
 -- ask for text to look through the books found for (see filterBooks)
 function ResultsView:askForFilter()
-    local view = self
-    local dialog
-    dialog = InputDialog:new {
+    local options = {
         title = _("Look through the books found for"),
         input = self.session.filter or "",
         input_hint = _("Title, author or file type"),
-        buttons = {
-            {
-                {
-                    text = _("Cancel"),
-                    id = "close",
-                    callback = function()
-                        UIManager:close(dialog)
-                    end,
-                },
-                {
-                    text = _("Look through"),
-                    is_enter_default = true,
-                    callback = function()
-                        -- (closed first, as a Chinese keyboard keeps its suggestions in the box until then)
-                        dialog:onCloseKeyboard()
-                        local text = dialog:getInputText()
-                        UIManager:close(dialog)
-                        view:filterBooks(text)
-                    end,
-                },
-            },
-        },
     }
-    SecondTap.show(dialog)
-    dialog:onShowKeyboard()
+    Dialogs.showForm(InputDialog, options, _("Look through"), function(form)
+        -- (closed first, as a Chinese keyboard keeps its suggestions in the box until then)
+        form:onCloseKeyboard()
+        local text = form:getInputText()
+        UIManager:close(form)
+        self:filterBooks(text)
+    end)
 end
 
 -- the results' top left menu: looking through them, showing only some (see chooseShown) or all, and searching again
 function ResultsView:showMenu()
-    local view, session = self, self.session
-    local dialog
-    local buttons = {
-        {
-            {
-                text = _("Search for something else…"),
-                callback = function()
-                    UIManager:close(dialog)
-                    view.plugin:changeQuery()
-                end,
-            },
-        },
-        {
-            {
-                text = session.filter and T(_("Looking for “%1”…"), BD.auto(session.filter))
-                    or _("Look through the books found…"),
-                callback = function()
-                    UIManager:close(dialog)
-                    view:askForFilter()
-                end,
-            },
-        },
-    }
+    local session = self.session
+    local rows = {}
+    local function addButton(text, callback)
+        table.insert(rows, { { text = text, callback = callback } })
+    end
+
+    addButton(_("Search for something else…"), function()
+        self.plugin:changeQuery()
+    end)
+    local filter_text = session.filter and T(_("Looking for “%1”…"), BD.auto(session.filter))
+        or _("Look through the books found…")
+    addButton(filter_text, function()
+        self:askForFilter()
+    end)
     for __, filter in ipairs(BookFilter.FILTERS) do
         -- (whether each book has been downloaded is only looked up once it's asked for, see BookFilter.values)
         local values = filter.fixed or BookFilter.values(session.books, filter)
         if BookFilter.isOffered(filter, values) then
-            table.insert(buttons, {
-                {
-                    text = T(_("%1: %2"), filter.name, BookFilter.describe(values, session.hidden[filter.id])),
-                    callback = function()
-                        UIManager:close(dialog)
-                        view:chooseShown(filter)
-                    end,
-                },
-            })
+            addButton(T(_("%1: %2"), filter.name, BookFilter.describe(values, session.hidden[filter.id])), function()
+                self:chooseShown(filter)
+            end)
         end
     end
     if session:isFiltering() then
-        table.insert(buttons, {
-            {
-                text = T(_("Show all %1 books"), #session.books),
-                callback = function()
-                    UIManager:close(dialog)
-                    session:showAll()
-                    view:showFromFirst()
-                end,
-            },
-        })
+        addButton(T(_("Show all %1 books"), #session.books), function()
+            session:showAll()
+            self:refresh(1)
+        end)
     end
-    table.insert(buttons, {
-        {
-            text = _("Change sites, languages or file types…"),
-            callback = function()
-                UIManager:close(dialog)
-                view:searchAgain()
-            end,
-        },
-    })
-    dialog = ButtonDialog:new {
-        buttons = buttons,
-    }
-    SecondTap.show(dialog)
+    addButton(_("Change sites, languages or file types…"), function()
+        self:searchAgain()
+    end)
+    SecondTap.show(Dialogs.closedByButtons(ButtonDialog, { buttons = rows }))
 end
 
--- change the sites, languages, file types or book types chosen, from the results, then search again (see changeChoices)
+-- change the sites, languages, file types or book types chosen, from the results, narrowing the search down or widening
+-- it, then search again (see KindleFetch.changeChoices)
 function ResultsView:searchAgain()
-    local view = self
-    local dialog
-    -- narrowing the search down, or widening it, searching again (see KindleFetch.changeChoices)
-    local changes = {
-        { text = _("Languages…"), change = SettingsPage.changeLanguages },
-        { text = _("File types…"), change = SettingsPage.changeFileTypes },
-    }
-    for __, source in ipairs(self.plugin:sitesToSearch()) do
-        if Sites[source].HAS_BOOK_TYPES then
-            table.insert(changes, { text = _("Book types…"), change = SettingsPage.changeBookTypes })
-            break
-        end
-    end
-    local row = {}
-    for __, choice in ipairs(changes) do
-        table.insert(row, {
-            text = choice.text,
+    local function choice(text, change)
+        return {
+            text = text,
             callback = function()
-                UIManager:close(dialog)
-                view.plugin:changeChoices(choice.change)
+                self.plugin:changeChoices(change)
             end,
-        })
+        }
     end
-    dialog = ButtonDialog:new {
-        title = _("Change the settings, and search again:"),
-        buttons = {
-            {
-                {
-                    text = _("Choose sites…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        view.plugin:changeSites()
-                    end,
-                },
-            },
-            row,
-        },
+    local choices = {
+        choice(_("Languages…"), SettingsPage.changeLanguages),
+        choice(_("File types…"), SettingsPage.changeFileTypes),
     }
-    SecondTap.show(dialog)
+    if MultiSearch.anyHas(self.plugin:sitesToSearch(), "HAS_BOOK_TYPES") then
+        table.insert(choices, choice(_("Book types…"), SettingsPage.changeBookTypes))
+    end
+    local sites = {
+        text = _("Choose sites…"),
+        callback = function()
+            self.plugin:changeSites()
+        end,
+    }
+    SecondTap.show(Dialogs.closedByButtons(ButtonDialog, {
+        title = _("Change the settings, and search again:"),
+        buttons = { { sites }, choices },
+    }))
 end
 
 return ResultsView

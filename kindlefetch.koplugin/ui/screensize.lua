@@ -86,29 +86,30 @@ function ScreenSize.turnWith(window)
         end
         local reader = require("apps/reader/readerui").instance
         local behind = reader and reader.view or require("apps/filemanager/filemanager").instance
-        if behind then
-            local was_shown = {}
-            for __, shown in ipairs(UIManager._window_stack) do
-                was_shown[shown.widget] = true
-            end
-            behind:onSetRotationMode(rotation)
-            bringBack(self, was_shown)
-            -- (or a moment later)
-            Guard.nextTick("bringing a window back once the screen's turned", function()
-                bringBack(self, was_shown)
-            end, Guard.quiet)
-            -- (which has the book itself laid out)
-            local windows = {}
-            for __, shown in ipairs(UIManager._window_stack) do
-                if shown.widget ~= reader and canLayOut(shown.widget) then
-                    table.insert(windows, shown.widget)
-                end
-            end
-            for __, shown in ipairs(windows) do
-                shown:onScreenResize(Screen:getSize())
-            end
-            return true
+        if not behind then
+            return
         end
+        local was_shown = {}
+        for __, shown in ipairs(UIManager._window_stack) do
+            was_shown[shown.widget] = true
+        end
+        behind:onSetRotationMode(rotation)
+        bringBack(self, was_shown)
+        -- (or a moment later)
+        Guard.nextTick("bringing a window back once the screen's turned", function()
+            bringBack(self, was_shown)
+        end, Guard.quiet)
+        -- (which has the book itself laid out)
+        local windows = {}
+        for __, shown in ipairs(UIManager._window_stack) do
+            if shown.widget ~= reader and canLayOut(shown.widget) then
+                table.insert(windows, shown.widget)
+            end
+        end
+        for __, shown in ipairs(windows) do
+            shown:onScreenResize(Screen:getSize())
+        end
+        return true
     end, Guard.quiet)
 end
 

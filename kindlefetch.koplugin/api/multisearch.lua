@@ -1,8 +1,8 @@
 local BackgroundTask = require("ui.backgroundtask")
 local Sites = require("api.sites")
 local HttpUtil = require("util.httputil")
+local ListUtil = require("util.listutil")
 local Guard = require("util.guard")
-local Errors = require("util.errors")
 local ZlibAccount = require("api.zlibaccount")
 local T = require("ffi/util").template
 local _ = require("gettext")
@@ -17,11 +17,9 @@ local added_sources = {}
 
 -- the sites by name, in the order they're offered and searched in turn: those added, then those Kindle Fetch knows
 function MultiSearch.sources()
-    local sources = {}
-    for __, list in ipairs({ added_sources, KNOWN_SOURCES }) do
-        for __, source in ipairs(list) do
-            table.insert(sources, source)
-        end
+    local sources = { unpack(added_sources) }
+    for __, source in ipairs(KNOWN_SOURCES) do
+        table.insert(sources, source)
     end
     return sources
 end
@@ -29,27 +27,32 @@ end
 -- offer site to search as source (its name in Sites) before those Kindle Fetch knows, replacing any site added as it
 function MultiSearch.addSite(source, site)
     Sites[source] = site
-    for __, added in ipairs(added_sources) do
-        if added == source then
-            return
-        end
+    if not ListUtil.indexOf(added_sources, source) then
+        table.insert(added_sources, source)
     end
-    table.insert(added_sources, source)
 end
 
 -- stop offering the site added as source, but keep it in Sites, so books already found on it can still be downloaded
 function MultiSearch.removeSite(source)
-    for i, added in ipairs(added_sources) do
-        if added == source then
-            table.remove(added_sources, i)
-            return
-        end
+    local i = ListUtil.indexOf(added_sources, source)
+    if i then
+        table.remove(added_sources, i)
     end
 end
 
 -- whether it can be searched now: one needing an account only once logged into, not asking to log in for every search
 function MultiSearch.canSearch(source)
     return not Sites[source].NEEDS_LOGIN or ZlibAccount:isLoggedIn()
+end
+
+-- whether any of the sites has trait, e.g. HAS_BOOK_TYPES (see Site)
+function MultiSearch.anyHas(sources, trait)
+    for __, source in ipairs(sources) do
+        if Sites[source][trait] then
+            return true
+        end
+    end
+    return false
 end
 
 -- the sites' names, as they're said together, e.g. "Library Genesis and Internet Archive"
@@ -86,19 +89,25 @@ function MultiSearch.firstPages(sources)
     return pages
 end
 
--- those of pages (see start) saved from an earlier search, to show straight away, even offline, and those that aren't
+-- those of pages (see start) saved from an earlier search, to show straight away, even offline
 function MultiSearch.savedPages(query, pages)
-    local saved, unsaved = {}, {}
+    local saved = {}
     for source, page in pairs(pages) do
-        local list = Sites[source]:isCached(query, page) and saved or unsaved
-        list[source] = page
+        if Sites[source]:isCached(query, page) then
+            saved[source] = page
+        end
     end
-    return saved, unsaved
+    return saved
 end
 
 -- whether every one of pages is saved (see savedPages)
 function MultiSearch.isCached(query, pages)
-    return next(select(2, MultiSearch.savedPages(query, pages))) == nil
+    for source, page in pairs(pages) do
+        if not Sites[source]:isCached(query, page) then
+            return false
+        end
+    end
+    return true
 end
 
 -- search each site in pages from its page; handlers.on_start as each starts where it holds KOReader up, on_result as
@@ -108,34 +117,32 @@ function MultiSearch.start(query, pages, handlers)
         query = query,
         pages = pages,
         handlers = handlers,
-        -- the sites still being searched, those not started yet, and what calls each one's off (see searchSite)
+        -- the sites still being searched, each with what calls it off (see add), and those of them not started yet
         pending = {},
         queue = {},
-        traps = {},
     }, MultiSearch)
-    for __, source in ipairs(MultiSearch.sources()) do
-        if pages[source] then
-            search.pending[source] = true
-            table.insert(search.queue, source)
-        end
+    for __, source in ipairs(MultiSearch.sourcesOf(pages)) do
+        search:add(source, pages[source])
     end
-    if #search.queue == 0 then
+    if search:isDone() then
         Guard.nextTick("finishing a search of no sites", handlers.on_done)
-        return search
-    end
-    -- all at once, where waiting for them doesn't hold KOReader up, otherwise one after another (see finish)
-    repeat
+    elseif not HttpUtil.canCancel() then
         search:startNext()
-    until #search.queue == 0 or not HttpUtil.canCancel()
+    end
     return search
 end
 
--- search another site too, from page, along with those still being searched
+-- search another site too, from page: at once, or where waiting for it holds KOReader up, once those before it are done
+-- (see finish)
 function MultiSearch:add(source, page)
     self.pages[source] = page
-    self.pending[source] = true
+    -- a stand-in for the search's message, as Trapper gives each wait its own way to be called off (see cancel)
+    self.pending[source] = {
+        setStatus = function(__, status)
+            self.handlers.on_status(status)
+        end,
+    }
     table.insert(self.queue, source)
-    -- (or once those before it are done, see finish)
     if HttpUtil.canCancel() then
         self:startNext()
     end
@@ -159,45 +166,31 @@ function MultiSearch:searchSite(source)
         self:finish(source, nil, HttpUtil.CANCELLED)
         return
     end
-    local site = Sites[source]
-    local handlers = self.handlers
-    -- a stand-in for the search's message, as Trapper gives each wait its own way to be called off (see cancel)
-    local trap = {
-        setStatus = function(__, status)
-            if status and handlers.on_status then
-                handlers.on_status(status)
-            end
-        end,
-    }
-    self.traps[source] = trap
-    local what = string.format("search of %s for %q", site.NAME, self.query)
-    if handlers.on_start and not HttpUtil.canCancel() then
-        handlers.on_start(source)
+    if self.handlers.on_start and not HttpUtil.canCancel() then
+        self.handlers.on_start(source)
     end
+    local site = Sites[source]
+    local what = string.format("search of %s for %q", site.NAME, self.query)
+    -- (pending as what calls it off, see add)
+    local trap = self.pending[source]
     BackgroundTask.run(what, trap, function()
-        return Guard.pcall(what, site.search, site, self.query, self.pages[source])
-    end, function(ok, books, err, next_page, results_read)
-        if not ok then
-            books, err, next_page, results_read = nil, Errors.UNEXPECTED, nil, nil
-        end
-        self:finish(source, books, err, next_page, results_read)
+        return site:search(self.query, self.pages[source])
+    end, function(...)
+        self:finish(source, ...)
     end, function(err)
         self:finish(source, nil, err)
     end)
 end
 
--- pass on what the site's search found, or why it didn't, starting the next where they're searched one after another
-function MultiSearch:finish(source, books, err, next_page, results_read)
+-- pass on what the site's search returned (see Site.search), starting the next where they're searched one after another
+function MultiSearch:finish(source, ...)
     if not self.pending[source] then
         return
     end
+    -- (which also keeps cancel from calling its wait off again, as Trapper leaves its way to on the stand-in)
     self.pending[source] = nil
-    -- its wait is over, so it mustn't be called off again: Trapper leaves its way to on the stand-in it waited with
-    if self.traps[source] then
-        self.traps[source].dismiss_callback = nil
-    end
-    Guard.call("showing what a search found", self.handlers.on_result, nil, source, books, err, next_page, results_read)
-    if next(self.pending) == nil then
+    Guard.call("showing what a search found", self.handlers.on_result, nil, source, ...)
+    if self:isDone() then
         Guard.call("finishing a search", self.handlers.on_done)
     else
         self:startNext()
@@ -206,13 +199,7 @@ end
 
 -- the sites still being searched, in the order they're offered
 function MultiSearch:pendingSources()
-    local sources = {}
-    for __, source in ipairs(MultiSearch.sources()) do
-        if self.pending[source] then
-            table.insert(sources, source)
-        end
-    end
-    return sources
+    return MultiSearch.sourcesOf(self.pending)
 end
 
 -- whether the site is still being searched
@@ -235,12 +222,10 @@ function MultiSearch:cancel()
         return
     end
     self.cancelled = true
-    for source, trap in pairs(self.traps) do
-        if self.pending[source] then
-            trap.cancelled = true
-            if trap.dismiss_callback then
-                trap.dismiss_callback()
-            end
+    for __, trap in pairs(self.pending) do
+        trap.cancelled = true
+        if trap.dismiss_callback then
+            trap.dismiss_callback()
         end
     end
 end

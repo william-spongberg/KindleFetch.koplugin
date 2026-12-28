@@ -24,11 +24,14 @@ local T = require("ffi/util").template
 local _ = require("gettext")
 
 -- downloads books from the site they were found on (see Sites), in the background
-local Downloader = {}
-Downloader.active_downloads = {}
--- those over since KOReader was opened, the latest first: the last to download (see addFinished), and how many of those
--- are remembered, and any that failed (see addFailed)
-Downloader.finished_downloads = {}
+local Downloader = {
+    -- those going on, by their books' ids (see track)
+    active_downloads = {},
+    -- those over since KOReader was opened, the latest first: the last to download (see addFinished), and any that
+    -- failed (see addFailed)
+    finished_downloads = {},
+}
+-- how many of those that downloaded are remembered
 local MAX_FINISHED = 10
 -- how many more goes a link that can't be looked up has once Wi-Fi is back (see shouldWait)
 local MAX_GOES = 3
@@ -40,6 +43,14 @@ local AWAKE_NOTE = DataStorage:getSettingsDir() .. "/kindlefetch_awake"
 
 local function preventScreenSaver(prevent)
     os.execute("lipc-set-prop com.lab126.powerd preventScreenSaver " .. (prevent and 1 or 0))
+end
+
+-- let a Kindle's screensaver come on again, unless Keep alive is holding it off
+local function allowScreenSaver()
+    if not PluginShare.keepalive then
+        preventScreenSaver(false)
+    end
+    FileUtil.removeFile(AWAKE_NOTE)
 end
 
 -- keep the device from sleeping while books download, as that turns Wi-Fi off; each is put back unless changed since
@@ -71,10 +82,7 @@ local function allowSleep()
         PluginShare.pause_auto_suspend = awake.pause_auto_suspend
     end
     if awake.screensaver_prevented then
-        if not PluginShare.keepalive then
-            preventScreenSaver(false)
-        end
-        FileUtil.removeFile(AWAKE_NOTE)
+        allowScreenSaver()
     end
     awake = nil
     LogUtil.info("letting the device sleep again, as no books are downloading")
@@ -82,14 +90,10 @@ end
 
 -- let a Kindle sleep again at the start, where KOReader crashed while it was kept awake
 function Downloader:allowSleepAfterCrash()
-    if awake or not FileUtil.isValidFile(AWAKE_NOTE) then
-        return
+    if not awake and FileUtil.isValidFile(AWAKE_NOTE) then
+        LogUtil.info("letting the Kindle sleep again, as KOReader crashed while books were downloading")
+        allowScreenSaver()
     end
-    LogUtil.info("letting the Kindle sleep again, as KOReader crashed while books were downloading")
-    if not PluginShare.keepalive then
-        preventScreenSaver(false)
-    end
-    FileUtil.removeFile(AWAKE_NOTE)
 end
 
 -- keep the device awake while there are any downloads, but not only for ones waiting for Wi-Fi, which can take hours
@@ -129,6 +133,8 @@ function Downloader:_newTransfer(book, filepath, callback, status_text, how)
         site = Sites[book.source],
         filepath = filepath,
         overwrite = how.overwrite,
+        -- so that it has a few goes too (see Transfer.carryOnLater)
+        resumed = how.goes ~= nil,
         progress_widget = progress_widget,
         callback = callback,
         others = function()
@@ -139,9 +145,6 @@ function Downloader:_newTransfer(book, filepath, callback, status_text, how)
         end,
         on_pause = function()
             self:updateAwake()
-        end,
-        on_link_failed = function(link)
-            Sites[book.source]:linkFailed(link)
         end,
     }
     progress_widget:show()
@@ -177,12 +180,9 @@ function Downloader:_startDownload(book, filepath, callback, how)
     )
 
     -- create and show progress widget immediately, as finding the link can mean trying several of the site's mirrors
-    local status_text = _("Finding a download link...")
-    local transfer = self:_newTransfer(book, filepath, callback, status_text, how)
-    -- so that it has a few goes too
-    transfer.resumed = how.goes ~= nil
+    local transfer = self:_newTransfer(book, filepath, callback, _("Finding a download link..."), how)
     local progress_widget = transfer.progress_widget
-    Downloader:track(book.id, transfer)
+    self:track(book.id, transfer)
 
     -- look the link up without blocking where it can, so Cancel works; else Cancel's off, as taps would arrive late
     local can_cancel = HttpUtil.canCancel()
@@ -191,20 +191,25 @@ function Downloader:_startDownload(book, filepath, callback, how)
         UIManager:forceRePaint()
     end
     HttpUtil.setTrapWidget(progress_widget)
-    local looked_up, download_url, lookup_err, mirror_failed, listed =
-        Guard.pcall("looking up the download link", site.findDownloadLink, site, book, how.retrying, how.failed_url)
+    -- (all nil after a mistake, see Guard.call)
+    local download_url, lookup_err, mirror_failed, listed = Guard.call(
+        "looking up the download link",
+        site.findDownloadLink,
+        Guard.quiet,
+        site,
+        book,
+        how.retrying,
+        how.failed_url
+    )
     HttpUtil.setTrapWidget(nil)
     progress_widget.dismiss_callback = nil
     if not can_cancel then
         progress_widget:setCancellable(true)
     end
-    if not looked_up then
-        download_url, lookup_err, mirror_failed, listed = nil, Errors.UNEXPECTED, false, nil
-    end
 
     if not download_url then
         transfer:close(Transfer.FAILED)
-
+        lookup_err = lookup_err or Errors.UNEXPECTED
         if lookup_err == HttpUtil.CANCELLED then
             LogUtil.info(string.format("download of %q cancelled while looking up its link", book.title))
             callback(false, Errors.CANCELLED)
@@ -227,8 +232,8 @@ function Downloader:_startDownload(book, filepath, callback, how)
     end
 
     -- ask for another link once, rather than fail with the server this one goes to, or as it has run out meanwhile
-    transfer.relink_only_once_run_out = not site.NEW_LINK_WHEN_SERVER_FAILS
     if (site.NEW_LINK_WHEN_SERVER_FAILS or site.LINKS_RUN_OUT) and not how.retrying then
+        transfer.relink_only_once_run_out = not site.NEW_LINK_WHEN_SERVER_FAILS
         transfer.on_relink = function(link, hidden)
             local again = { hidden = hidden, overwrite = how.overwrite, retrying = true, failed_url = link }
             self:_startDownloadInBackground(book, filepath, callback, again)
@@ -247,12 +252,12 @@ function Downloader:_startDownloadInBackground(book, filepath, callback, how)
         end,
         nil,
         function(err)
-            local transfer = Downloader.active_downloads[book.id]
+            local transfer = self.active_downloads[book.id]
             if transfer then
                 transfer:abandon(err)
-                return
+            else
+                callback(false, err, nil, how.hidden)
             end
-            callback(false, err, nil, how.hidden)
         end
     )
 end
@@ -261,12 +266,11 @@ end
 function Downloader:_startOnceConnected(book, filepath, callback, how)
     LogUtil.info(string.format("waiting for Wi-Fi to download %q", book.title))
     local transfer = self:_newTransfer(book, filepath, callback, _("Waiting for Wi-Fi..."), how)
-    transfer:awaitWifi()
-    self:track(book.id, transfer)
     transfer:whenConnected(function(hidden)
         local again = { hidden = hidden, overwrite = how.overwrite, goes = how.goes or 0 }
         self:_startDownloadInBackground(book, filepath, callback, again)
-    end, how.goes ~= nil)
+    end)
+    self:track(book.id, transfer)
 end
 
 -- why a book can't download to filepath, or nil: it can't be saved there, or another book shares its .part file
@@ -276,16 +280,15 @@ function Downloader:cantDownloadTo(filepath)
         return err
     end
     -- (whatever their capitals, as most e-readers' storage and SD cards ignore them)
-    local taken, wanted = false, StringUtil.lower(filepath)
+    local wanted = StringUtil.lower(filepath)
     for __, download in pairs(self.active_downloads) do
-        taken = taken or StringUtil.lower(download.filepath) == wanted
-    end
-    if taken then
-        LogUtil.warn(string.format("another book is already downloading to %q", filepath))
-        return T(
-            _("“%1” is already downloading, so wait for it to finish, or choose another folder"),
-            BD.filename(filepath:match("[^/]*$"))
-        )
+        if StringUtil.lower(download.filepath) == wanted then
+            LogUtil.warn(string.format("another book is already downloading to %q", filepath))
+            return T(
+                _("“%1” is already downloading, so wait for it to finish, or choose another folder"),
+                BD.filename(filepath:match("[^/]*$"))
+            )
+        end
     end
 end
 
@@ -293,19 +296,13 @@ end
 -- and renamed; open_existing, if given, the path of a book already there, to read rather than download again
 -- missing_folder, where given, is one that can't be found, which filepath is instead of
 function Downloader:downloadBook(book, filepath, callback, open_existing, missing_folder)
-    callback = callback or function() end
-
     -- show the progress of a book that is already downloading, in case it was hidden
     if self:showDownload(book.id) then
         return
     end
 
     -- get the book cover in the background, unless they're turned off; the prompt shows a placeholder until it arrives
-    if book.image_url and KindleFetchSettings:getShowBookCovers() and not CoverCache:cacheExists(book.id) then
-        LogUtil.debug("downloading book cover", {
-            title = book.title,
-            id = book.id,
-        })
+    if KindleFetchSettings:getShowBookCovers() then
         CoverCache:downloadMultiple({ book }, 1)
     end
 
@@ -365,80 +362,63 @@ function Downloader:downloadBook(book, filepath, callback, open_existing, missin
     prompt:show()
 end
 
--- each download whose book has started to download, whose curl can be stopped and started again
-local function eachTransfer(active_downloads, fn)
-    for __, transfer in pairs(active_downloads) do
-        if transfer.download_url then
-            fn(transfer)
-        end
-    end
-end
-
 -- the device is going to sleep, turning Wi-Fi off, so pause each download (sent via main.lua, as are those below)
 function Downloader:onSuspend()
     for __, transfer in pairs(self.active_downloads) do
         transfer.slept = true
-    end
-    eachTransfer(self.active_downloads, function(transfer)
-        transfer.sleeping = true
+        -- (but one still finding its link isn't paused, so doesn't wait to be woken)
+        transfer.sleeping = transfer.download_url ~= nil
         transfer:pause("the device is going to sleep")
-    end)
+    end
 end
 
 -- carry on with each download once the device is awake, as soon as it's connected again (see Transfer.poll)
 function Downloader:onResume()
-    eachTransfer(self.active_downloads, function(transfer)
+    for __, transfer in pairs(self.active_downloads) do
         transfer.sleeping = nil
-        if transfer.state == Transfer.PAUSED and NetworkMgr:isConnected() then
+        if NetworkMgr:isConnected() then
             transfer:resume()
         end
-    end)
+    end
 end
 
 function Downloader:onNetworkDisconnected()
-    eachTransfer(self.active_downloads, function(transfer)
+    for __, transfer in pairs(self.active_downloads) do
         transfer:pause("Wi-Fi went off")
-    end)
+    end
 end
 
 function Downloader:onNetworkConnected()
-    eachTransfer(self.active_downloads, function(transfer)
-        if transfer.state == Transfer.PAUSED and not transfer.sleeping then
+    for __, transfer in pairs(self.active_downloads) do
+        if not transfer.sleeping then
             transfer:resume()
         end
-    end)
+    end
 end
 
 -- show the progress of a download, if it was hidden. returns whether the book with that id is downloading
 function Downloader:showDownload(id)
-    local active_download = self.active_downloads[id]
-    if not active_download then
-        return false
+    local download = self.active_downloads[id]
+    if download and not download.progress_widget.is_visible then
+        download.progress_widget:toggleVisibility()
     end
-
-    if not active_download.progress_widget.is_visible then
-        active_download.progress_widget:toggleVisibility()
-    end
-    return true
+    return download ~= nil
 end
 
 -- the downloads in progress, in the order they were started
 function Downloader:getActiveDownloads()
     local downloads = {}
-    for id, download_info in pairs(self.active_downloads) do
+    for id, download in pairs(self.active_downloads) do
         table.insert(downloads, {
             id = id,
-            title = download_info.book.display_title or download_info.book.title,
-            filepath = download_info.filepath,
-            widget = download_info.progress_widget,
-            order = download_info.order or 0,
+            title = download.book.display_title or download.book.title,
+            filepath = download.filepath,
+            widget = download.progress_widget,
+            order = download.order,
         })
     end
     table.sort(downloads, function(a, b)
-        if a.order ~= b.order then
-            return a.order < b.order
-        end
-        return a.title < b.title
+        return a.order < b.order
     end)
     return downloads
 end
@@ -516,11 +496,10 @@ function Downloader:downloadedTo(id)
 end
 
 function Downloader:cancelAllDownloads()
-    for id, download_info in pairs(self.active_downloads) do
+    for __, transfer in pairs(self.active_downloads) do
         -- stops curl straight away, as there may not be another poll to stop it (e.g. when exiting)
-        download_info.progress_widget:cancel()
-        FileUtil.removeFile(download_info.part_path)
-        download_info:tidyUp()
+        transfer.progress_widget:cancel()
+        transfer:tidyUp()
     end
     self.active_downloads = {}
     allowSleep()

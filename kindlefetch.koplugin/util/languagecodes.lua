@@ -1,3 +1,5 @@
+local StringUtil = require("util.stringutil")
+
 -- the settings' languages by sites' codes for them: MARC (ISO 639-2, both where there are two), as OPDS catalogues give
 local LanguageCodes = {}
 
@@ -150,7 +152,7 @@ end
 
 -- the one of languages (see names) a site's code or name for it is, or nil where it isn't one of them
 function LanguageCodes.find(value, languages)
-    local lower = type(value) == "string" and value:lower():gsub("^%s+", ""):gsub("%s+$", "") or ""
+    local lower = StringUtil.trim(value):lower()
     local names = LanguageCodes.names(languages)
     local name = names[lower] or names[lower:match("^(%a+)[-_]")]
     if not name then

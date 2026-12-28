@@ -29,12 +29,12 @@ local DownloadList = require("ui.downloadlist")
 local WaitingMessage = require("ui.waitingmessage")
 local ZlibLogin = require("ui.zliblogin")
 local ErrorFixes = require("ui.errorfixes")
+local Dialogs = require("ui.dialogs")
 local SecondTap = require("ui.secondtap")
 local partlyBold = require("ui.partlybold")
 local SearchBox = require("ui.searchbox")
 local ResultsView = require("ui.resultsview")
 local SearchSession = require("api.searchsession")
-local ZlibAccount = require("api.zlibaccount")
 local Libraries = require("api.libraries")
 local SearchCache = require("cache.searchcache")
 local UrlCache = require("cache.urlcache")
@@ -83,16 +83,12 @@ end
 
 -- clear caches left by other versions of the plugin, as their contents may not work with this one
 local function clearCachesAfterUpdate()
-    local version = InstalledVersion.running
-    if not version or version == KindleFetchSettings:getLastVersion() then
+    local version, last_version = InstalledVersion.running, KindleFetchSettings:getLastVersion()
+    if not version or version == last_version then
         return
     end
 
-    LogUtil.info(
-        "Kindle Fetch was",
-        KindleFetchSettings:getLastVersion() or "not installed",
-        "before, so clearing its caches"
-    )
+    LogUtil.info("Kindle Fetch was", last_version or "not installed", "before, so clearing its caches")
     SearchCache:clear()
     UrlCache:clear()
     KindleFetchSettings:setLastVersion(version)
@@ -103,25 +99,18 @@ local KindleFetch = WidgetContainer:new {
     is_doc_only = false,
 }
 
+local function registerAction(name, event, title)
+    Dispatcher:registerAction(name, { category = "none", event = event, title = title, general = true })
+end
+
 function KindleFetch:onDispatcherRegisterActions()
-    Dispatcher:registerAction("kindlefetch_action", {
-        category = "none",
-        event = "KindleFetch",
-        title = _("Kindle Fetch"),
-        general = true,
-    })
-    Dispatcher:registerAction("kindlefetch_archive_action", {
-        category = "none",
-        event = "KindleFetchArchive",
-        title = T(_("Kindle Fetch: search %1"), Sites.archive.NAME),
-        general = true,
-    })
-    Dispatcher:registerAction("kindlefetch_zlib_action", {
-        category = "none",
-        event = "KindleFetchZlib",
-        title = T(_("Kindle Fetch: search %1"), Sites.zlib.NAME),
-        general = true,
-    })
+    registerAction("kindlefetch_action", "KindleFetch", _("Kindle Fetch"))
+    registerAction(
+        "kindlefetch_archive_action",
+        "KindleFetchArchive",
+        T(_("Kindle Fetch: search %1"), Sites.archive.NAME)
+    )
+    registerAction("kindlefetch_zlib_action", "KindleFetchZlib", T(_("Kindle Fetch: search %1"), Sites.zlib.NAME))
 end
 
 -- cancel downloads on exit or Close (as on power off or USB), so curl isn't left running, letting the event carry on
@@ -147,17 +136,10 @@ function KindleFetch:onFlushSettings()
 end
 
 -- downloads wait while the device sleeps or Wi-Fi is off, carrying on once it's back (again without returning true)
-function KindleFetch:onSuspend()
-    Downloader:onSuspend()
-end
-function KindleFetch:onResume()
-    Downloader:onResume()
-end
-function KindleFetch:onNetworkDisconnected()
-    Downloader:onNetworkDisconnected()
-end
-function KindleFetch:onNetworkConnected()
-    Downloader:onNetworkConnected()
+for __, event in ipairs({ "onSuspend", "onResume", "onNetworkDisconnected", "onNetworkConnected" }) do
+    KindleFetch[event] = function()
+        Downloader[event](Downloader)
+    end
 end
 
 -- sent by the dispatcher actions (e.g. gestures): the search box, or one site's, from when each site had a gesture
@@ -178,9 +160,8 @@ end
 -- "Austen, Jane; Someone Else"), or nil where it has none
 local function firstAuthor(props)
     local authors = type(props) == "table" and props.authors
-    local author = type(authors) == "string" and StringUtil.trim(authors:gsub(" & ", ";"):match("^[%s;]*([^\n;]*)"))
-        or ""
-    return author ~= "" and author or nil
+    local author = type(authors) == "string" and authors:gsub(" & ", ";"):match("^[%s;]*([^%s;][^\n;]*)")
+    return author and StringUtil.trim(author) or nil
 end
 
 -- add More by this author to the dialog on holding a book, where this KOReader can, once a session as it's KOReader's
@@ -390,14 +371,12 @@ function KindleFetch:showRecentSearches()
         return
     end
 
-    local dialog
     local buttons = {}
     for __, query in ipairs(recent) do
         table.insert(buttons, {
             {
                 text = query,
                 callback = function()
-                    UIManager:close(dialog)
                     -- with the cursor at its end, to change it from there
                     self.search_box:setInputText(query, nil, false)
                     self:performSearch()
@@ -405,17 +384,16 @@ function KindleFetch:showRecentSearches()
             },
         })
     end
-    dialog = ButtonDialog:new {
+    self.box:showList(Dialogs.closedByButtons(ButtonDialog, {
         title = _("Recent searches"),
         title_align = "center",
         buttons = buttons,
-    }
-    self.box:showList(dialog)
+    }))
 end
 
 -- whether the site can only be searched once logged into, and isn't. then logs in, calling on_logged_in once it has
 function KindleFetch:needsLogin(source, on_logged_in)
-    if not (Sites[source] and Sites[source].NEEDS_LOGIN) or ZlibAccount:isLoggedIn() then
+    if not Sites[source] or MultiSearch.canSearch(source) then
         return false
     end
     LogUtil.info("logging in to", Sites[source].NAME, "before searching it")
@@ -432,9 +410,9 @@ local function siteFailure(failure)
     return T(_("%1: %2"), name, failure.err)
 end
 
--- why all of the sites searched failed, where that's one thing: the same for each, or no connection, as none answered
-local function sharedCause(failures, sites_searched)
-    if #failures < sites_searched then
+-- why all of the sites in pages failed, where that's one thing: the same for each, or no connection, as none answered
+local function sharedCause(failures, pages)
+    if #failures < #MultiSearch.sourcesOf(pages) then
         return nil
     end
     local is_same, is_offline, is_unanswered = true, not NetworkMgr:isConnected(), true
@@ -447,15 +425,14 @@ local function sharedCause(failures, sites_searched)
     end
     if is_offline and is_unanswered then
         return Errors.NO_CONNECTION
-    elseif cause and cause == HttpUtil.UNRESOLVED then
+    elseif cause == HttpUtil.UNRESOLVED then
         return Errors.SITES_UNFOUND
     end
     return is_same and failures[1].err or cause and Errors.noneAnswered(cause) or nil
 end
 
--- say what failed in one (the error alone) where it's one thing, else in several, a line for each site
-local function describeFailures(one, several, failures, sites_searched)
-    local cause = sharedCause(failures, sites_searched)
+-- say what failed in one (the error alone) where it's one thing (see sharedCause), else in several, a line for each
+local function describeFailures(one, several, failures, cause)
     if cause then
         return T(one, cause)
     end
@@ -471,17 +448,14 @@ function KindleFetch:sitesToSearch()
     return self.box:sitesToSearch()
 end
 
--- open the search box (see SearchBox) for sources, or those ticked last, with query in it, searching if search_now
-function KindleFetch:setupUI(query, sources, search_now)
+-- open the search box (see SearchBox) for sources, or those ticked last, with query in it, or ready to type one in
+function KindleFetch:setupUI(query, sources)
     self.box = SearchBox.new(self, query, sources)
     -- its dialog, as KOReader shows it
     self.search_box = self.box.dialog
     self.box:show()
     if not query then
-        -- ready to type in, unless what's searched for is there already
         self.search_box:onShowKeyboard()
-    elseif search_now then
-        self:performSearch()
     end
 end
 
@@ -501,7 +475,7 @@ end
 
 -- text as it's searched for: on one line, cut short where long (see MAX_QUERY_LENGTH)
 local function tidyQuery(text)
-    local query = StringUtil.trim(text or ""):gsub("%s+", " ")
+    local query = StringUtil.trim(text):gsub("%s+", " ")
     if #query > MAX_QUERY_LENGTH then
         -- at a space, or else between characters rather than partway through one (whose next byte carries on from it)
         local start = query:sub(1, MAX_QUERY_LENGTH)
@@ -568,13 +542,11 @@ function KindleFetch:performSearch()
     end
 
     -- nothing is found with every language, file type or book type off; each said in full, to be translated whole
-    local has_book_types = false
-    for __, source in ipairs(sources) do
-        has_book_types = has_book_types or Sites[source].HAS_BOOK_TYPES == true
-    end
     local turned_off = #KindleFetchSettings:getPreferredLanguages() == 0 and "language"
         or #KindleFetchSettings:getPreferredFileTypes() == 0 and "file type"
-        or has_book_types and #KindleFetchSettings:getPreferredBookTypes() == 0 and "book type"
+        or MultiSearch.anyHas(sources, "HAS_BOOK_TYPES")
+            and #KindleFetchSettings:getPreferredBookTypes() == 0
+            and "book type"
     if turned_off then
         LogUtil.warn("every", turned_off, "is turned off, so there's nothing to search for")
         NotifyUtil.info(({
@@ -586,15 +558,11 @@ function KindleFetch:performSearch()
     end
 
     -- where all the sites ticked need logging into, as once Z-Library logs Kindle Fetch out (see ZlibAccount:request)
-    local function searchOnceLoggedIn()
-        self:performSearch()
-    end
     if #sources == 0 then
-        for __, source in ipairs(self.box.sources) do
-            if self:needsLogin(source, searchOnceLoggedIn) then
-                return
-            end
-        end
+        self:needsLogin(self.box.sources[1], function()
+            self:performSearch()
+        end)
+        return
     end
 
     LogUtil.debug("starting search for", query)
@@ -602,89 +570,71 @@ function KindleFetch:performSearch()
 end
 
 -- search from pages (see MultiSearch.start), showing books as sites find them, or why none were found once all finish;
--- offline_pages, where given, are listed after the books as those that couldn't be searched without a connection
-function KindleFetch:searchFrom(query, pages, offline_pages)
-    local sources = MultiSearch.sourcesOf(pages)
-    local all_sources = MultiSearch.sourcesOf(pages)
-    local offline_sources = MultiSearch.sourcesOf(offline_pages or {})
-    for __, source in ipairs(offline_sources) do
-        table.insert(all_sources, source)
-    end
+-- those only in all_pages, where given, couldn't be searched without a connection, so are listed after the books
+function KindleFetch:searchFrom(query, pages, all_pages)
+    all_pages = all_pages or pages
+    local all_sources = MultiSearch.sourcesOf(all_pages)
     -- (self.session once it has books, as the results before stay open until then, see addBooks)
     local session = SearchSession.new(query, all_sources)
     self.query = query
-    -- failures before books showed, results read finding none, sites lacking the file types chosen, and if called off
-    local failures, results_read, no_file_types = {}, 0, {}
-    for __, source in ipairs(offline_sources) do
-        session:setFailed(source, Errors.NO_CONNECTION, offline_pages[source])
-        table.insert(failures, { source = source, err = Errors.NO_CONNECTION })
+    -- failures before books showed, sites lacking the file types chosen, and how many results the others had in all
+    local failures, no_file_types = {}, {}
+    local answered, results_read = false, 0
+    local function setFailed(source, err, page)
+        table.insert(failures, { source = source, err = err })
+        session:setFailed(source, err, page)
     end
-    local read_any, called_off = false, false
+    for __, source in ipairs(all_sources) do
+        if not pages[source] then
+            setFailed(source, Errors.NO_CONNECTION, all_pages[source])
+        end
+    end
+    local sources = MultiSearch.sourcesOf(pages)
     -- the query on its own line, so the message covers the search box's buttons behind it, however short the search
     local waiting_text = T(_("Searching %1 for\n“%2”..."), MultiSearch.sitesName(sources), BD.auto(query))
-    self:startSearch(query, pages, waiting_text, {
-        on_result = function(source, books, err, next_page, read)
-            local name = Sites[source].NAME
-            if err == HttpUtil.CANCELLED then
-                called_off = true
-                LogUtil.info(string.format("search of %s for %q was called off", name, query))
-                return
-            end
+    self:startSearch(session, pages, waiting_text, {
+        on_failed = function(source, err)
             -- which can't be searched for on this site, as when no results are in them, so the settings are offered
             if err == Errors.NO_FILE_TYPES then
-                LogUtil.warn(name, "has none of the file types chosen")
                 table.insert(no_file_types, source)
                 return
             end
-            if err or not books then
-                err = err or "search failed"
-                LogUtil.warn(string.format("search of %s for %q failed: %s", name, query, err))
-                table.insert(failures, { source = source, err = err })
-                -- listed after the others' books
-                session:setFailed(source, err, pages[source])
-                if session.books and self.results_view then
-                    self.results_view:refresh()
-                    self:sayFailed(failures)
-                end
-                return
+            -- listed after the others' books
+            setFailed(source, err, pages[source])
+            if session.books and self.results_view then
+                self.results_view:refresh()
+                self:sayFailed(failures)
             end
-            read_any = true
-            results_read = results_read + (read or 0)
-            session.next_pages[source] = next_page
-            -- (where it had failed, and was tried again meanwhile)
-            session.failed[source] = nil
-            if #books == 0 then
+        end,
+        on_found = function(source, books, read)
+            answered, results_read = true, results_read + read
+            if #books > 0 then
+                self:addBooks(session, books)
+                self:sayFailed(failures)
+            else
                 LogUtil.info(
                     string.format(
                         "%s found no books for %q with the preferred languages, file types and book types",
-                        name,
+                        Sites[source].NAME,
                         query
                     )
                 )
-                return
             end
-            self:addBooks(session, books)
-            self:sayFailed(failures)
         end,
-        on_done = function()
+        on_done = function(called_off)
             if session.books then
                 if self.results_view then
                     self.results_view:finish()
                 end
+            elseif called_off then
                 return
-            end
-            if called_off then
-                return
-            end
-            if #failures > 0 then
+            elseif #failures > 0 then
                 self:explainFailure(query, pages, failures)
-                return
+            elseif not answered and #no_file_types > 0 then
+                self:explainNoBooks(session, no_file_types)
+            else
+                self:explainNoBooks(session, sources, results_read)
             end
-            if not read_any and #no_file_types > 0 then
-                self:explainNoBooks(query, no_file_types, nil, {})
-                return
-            end
-            self:explainNoBooks(query, sources, results_read, session.next_pages)
         end,
     })
 end
@@ -692,16 +642,14 @@ end
 -- say which sites failed, emptying failures; an unreachable library once a session, as it may be only at home
 function KindleFetch:sayFailed(failures)
     local sources = {}
-    for __, failure in ipairs(failures) do
+    while #failures > 0 do
+        local failure = table.remove(failures, 1)
         if failure.err ~= Errors.LIBRARY_UNREACHABLE then
             table.insert(sources, failure.source)
         elseif not unreachable_said[failure.source] then
             unreachable_said[failure.source] = true
             table.insert(sources, failure.source)
         end
-    end
-    for i = #failures, 1, -1 do
-        failures[i] = nil
     end
     if #sources > 0 then
         NotifyUtil.info(T(_("%1 couldn't be searched"), MultiSearch.sitesName(sources)))
@@ -726,18 +674,12 @@ function KindleFetch:addBooks(session, books)
         self:closeWaitingMessage()
         self:closeResults()
         self.session = session
-        self:rememberSearch(session.query)
+        -- (for Recent, as it found books, so isn't a typo)
+        KindleFetchSettings:addRecentSearch(session.query)
+        self.box:updateRecent()
         self:showBooks(session)
     elseif self.results_view then
         self.results_view:refresh()
-    end
-end
-
--- remember a search that found books for Recent, not typos or failures, and enable Recent, which may have had none
-function KindleFetch:rememberSearch(query)
-    KindleFetchSettings:addRecentSearch(query)
-    if self.box then
-        self.box:updateRecent()
     end
 end
 
@@ -752,52 +694,45 @@ function KindleFetch:changeSearchButton()
     }
 end
 
--- say why the sites failed, with the first fix any has (the same for each), and choosing which to search
-function KindleFetch:explainFailure(query, pages, failures)
-    local sites_searched = #MultiSearch.sourcesOf(pages)
-    local cause, err = sharedCause(failures, sites_searched), failures[1].err
+-- the first of the failures' errors that something fixes (see ErrorFixes), or else the first
+local function errorToFix(failures)
     for __, failure in ipairs(failures) do
         if ErrorFixes.fix(failure.err, function() end) then
-            err = failure.err
-            break
+            return failure.err
         end
     end
-    local text = describeFailures(_("Search failed: %1"), _("Search failed:\n%1"), failures, sites_searched)
+    return failures[1].err
+end
+
+-- say why the sites failed, with the first fix any has (the same for each), and choosing which to search
+function KindleFetch:explainFailure(query, pages, failures)
+    local cause = sharedCause(failures, pages)
+    local text = describeFailures(_("Search failed: %1"), _("Search failed:\n%1"), failures, cause)
+    local err = cause or errorToFix(failures)
     local other_rows = { { self:chooseSitesButton() } }
-    if (cause or err) == Errors.QUERY_TOO_SHORT then
+    if err == Errors.QUERY_TOO_SHORT then
         table.insert(other_rows, 1, { self:changeSearchButton() })
     end
-    ErrorFixes.show(
-        text,
-        cause or err,
-        self:whileWanted(query, function()
-            self:searchOnline(query, pages)
-        end),
-        other_rows
-    )
+    local searchAgain = self:whileWanted(query, function()
+        self:searchOnline(query, pages)
+    end)
+    ErrorFixes.show(text, err, searchAgain, other_rows)
 end
 
--- that name, of sites, found no books for query, and what to try
-local function foundNothing(name, query, can_change_choices)
-    -- (each in full, as KOReader keeps the order of what isn't translated within itself, e.g. in Arabic)
-    local text = can_change_choices
-            and _("%1 found no books for “%2”. Check the spelling, or choose other languages or file types.")
-        or _("%1 found no books for “%2”. Check the spelling, or try fewer words.")
-    return T(text, name, BD.auto(query))
-end
-
--- say sources found none, and why (results_read: all in other languages or file types; nil: none of those file types)
-function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
-    local name = MultiSearch.sitesName(sources)
+-- say sources found no books, and why (results_read: all in other languages or file types; nil: none of those file
+-- types), with what to try
+function KindleFetch:explainNoBooks(session, sources, results_read)
+    local name, query = MultiSearch.sitesName(sources), session.query
     local found_nothing = results_read == 0
     -- whether changing the languages or file types may find some, as where a site was only asked for those chosen
-    local can_change_choices = not found_nothing
-    for __, source in ipairs(sources) do
-        can_change_choices = can_change_choices or Sites[source].ASKED_FOR_CHOICES == true
-    end
+    local can_change_choices = not found_nothing or MultiSearch.anyHas(sources, "ASKED_FOR_CHOICES")
     local text
     if found_nothing then
-        text = foundNothing(name, query, can_change_choices)
+        -- (each in full, as KOReader keeps the order of what isn't translated within itself, e.g. in Arabic)
+        text = can_change_choices
+                and _("%1 found no books for “%2”. Check the spelling, or choose other languages or file types.")
+            or _("%1 found no books for “%2”. Check the spelling, or try fewer words.")
+        text = T(text, name, BD.auto(query))
     elseif results_read then
         text = T(
             StringUtil.plural(
@@ -819,7 +754,11 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
             name
         )
     end
-    local other_buttons = { { self:chooseSitesButton() } }
+
+    local rows = {}
+    if found_nothing then
+        table.insert(rows, { self:changeSearchButton() })
+    end
     -- changing those, then searching again
     local function changeButton(button_text, change)
         return {
@@ -829,41 +768,34 @@ function KindleFetch:explainNoBooks(query, sources, results_read, next_pages)
             end,
         }
     end
-    local choices = { changeButton(_("File types…"), SettingsPage.changeFileTypes) }
-    if results_read then
-        table.insert(choices, 1, changeButton(_("Languages…"), SettingsPage.changeLanguages))
+    if can_change_choices then
+        local choices = { changeButton(_("File types…"), SettingsPage.changeFileTypes) }
+        if results_read then
+            table.insert(choices, 1, changeButton(_("Languages…"), SettingsPage.changeLanguages))
+        end
+        table.insert(rows, choices)
     end
     -- there are more results to look through
-    if next(next_pages) then
-        local pages = {}
-        for source, page in pairs(next_pages) do
-            pages[source] = page
-        end
-        table.insert(other_buttons, 1, {
+    if next(session.next_pages) then
+        table.insert(rows, {
             {
                 text = _("Keep searching"),
                 callback = function()
-                    self:searchOnline(query, pages)
+                    self:searchOnline(query, session.next_pages)
                 end,
             },
         })
     end
-    if can_change_choices then
-        table.insert(other_buttons, 1, choices)
-    end
-    if found_nothing then
-        table.insert(other_buttons, 1, { self:changeSearchButton() })
-    end
-    local explanation = ConfirmBox:new {
+    table.insert(rows, { self:chooseSitesButton() })
+    SecondTap.show(ConfirmBox:new {
         text = text,
         -- (rather than a question)
         icon = found_nothing and "notice-info" or nil,
         no_ok_button = true,
         cancel_text = _("Close"),
-        other_buttons = other_buttons,
+        other_buttons = rows,
         other_buttons_first = true,
-    }
-    SecondTap.show(explanation)
+    })
 end
 
 -- whether pages can be searched now: connected, or all saved before; else Wi-Fi is turned on, retrying once connected
@@ -895,9 +827,9 @@ end
 -- not where some are saved from an earlier search, which are shown without the rest
 function KindleFetch:searchOnline(query, pages)
     if not NetworkMgr:isConnected() then
-        local saved, unsaved = MultiSearch.savedPages(query, pages)
+        local saved = MultiSearch.savedPages(query, pages)
         if next(saved) then
-            self:searchFrom(query, saved, unsaved)
+            self:searchFrom(query, saved, pages)
             return
         end
     end
@@ -909,14 +841,21 @@ function KindleFetch:searchOnline(query, pages)
     end
 end
 
--- search without holding KOReader up (see HttpUtil), calling off any before, as one search's books show at a time
-function KindleFetch:startSearch(query, pages, waiting_text, handlers)
+-- search from pages without holding KOReader up (see HttpUtil), calling off any before, as one search's books show at a
+-- time; calls handlers' on_found(source, books, results_read) or on_failed(source, err) as each site finishes, unless
+-- it was called off, then on_done(called_off)
+function KindleFetch:startSearch(session, pages, waiting_text, handlers)
     self:callOffSearch()
     self:closeWaitingMessage()
 
-    local message
+    local query = session.query
+    local search, message
     if not MultiSearch.isCached(query, pages) then
         message = WaitingMessage.new(waiting_text)
+        -- its Cancel calls off every site's search, as each waits with a stand-in of its own (see MultiSearch)
+        message.dismiss_callback = function()
+            search:cancel()
+        end
         UIManager:show(message)
         -- so that a second tap on what started the search doesn't land on the message
         Device.input:inhibitInputUntil(true)
@@ -924,12 +863,30 @@ function KindleFetch:startSearch(query, pages, waiting_text, handlers)
         self.waiting_message = message
     end
 
+    local called_off = false
+    local function onResult(source, books, err, next_page, results_read)
+        local name = Sites[source].NAME
+        if err == HttpUtil.CANCELLED then
+            called_off = true
+            LogUtil.info(string.format("search of %s for %q was called off", name, query))
+        elseif err or not books then
+            -- (without books, as a search that didn't say why, rather than there being none)
+            err = err or "search failed"
+            LogUtil.warn(string.format("search of %s for %q from page %s failed: %s", name, query, pages[source], err))
+            handlers.on_failed(source, err)
+        else
+            session.next_pages[source] = next_page
+            -- (where it had failed, and was tried again)
+            session.failed[source] = nil
+            handlers.on_found(source, books, results_read or 0)
+        end
+    end
+
     -- where searching holds KOReader up, the books found so far look ready to choose from, so it's said over them
     local holding_up
-    local search
     search = MultiSearch.start(query, pages, {
         on_start = function(source)
-            if message and not message.closed or MultiSearch.isCached(query, { [source] = pages[source] }) then
+            if message and not message.closed or Sites[source]:isCached(query, pages[source]) then
                 return
             end
             holding_up = WaitingMessage.new(T(_("Searching %1..."), Sites[source].NAME))
@@ -938,7 +895,7 @@ function KindleFetch:startSearch(query, pages, waiting_text, handlers)
         end,
         -- e.g. which of Library Genesis' mirrors it's trying, beneath what's being searched for
         on_status = function(status)
-            if message and not message.closed and not message.cancelled then
+            if message then
                 message:setStatus(status)
             end
         end,
@@ -946,7 +903,7 @@ function KindleFetch:startSearch(query, pages, waiting_text, handlers)
             WaitingMessage.close(holding_up)
             if self.search == search then
                 -- what goes wrong showing what was found says the search failed, as it would have before
-                Guard.call(string.format("showing what was found for %q", query), handlers.on_result, function(err)
+                Guard.call(string.format("showing what was found for %q", query), onResult, function(err)
                     self:closeWaitingMessage()
                     NotifyUtil.error(T(_("Search failed: %1"), err))
                 end, ...)
@@ -959,17 +916,11 @@ function KindleFetch:startSearch(query, pages, waiting_text, handlers)
         on_done = function()
             WaitingMessage.close(message)
             if self.search == search then
-                handlers.on_done()
+                handlers.on_done(called_off)
             end
         end,
     })
     self.search = search
-    -- its Cancel calls off every site's search, as each waits with a stand-in of its own (see MultiSearch)
-    if message then
-        message.dismiss_callback = function()
-            search:cancel()
-        end
-    end
 end
 
 -- call off the sites still being searched, leaving them to Load more in the results open, which may stay open
@@ -1043,6 +994,31 @@ function KindleFetch:whileShown(session, fn)
     end
 end
 
+-- why loading more showed no books: those found aren't among those shown, or none of the results read are in the
+-- languages and file types chosen, where there are more to look through
+local function describeNoneLoaded(found, results_read, has_more)
+    if found > 0 then
+        return T(
+            StringUtil.plural(
+                "1 more book was found, but it isn't among those shown.",
+                "%1 more books were found, but none of them are among those shown.",
+                found
+            ),
+            found
+        )
+    elseif has_more and results_read > 0 then
+        return T(
+            StringUtil.plural(
+                "The next result isn't in the languages and file types chosen. Load more to keep looking.",
+                "None of the next %1 results are in the languages and file types chosen. Load more to keep looking.",
+                results_read
+            ),
+            results_read
+        )
+    end
+    return _("No more books found")
+end
+
 -- load pages, or the next ones (see SearchSession.pagesToLoad), adding books as they're found, turning to the first;
 -- those of a site that failed (see explainFailed) are searched again, rather than more books loaded
 function KindleFetch:loadMoreBooks(pages)
@@ -1053,11 +1029,10 @@ function KindleFetch:loadMoreBooks(pages)
         return
     end
 
-    local query = session.query
     local loadAgain = self:whileShown(session, function()
         self:loadMoreBooks(pages)
     end)
-    if not self:canSearchNow(query, pages, loadAgain) then
+    if not self:canSearchNow(session.query, pages, loadAgain) then
         return
     end
 
@@ -1072,34 +1047,21 @@ function KindleFetch:loadMoreBooks(pages)
         return
     end
 
-    -- the sites that failed (keeping their page to load again), results read, books found and how many are shown
-    local failures, results_read, found, shown = {}, 0, 0, 0
-    local called_off = false
-    local first_new_book = #session.books + 1
+    -- the sites that failed (keeping their page to load again), results read, and how many of the books found are shown
+    local failures, results_read, shown = {}, 0, 0
+    local books_before = #session.books
     local waiting_text = failed_source and T(_("Searching %1..."), Sites[failed_source].NAME)
         or _("Loading more books...")
-    self:startSearch(query, pages, waiting_text, {
-        on_result = function(source, books, err, next_page, read)
-            if err == HttpUtil.CANCELLED then
-                called_off = true
-                return
+    self:startSearch(session, pages, waiting_text, {
+        on_failed = function(source, err)
+            table.insert(failures, { source = source, err = err })
+            -- (where it's tried again from the results)
+            if session.failed[source] then
+                session:setFailed(source, err, pages[source])
             end
-            -- (without books, as a search that didn't say why, rather than there being no more)
-            if err or not books then
-                err = err or "search failed"
-                LogUtil.warn(
-                    string.format("loading more books from %s for %q failed: %s", Sites[source].NAME, query, err)
-                )
-                table.insert(failures, { source = source, err = err })
-                -- (where it's tried again from the results)
-                if session.failed[source] then
-                    session:setFailed(source, err, pages[source])
-                end
-                return
-            end
-            session.next_pages[source] = next_page
-            session.failed[source] = nil
-            results_read = results_read + (read or 0)
+        end,
+        on_found = function(__, books, read)
+            results_read = results_read + read
             if #books == 0 then
                 return
             end
@@ -1107,13 +1069,13 @@ function KindleFetch:loadMoreBooks(pages)
             self:closeWaitingMessage()
             -- turning to the page the first new books shown are on, not the first, and staying there as more arrive
             local was_shown = shown
-            shown = session:countShown(first_new_book)
+            shown = session:countShown(books_before + 1)
             if self.results_view then
                 self.results_view:refresh(was_shown == 0 and shown > 0 and session:countShown() - shown + 1 or nil)
             end
-            found = found + #books
         end,
-        on_done = function()
+        on_done = function(called_off)
+            local found = #session.books - books_before
             -- listed after the books the others found, as when searching
             if found > 0 then
                 for __, failure in ipairs(failures) do
@@ -1125,54 +1087,20 @@ function KindleFetch:loadMoreBooks(pages)
             end
             if called_off then
                 return
-            end
-            if #failures > 0 then
-                if found == 0 then
-                    local sites_searched = #MultiSearch.sourcesOf(pages)
-                    local text = failed_source and siteFailure(failures[1])
-                        or describeFailures(
-                            _("Loading more books failed: %1"),
-                            _("Loading more books failed:\n%1"),
-                            failures,
-                            sites_searched
-                        )
-                    ErrorFixes.show(text, sharedCause(failures, sites_searched) or failures[1].err, loadAgain)
-                else
-                    self:sayFailed(failures)
-                end
-                return
-            end
-            if shown > 0 then
-                return
-            end
-            if found > 0 then
-                NotifyUtil.message(
-                    T(
-                        StringUtil.plural(
-                            "1 more book was found, but it isn't among those shown.",
-                            "%1 more books were found, but none of them are among those shown.",
-                            found
-                        ),
-                        found
+            elseif #failures > 0 and found > 0 then
+                self:sayFailed(failures)
+            elseif #failures > 0 then
+                local cause = sharedCause(failures, pages)
+                local text = failed_source and siteFailure(failures[1])
+                    or describeFailures(
+                        _("Loading more books failed: %1"),
+                        _("Loading more books failed:\n%1"),
+                        failures,
+                        cause
                     )
-                )
-                return
-            end
-            if session:hasMore() and results_read > 0 then
-                -- there are more results to look through
-                NotifyUtil.message(
-                    T(
-                        StringUtil.plural(
-                            "The next result isn't in the languages and file types chosen. Load more to keep looking.",
-                            "None of the next %1 results are in the languages and file types chosen. Load more to "
-                                .. "keep looking.",
-                            results_read
-                        ),
-                        results_read
-                    )
-                )
-            else
-                NotifyUtil.message(_("No more books found"))
+                ErrorFixes.show(text, cause or failures[1].err, loadAgain)
+            elseif shown == 0 then
+                NotifyUtil.message(describeNoneLoaded(found, results_read, session:hasMore()))
             end
         end,
     })
@@ -1242,43 +1170,41 @@ local function closeAllOver(ui)
             download.widget:toggleVisibility()
         end
     end
-    local over = {}
-    for i = #UIManager._window_stack, 1, -1 do
-        local widget = UIManager._window_stack[i].widget
-        if widget == ui then
-            -- from the bottom up, as a dialog closes its keyboard itself
-            for j = #over, 1, -1 do
-                if UIManager:isWidgetShown(over[j]) then
-                    UIManager:close(over[j])
-                end
-            end
-            return
-        end
-        if not widget.toast then
-            table.insert(over, widget)
+    -- from the bottom up, as a dialog closes its keyboard itself
+    local over
+    for __, window in ipairs(UIManager._window_stack) do
+        if window.widget == ui then
+            over = {}
+        elseif over and not window.widget.toast then
+            table.insert(over, window.widget)
         end
     end
+    for __, widget in ipairs(over or {}) do
+        if UIManager:isWidgetShown(widget) then
+            UIManager:close(widget)
+        end
+    end
+end
+
+-- the book or file browser open now, rather than self.ui, as the one a download began from may have closed since
+local function openUI()
+    return require("apps/reader/readerui").instance or require("apps/filemanager/filemanager").instance
 end
 
 function KindleFetch:openBook(filepath)
     -- (which would otherwise show again once the book is closed, as would e.g. the settings, keeping KOReader open)
     self:closeSearch()
 
-    -- from the book or file manager open now, not self.ui, as the one the download began from may have closed since
-    local ReaderUI = require("apps/reader/readerui")
+    local ui, ReaderUI = openUI(), require("apps/reader/readerui")
+    if ui then
+        closeAllOver(ui)
+    end
     if ReaderUI.instance then
-        closeAllOver(ReaderUI.instance)
         ReaderUI.instance:switchDocument(filepath)
-        return
-    end
-    local FileManager = require("apps/filemanager/filemanager")
-    if FileManager.instance then
-        closeAllOver(FileManager.instance)
-    end
-    -- (which the file browser of KOReader before v2024.01 leaves to the reader)
-    if FileManager.instance and FileManager.instance.openFile then
-        FileManager.instance:openFile(filepath)
+    elseif ui and ui.openFile then
+        ui:openFile(filepath)
     else
+        -- (which the file browser of KOReader before v2024.01 leaves to the reader)
         ReaderUI:showReader(filepath)
     end
 end
@@ -1286,8 +1212,7 @@ end
 -- the file browser's buttons for the book just downloaded, where this KOReader has them, each calling close first
 function KindleFetch:bookButtons(filepath, close)
     local filemanagerutil = require("apps/filemanager/filemanagerutil")
-    local ui = require("apps/reader/readerui").instance or require("apps/filemanager/filemanager").instance
-    local row = {}
+    local ui, row = openUI(), {}
     if not ui then
         return row
     end
@@ -1349,16 +1274,18 @@ end
 -- ask where to download the book to, starting from folder, where given, or where it is already, or the settings' folder
 function KindleFetch:downloadBook(book, folder)
     -- logging in first, where the site needs it, as a book found before logging out can't be downloaded until then
-    local function downloadOnceLoggedIn()
+    local needs_login = self:needsLogin(book.source, function()
         self:downloadBook(book, folder)
-    end
-    if self:needsLogin(book.source, downloadOnceLoggedIn) then
+    end)
+    if needs_login then
         return
     end
 
     -- to the settings' folder instead of one that's gone, as where it was renamed while the book was downloading to it
-    local missing_folder = folder and not FileUtil.isValidDirectory(folder) and folder or nil
-    folder = not missing_folder and folder or nil
+    local missing_folder
+    if folder and not FileUtil.isValidDirectory(folder) then
+        folder, missing_folder = nil, folder
+    end
     local filepath = not folder and Downloader:downloadedTo(book.id)
         or Book.path(book, folder or KindleFetchSettings:getDownloadDir())
     local title = book.display_title or book.title
@@ -1400,22 +1327,20 @@ function KindleFetch:downloadBook(book, folder)
             -- to try again in the folder that was chosen
             local chosen_folder = saved_filepath and saved_filepath:match("^(.*)/") or folder
             local has_several = err == Errors.SEVERAL_BOOKS
-            if has_several and not hidden then
+            if hidden or not has_several then
+                LogUtil.warn(string.format("download of %q failed: %s", book.title, tostring(err)))
+                Downloader:addFailed(book, err, chosen_folder)
+            end
+            if not hidden then
                 self:sayFailedDownload(book, err, chosen_folder)
                 return
             end
-            LogUtil.warn(string.format("download of %q failed: %s", book.title, tostring(err)))
-            Downloader:addFailed(book, err, chosen_folder)
-            -- and why it failed is said once it's chosen in Downloads, as a message would take the next tap, and there
+            -- why it failed is only said once it's chosen in Downloads, as a message would take the next tap, and there
             -- can be one for each of many books
-            if hidden then
-                say(
-                    has_several and _("Choose which book in “%1” to download, in Downloads")
-                        or _("Couldn't download “%1”")
-                )
-                return
-            end
-            self:sayFailedDownload(book, err, chosen_folder)
+            say(
+                has_several and _("Choose which book in “%1” to download, in Downloads")
+                    or _("Couldn't download “%1”")
+            )
         end
     end, function(existing_filepath)
         -- the book is already there, and was chosen to be read rather than downloaded again

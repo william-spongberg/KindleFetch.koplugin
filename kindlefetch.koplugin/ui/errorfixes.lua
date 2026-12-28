@@ -39,25 +39,24 @@ local function tryEncryptedDns(retry)
     BackgroundTask.withMessage("trying encrypted DNS", _("Trying encrypted DNS..."), function()
         return HttpUtil.getBody(CurlUtil.DOH_URL)
     end, function(body, err, status)
-        if err == HttpUtil.CANCELLED then
-            return
-        elseif not (body or status) then
+        if body or status then
+            setEncryptedDns(true, retry)
+        elseif err ~= HttpUtil.CANCELLED then
             LogUtil.warn("not turning encrypted DNS on, as it can't be reached:", err)
             NotifyUtil.error(_("Encrypted DNS can't be reached on this network either, so try another Wi-Fi network"))
-            return
         end
-        setEncryptedDns(true, retry)
     end)
+end
+
+local function button(text, callback)
+    return { text = text, callback = callback }
 end
 
 -- the button to turn it off, where it's on, as a network that blocks it has no site be found
 local function turnOffEncryptedDns(retry)
-    return {
-        text = _("Turn off encrypted DNS"),
-        callback = function()
-            setEncryptedDns(false, retry)
-        end,
-    }
+    return button(_("Turn off encrypted DNS"), function()
+        setEncryptedDns(false, retry)
+    end)
 end
 
 -- each kind of fix, as the button that fixes it, or nil where it can't here and now
@@ -67,20 +66,14 @@ ErrorFixes.FIXES = {
         if ZlibAccount:isLoggedIn() then
             return nil
         end
-        return {
-            text = _("Log in"),
-            callback = function()
-                ZlibLogin.show(retry)
-            end,
-        }
+        return button(_("Log in"), function()
+            ZlibLogin.show(retry)
+        end)
     end,
     update_curl = function()
-        return {
-            text = _("Update curl"),
-            callback = function()
-                CurlUpdater.checkVersion(true)
-            end,
-        }
+        return button(_("Update curl"), function()
+            CurlUpdater.checkVersion(true)
+        end)
     end,
     -- as the network's own DNS may be what's blocking the sites (#55)
     encrypted_dns = function(retry)
@@ -90,71 +83,51 @@ ErrorFixes.FIXES = {
         elseif KindleFetchSettings:getEncryptedDns() then
             return turnOffEncryptedDns(retry)
         end
-        return {
-            text = _("Use encrypted DNS"),
-            callback = function()
-                tryEncryptedDns(retry)
-            end,
-        }
+        return button(_("Use encrypted DNS"), function()
+            tryEncryptedDns(retry)
+        end)
     end,
     proxy = function()
-        return {
-            text = _("HTTP Proxy…"),
-            callback = function()
-                SettingsPage:changeProxy()
-            end,
-        }
+        return button(_("HTTP Proxy…"), function()
+            SettingsPage:changeProxy()
+        end)
     end,
     -- as when a site's pages have changed
     check_updates = function()
-        return {
-            text = _("Check for updates"),
-            callback = function()
-                Connection.run(function()
-                    NotifyUtil.info(_("Checking for updates..."))
-                    PluginUpdater.checkForUpdates(true)
-                end)
-            end,
-        }
+        return button(_("Check for updates"), function()
+            Connection.run(function()
+                NotifyUtil.info(_("Checking for updates..."))
+                PluginUpdater.checkForUpdates(true)
+            end)
+        end)
     end,
     libraries = function()
-        return {
-            text = _("Your Libraries…"),
-            callback = function()
-                SettingsPage:changeLibraries()
-            end,
-        }
+        return button(_("Your Libraries…"), function()
+            SettingsPage:changeLibraries()
+        end)
     end,
     try_again = function(retry)
-        return retry and { text = _("Try again"), callback = retry }
+        return retry and button(_("Try again"), retry)
     end,
     -- a mistake in Kindle Fetch, which its maker can only fix once told of it
     report = function()
-        return {
-            text = _("Report it"),
-            callback = function()
-                -- (which says what goes wrong with these)
-                local Feedback = require("ui.feedback")
-                Feedback.write(Feedback.PROBLEM)
-            end,
-        }
+        return button(_("Report it"), function()
+            -- (which says what goes wrong with these)
+            local Feedback = require("ui.feedback")
+            Feedback.write(Feedback.PROBLEM)
+        end)
     end,
     -- not even trying again (see buttons)
     nothing = function() end,
     -- with Wi-Fi on, trying again, as the internet may only have dropped
     connect = function(retry)
-        if not retry then
-            return nil
+        if not retry or NetworkMgr:isWifiOn() then
+            return ErrorFixes.FIXES.try_again(retry)
         end
-        if not NetworkMgr:isWifiOn() then
-            return {
-                text = _("Turn on Wi-Fi"),
-                callback = function()
-                    Connection.turnOn(retry)
-                end,
-            }
-        end
-        return { text = _("Try again"), callback = retry }
+        -- (whatever KOReader is set to do where Wi-Fi is needed, as it has been asked for)
+        return button(_("Turn on Wi-Fi"), function()
+            NetworkMgr:turnOnWifiAndWaitForConnection(retry)
+        end)
     end,
 }
 
@@ -185,11 +158,7 @@ end
 -- say text with what fixes err (see buttons) and other_rows, in a message that stays, or else as an error
 function ErrorFixes.show(text, err, retry, other_rows)
     local rows = {}
-    local fixes = ErrorFixes.buttons(err, retry)
-    if #fixes > 0 then
-        table.insert(rows, fixes)
-    end
-    for __, row in ipairs(other_rows or {}) do
+    for __, row in ipairs({ ErrorFixes.buttons(err, retry), unpack(other_rows or {}) }) do
         if #row > 0 then
             table.insert(rows, row)
         end
@@ -198,7 +167,8 @@ function ErrorFixes.show(text, err, retry, other_rows)
         NotifyUtil.error(text)
         return
     end
-    local message = ConfirmBox:new {
+    -- (a second tap on which could land beside the search box, closing it)
+    SecondTap.show(ConfirmBox:new {
         text = text,
         icon = "notice-warning",
         no_ok_button = true,
@@ -206,9 +176,7 @@ function ErrorFixes.show(text, err, retry, other_rows)
         other_buttons = rows,
         -- (what can be done about it, before closing it)
         other_buttons_first = true,
-    }
-    -- (which could land beside the search box, closing it)
-    SecondTap.show(message)
+    })
 end
 
 -- (offering to report it)

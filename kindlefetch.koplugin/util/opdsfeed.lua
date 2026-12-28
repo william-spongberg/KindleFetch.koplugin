@@ -17,11 +17,6 @@ local function elementPattern(name)
     return "(<" .. name .. "%f[%s>][^>]*>)(.-)</" .. name .. ">"
 end
 
--- what's between the tags of the first of the elements named name in xml, or nil where there's none
-local function element(xml, name)
-    return (select(2, xml:match(elementPattern(name))))
-end
-
 -- what an element says, as it's shown, or nil, from its tag and what's in it, without any tags there, or escaped ones
 -- where its tag says it's HTML (otherwise those are only text, e.g. <3)
 local function shownText(tag, value)
@@ -86,18 +81,21 @@ local function toUtf8(body)
     )
 end
 
+-- xml without prefixes before names, as in atom:entry or dc:language
+local function withoutPrefixes(xml)
+    return (xml:gsub("<(/?)[%w_.-]+:([%w_.-]+)", "<%1%2"))
+end
+
 -- the feed in body, or nil if not one; an entry's published is when Calibre added it, but Calibre-Web's when published
 function OpdsFeed.parse(body)
     if type(body) ~= "string" then
         return nil
     end
-    body = toUtf8(body)
-    -- without comments, CDATA (its text escaped instead) or prefixes before names (as in atom:entry or dc:language)
-    body = body:gsub("<!%-%-.-%-%->", "")
-    body = body:gsub("<!%[CDATA%[(.-)%]%]>", function(cdata)
+    -- without comments or CDATA (its text escaped instead)
+    body = toUtf8(body):gsub("<!%-%-.-%-%->", ""):gsub("<!%[CDATA%[(.-)%]%]>", function(cdata)
         return (cdata:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
     end)
-    body = body:gsub("<(/?)[%w_.-]+:([%w_.-]+)", "<%1%2")
+    body = withoutPrefixes(body)
     if not body:find("<feed[%s>]") then
         return nil
     end
@@ -106,7 +104,8 @@ function OpdsFeed.parse(body)
     -- the feed's own, without its entries'
     local head = body:gsub("<entry%f[%s>].-</entry>", "")
     feed.title = text(head, "title")
-    feed.author_uri = text(element(head, "author") or "", "uri")
+    local author = select(2, head:match(elementPattern("author")))
+    feed.author_uri = author and text(author, "uri")
     feed.links = links(head)
 
     for entry_xml in body:gmatch("<entry%f[%s>].-</entry>") do
@@ -135,8 +134,7 @@ function OpdsFeed.searchTemplate(body)
     if type(body) ~= "string" then
         return nil
     end
-    body = body:gsub("<(/?)[%w_.-]+:([%w_.-]+)", "<%1%2")
-    for tag in body:gmatch("<Url%s[^>]*>") do
+    for tag in withoutPrefixes(body):gmatch("<Url%s[^>]*>") do
         local attrs = attributes(tag)
         if attrs.template and attrs.type and attrs.type:lower():find("application/atom+xml", 1, true) then
             return StringUtil.trim(attrs.template)

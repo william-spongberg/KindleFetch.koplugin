@@ -14,26 +14,11 @@ local UrlApi = {}
 -- when neither the mirrors nor the sites they're looked up on answer at all, as when the device isn't online
 UrlApi.NO_CONNECTION_ERROR = Errors.NO_CONNECTION
 
--- constants
 -- what Open Slum, a monitor of shadow libraries' sites, last found of each, asked first as it's kept up to date
 local SLUM_URL = "https://open-slum.org/status.json"
-local LIBGEN_KEY = "libgen"
 local LIBGEN_URL = "https://en.wikipedia.org/wiki/Library_Genesis"
--- the mirrors listed when this was written, for when neither site lists any, so searching needn't wait for an update
-local FALLBACK_URLS = {
-    "https://libgen.vg",
-    "https://libgen.la",
-    "https://libgen.bz",
-    "https://libgen.gl",
-    "https://libgen.li",
-}
--- how long a mirror that didn't answer is tried after the others for (see restUrl), even once they're looked up again
-local REST_TIME = 60 * 60
--- when each mirror that didn't answer last didn't, this session
-local failed_at = {}
-local ZLIB_KEY = "zlib"
 local ZLIB_URL = "https://en.wikipedia.org/wiki/Z-Library"
--- the addresses listed when this was written, for the same reason
+-- Z-Library's addresses listed when this was written (see ZLIB)
 local ZLIB_FALLBACK_URLS = {
     "https://z-lib.sk",
     "https://z-lib.gl",
@@ -63,15 +48,11 @@ end
 
 local function parseLibgenUrls(html)
     local urls = {}
-
     -- only the names of sites, as anyone can edit the page: not a name followed by a path, or anything else
     for domain in html:gmatch("<li>%s*(libgen%.[%w%.%-]+)%s*</li>") do
-        local url = "https://" .. domain
-        table.insert(urls, url)
-        LogUtil.debug("new LibGen URL", domain)
+        table.insert(urls, "https://" .. domain)
     end
-
-    return #urls > 0 and urls or nil
+    return urls
 end
 
 -- what Z-Library names its sites, which it keeps as it moves between endings, e.g. z-lib.sk and z-lib.gl
@@ -80,28 +61,21 @@ local ZLIB_NAMES = { ["z-lib"] = true, ["z-library"] = true, ["1lib"] = true, ["
 -- whether a site has one of those names, not just part of one, e.g. free-z-lib.sk, as anyone can edit Wikipedia and
 -- logging in sends it the password
 local function isZlibName(domain)
-    local name = domain:match("^([%w%-]+)%.%a+$")
-    return name ~= nil and ZLIB_NAMES[name:lower()] == true
+    return ZLIB_NAMES[domain:match("^([%w%-]+)%.%a+$")]
 end
 
 -- Z-Library's web addresses from the infobox's website row, not those on Tor or I2P, and only sites, not pages on them,
 -- after those known when this was written, so the password only goes to one anyone could have added if those are gone
 local function parseZlibUrls(html)
-    local row = html:match('class="infobox%-label"[^>]*>%s*Website%s*</th>(.-)</tr>')
-    if not row then
-        return nil
-    end
-
+    local row = html:match('class="infobox%-label"[^>]*>%s*Website%s*</th>(.-)</tr>') or ""
     local listed = {}
     for domain in row:gmatch('href="https://([%w%.%-]+)/?"') do
         domain = domain:lower()
         if isZlibName(domain) then
             table.insert(listed, "https://" .. domain)
-            LogUtil.debug("new Z-Library URL", domain)
         end
     end
-
-    return #listed > 0 and joined(ZLIB_FALLBACK_URLS, listed) or nil
+    return #listed > 0 and joined(ZLIB_FALLBACK_URLS, listed) or listed
 end
 
 -- a parser of the sites Open Slum lists for one library, by its id, those with Z-Library's names first, as they're sent
@@ -110,44 +84,62 @@ end
 local function slumParser(id)
     return function(body)
         local ok, data = pcall(JSON.decode, body)
-        if not ok or type(data) ~= "table" or type(data.sites) ~= "table" then
-            return nil
-        end
-        local domains
-        for __, site in ipairs(data.sites) do
+        local sites = ok and type(data) == "table" and type(data.sites) == "table" and data.sites or {}
+        local domains = {}
+        for __, site in ipairs(sites) do
             if type(site) == "table" and site.id == id and type(site.domains) == "table" then
                 domains = site.domains
             end
         end
 
         local named, others, down = {}, {}, {}
-        for __, entry in ipairs(domains or {}) do
+        for __, entry in ipairs(domains) do
             local domain = type(entry) == "table"
                 and type(entry.url) == "string"
                 and type(entry.section) ~= "string"
                 and entry.url:match("^https://([%w%.%-]+)/?$")
-            domain = domain and domain:lower()
             if domain then
+                domain = domain:lower()
                 local list = entry.status == "DOWN" and down or isZlibName(domain) and named or others
                 table.insert(list, "https://" .. domain)
-                LogUtil.debug("new", id, "URL", domain, entry.status)
             end
         end
-
-        local urls = joined(named, others, down)
-        return #urls > 0 and urls or nil
+        return joined(named, others, down)
     end
 end
 
--- where each site's mirrors are looked up, in turn, with what reads them
-local LIBGEN_PAGES = {
-    { SLUM_URL, slumParser("libgen") },
-    { LIBGEN_URL, parseLibgenUrls },
+-- the sites whose mirrors are looked up: their name, the key those found are cached under, the pages they're looked up
+-- on, in turn, with what reads them, and those listed when this was written, for when no page lists any, so searching
+-- needn't wait for an update
+local LIBGEN = {
+    name = "Library Genesis",
+    key = "libgen",
+    pages = {
+        { SLUM_URL, slumParser("libgen") },
+        { LIBGEN_URL, parseLibgenUrls },
+    },
+    fallback = {
+        "https://libgen.vg",
+        "https://libgen.la",
+        "https://libgen.bz",
+        "https://libgen.gl",
+        "https://libgen.li",
+    },
 }
-local ZLIB_PAGES = {
-    { SLUM_URL, slumParser("zlibrary") },
-    { ZLIB_URL, parseZlibUrls },
+local ZLIB = {
+    name = "Z-Library",
+    key = "zlib",
+    pages = {
+        { SLUM_URL, slumParser("zlibrary") },
+        { ZLIB_URL, parseZlibUrls },
+    },
+    fallback = ZLIB_FALLBACK_URLS,
 }
+
+-- how long a mirror that didn't answer is tried after the others for (see restUrl), even once they're looked up again
+local REST_TIME = 60 * 60
+-- when each mirror that didn't answer last didn't, this session
+local failed_at = {}
 
 -- urls, with those that didn't answer in the last while (see restUrl) after the others, in a new list
 local function restedLast(urls)
@@ -156,11 +148,8 @@ local function restedLast(urls)
     for __, url in ipairs(urls) do
         local failed = failed_at[url]
         -- (or since the clock was put back)
-        if failed and failed <= now and now - failed < REST_TIME then
-            table.insert(resting, url)
-        else
-            table.insert(ready, url)
-        end
+        local is_resting = failed and failed <= now and now - failed < REST_TIME
+        table.insert(is_resting and resting or ready, url)
     end
     return joined(ready, resting)
 end
@@ -177,8 +166,7 @@ local function lookUp(url, parse)
     end
 
     local urls = parse(html)
-
-    if urls then
+    if #urls > 0 then
         LogUtil.info("found mirrors on", LogUtil.site(url) .. ":", table.concat(urls, ", "))
         return urls
     end
@@ -187,20 +175,25 @@ local function lookUp(url, parse)
     return nil, _("no mirrors listed"), true
 end
 
--- the urls listed on the first of the pages ({ url, parse }) that lists any, cached or looked up again on refresh;
--- else nil, why the last couldn't be, and whether any answered at all
-function UrlApi:getUrls(key, pages, refresh, name)
-    if not refresh then
-        local cached = UrlCache:get(key)
-        if cached then
-            return cached
-        end
+-- a site's urls without looking them up: those found before, however long ago, else those listed when this was written
+local function knownUrls(site)
+    local known = UrlCache:peek(site.key)
+    return joined(type(known) == "table" and #known > 0 and known or site.fallback)
+end
+
+-- a site's urls, cached or looked up again on refresh, resting ones last (see restUrl); if no page lists any, those
+-- known, then the rest of its fallback, as when none can be reached, unless they just failed: then nil and why
+local function getUrls(site, refresh)
+    local urls = not refresh and UrlCache:get(site.key)
+    if urls then
+        return restedLast(urls)
     end
 
     -- this takes a while, especially on the first search, so say what's happening, where what's waiting can
-    HttpUtil.sayStatus(T(_("Looking up %1 mirrors..."), name or "Library Genesis"))
-    local urls, err, answered
-    for __, page in ipairs(pages) do
+    HttpUtil.sayStatus(T(_("Looking up %1 mirrors..."), site.name))
+    local err
+    local answered = false
+    for __, page in ipairs(site.pages) do
         local page_answered
         urls, err, page_answered = lookUp(page[1], page[2])
         answered = answered or page_answered
@@ -210,11 +203,16 @@ function UrlApi:getUrls(key, pages, refresh, name)
     end
     HttpUtil.sayStatus(nil)
 
-    if urls then
-        UrlCache:set(urls, key)
-        return urls
+    if not urls then
+        if err == HttpUtil.CANCELLED or (refresh and not answered) then
+            return nil, err
+        end
+        LogUtil.warn("using the mirrors known, as no page", answered and "listed any:" or "could be reached:", err)
+        urls = joined(knownUrls(site), site.fallback)
     end
-    return nil, err, answered or false
+    -- (those known too, rather than asking again for every page searched)
+    UrlCache:set(urls, site.key)
+    return restedLast(urls)
 end
 
 -- why the mirrors couldn't be looked up: no connection if the pages can't be reached, or that the network may be
@@ -226,13 +224,8 @@ function UrlApi.explainLookupFailure(err)
     if err == HttpUtil.UNRESOLVED and NetworkMgr:isConnected() then
         return Errors.unansweredAs(Errors.SITES_UNFOUND, err)
     end
-    if
-        err == nil
-        or err == HttpUtil.UNRESOLVED
-        or err == CurlUtil.getErrorMeaning(7)
-        or err == CurlUtil.getErrorMeaning(28)
-    then
-        return UrlApi.NO_CONNECTION_ERROR
+    if err == nil or CurlUtil.isUnreachable(err) then
+        return Errors.NO_CONNECTION
     end
     if CurlUtil.isCertificateFailure(err) then
         return T(_("the sites the mirrors are looked up on couldn't be connected to securely (%1)"), err)
@@ -250,57 +243,35 @@ function UrlApi.explainLookupFailure(err)
     return Errors.fixOf(err) == "proxy" and Errors.unansweredAs(message, err) or message
 end
 
--- a site's urls without looking them up: those found before, however long ago, else fallback
-local function knownUrls(key, fallback)
-    local known = UrlCache:peek(key)
-    return joined(type(known) == "table" and #known > 0 and known or fallback)
+-- try a mirror that didn't answer after the others for a while, not drop it, as it may only have been down a moment
+local function restUrl(site, url)
+    failed_at[url] = os.time()
+    UrlCache:moveValueToBack(url, site.key)
 end
 
--- a site's urls (see getUrls), resting ones last; if no page lists any, those known, then the rest of fallback, as when
--- none can be reached, unless they just failed
-function UrlApi:getSiteUrls(key, pages, fallback, refresh, name)
-    local urls, err, answered = self:getUrls(key, pages, refresh, name)
-    if not urls then
-        if err == HttpUtil.CANCELLED or (not answered and refresh) then
-            return nil, err, answered
-        end
-        LogUtil.warn("using the mirrors known, as no page", answered and "listed any:" or "could be reached:", err)
-        urls = joined(knownUrls(key, fallback), fallback)
-        -- kept like any others, rather than asking again for every page searched
-        UrlCache:set(urls, key)
-    end
-    return restedLast(urls)
-end
-
--- Library Genesis' mirrors, looked up again when refresh is set (see getUrls)
+-- Library Genesis' mirrors, looked up again when refresh is set, or nil and why they couldn't be (see getUrls)
 function UrlApi:getLibgenUrls(refresh)
-    return self:getSiteUrls(LIBGEN_KEY, LIBGEN_PAGES, FALLBACK_URLS, refresh, "Library Genesis")
+    return getUrls(LIBGEN, refresh)
 end
 
 -- Library Genesis' mirrors without looking them up (see knownUrls), e.g. to test connecting to them (see Diagnostics)
 function UrlApi:peekLibgenUrls()
-    return knownUrls(LIBGEN_KEY, FALLBACK_URLS)
+    return knownUrls(LIBGEN)
 end
 
 -- try this mirror first from now on, as it has just answered, when the ones before it may have been too busy
 function UrlApi:preferLibgenUrl(url)
-    return UrlCache:moveValueToFront(url, LIBGEN_KEY)
+    UrlCache:moveValueToFront(url, LIBGEN.key)
 end
 
 function UrlApi:deleteLibgenUrl(url)
     LogUtil.info("dropping mirror", LogUtil.site(url), "as it failed")
-    return UrlCache:deleteValueFromKey(url, LIBGEN_KEY)
-end
-
--- try a mirror that didn't answer after the others for a while, not drop it, as it may only have been down a moment
-local function restUrl(url, key)
-    failed_at[url] = os.time()
-    return UrlCache:moveValueToBack(url, key)
+    UrlCache:deleteValueFromKey(url, LIBGEN.key)
 end
 
 function UrlApi:restLibgenUrl(url)
     LogUtil.info("trying mirror", LogUtil.site(url), "after the others for a while, as it didn't answer")
-    return restUrl(url, LIBGEN_KEY)
+    restUrl(LIBGEN, url)
 end
 
 -- the same for the mirror a link is on, once the file at it couldn't be downloaded, though its pages answer
@@ -308,35 +279,33 @@ function UrlApi:restLibgenLink(link)
     for __, url in ipairs(self:peekLibgenUrls()) do
         if link:sub(1, #url + 1) == url .. "/" then
             LogUtil.info("trying mirror", LogUtil.site(url), "after the others for a while, as its file failed")
-            return restUrl(url, LIBGEN_KEY)
+            restUrl(LIBGEN, url)
+            return
         end
     end
 end
 
--- Z-Library's addresses, which it moves between as they're taken down, looked up again on refresh (see getUrls)
+-- the same for Z-Library's addresses, which it moves between as they're taken down
 function UrlApi:getZlibUrls(refresh)
-    return self:getSiteUrls(ZLIB_KEY, ZLIB_PAGES, ZLIB_FALLBACK_URLS, refresh, "Z-Library")
+    return getUrls(ZLIB, refresh)
 end
 
--- as peekLibgenUrls, for Z-Library's addresses
 function UrlApi:peekZlibUrls()
-    return knownUrls(ZLIB_KEY, ZLIB_FALLBACK_URLS)
+    return knownUrls(ZLIB)
 end
 
--- try this address first from now on, as it has just answered
 function UrlApi:preferZlibUrl(url)
-    return UrlCache:moveValueToFront(url, ZLIB_KEY)
+    UrlCache:moveValueToFront(url, ZLIB.key)
 end
 
 function UrlApi:deleteZlibUrl(url)
     LogUtil.info("dropping Z-Library's address", LogUtil.site(url), "as it failed")
-    return UrlCache:deleteValueFromKey(url, ZLIB_KEY)
+    UrlCache:deleteValueFromKey(url, ZLIB.key)
 end
 
--- as restLibgenUrl
 function UrlApi:restZlibUrl(url)
     LogUtil.info("trying Z-Library's address", LogUtil.site(url), "after the others for a while, as it didn't answer")
-    return restUrl(url, ZLIB_KEY)
+    restUrl(ZLIB, url)
 end
 
 -- the name a web address's site goes by at any of its addresses, e.g. "libgen" for libgen.li and "archive" for

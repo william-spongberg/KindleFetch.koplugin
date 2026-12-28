@@ -81,7 +81,8 @@ local function checkedConnection()
     end
 end
 
--- http.request for request, through its proxy or none, returning what it raises (e.g. TLS errors), as KOReader exits
+-- http.request for request, through its proxy or none, returning what it raises (e.g. TLS errors), as KOReader exits,
+-- and always headers with an answer
 function KoreaderHttp.send(request, options)
     local refusal = KoreaderHttp.refusal(request)
     if refusal then
@@ -105,7 +106,8 @@ function KoreaderHttp.send(request, options)
     if not ok and request.proxy and CurlUtil.exitCodeFor(code) == 6 then
         return nil, "the proxy's name: " .. tostring(code)
     end
-    return ok, code, headers, status
+    -- (which luasocket has none of where a site answers without them, or not in time)
+    return ok, code, headers or {}, status
 end
 
 return KoreaderHttp

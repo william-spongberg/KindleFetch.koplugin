@@ -30,15 +30,11 @@ end
 
 -- as a plain table, as it's saved and handed to what searches it (see OpdsSearch)
 function SavedLibrary:toTable()
-    return {
-        id = self.id,
-        name = self.name,
-        url = self.url,
-        kind = self.kind,
-        search_url = self.search_url,
-        username = self.username,
-        password = self.password,
-    }
+    local plain = {}
+    for key, value in pairs(self) do
+        plain[key] = value
+    end
+    return plain
 end
 
 return SavedLibrary

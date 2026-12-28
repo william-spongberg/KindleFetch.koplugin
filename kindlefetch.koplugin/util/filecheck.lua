@@ -50,21 +50,25 @@ local function text(head)
     return (head:gsub("^\239\187\191", ""):gsub("^%s+", ""))
 end
 
-local function startsWith(s, start)
-    return s:sub(1, #start) == start
+-- whether s starts with any of starts
+local function startsWith(s, starts)
+    for __, start in ipairs(starts) do
+        if s:sub(1, #start) == start then
+            return true
+        end
+    end
+    return false
 end
 
 -- whether a file starting with head is a web page or JSON, as sites send in place of what was asked for, e.g. when busy
 function FileCheck.isWebPage(head)
     local start = text(head)
     local lower = start:lower()
-    for __, page_start in ipairs(WEB_PAGE_STARTS) do
-        if startsWith(lower, page_start) then
-            return true
-        end
+    if startsWith(lower, WEB_PAGE_STARTS) then
+        return true
     end
     -- one written as XML
-    if startsWith(lower, "<?xml") and (lower:find("<!doctype html", 1, true) or lower:find("<html", 1, true)) then
+    if lower:find("^<%?xml") and (lower:find("<!doctype html", 1, true) or lower:find("<html", 1, true)) then
         return true
     end
     -- an object, or a list, rather than e.g. a text book that starts with [Illustration]
@@ -82,24 +86,12 @@ function FileCheck.isFileType(head, file_type)
         return palm_type == "BOOKMOBI" or palm_type == "TEXtREAd"
     end
     local starts = STARTS[file_type]
-    if not starts then
-        return nil
-    end
-    local start = text(head)
-    for __, file_start in ipairs(starts) do
-        if startsWith(head, file_start) or startsWith(start, file_start) then
-            return true
-        end
-    end
-    return false
+    return starts and startsWith(text(head), starts)
 end
 
 -- whether a file starting with head is an image, as covers are: a JPEG, PNG, GIF or WebP
 function FileCheck.isImage(head)
-    return startsWith(head, "\255\216\255")
-        or startsWith(head, "\137PNG\r\n\26\n")
-        or startsWith(head, "GIF8")
-        or startsWith(head, "RIFF") and head:sub(9, 12) == "WEBP"
+    return startsWith(head, { "\255\216\255", "\137PNG\r\n\26\n", "GIF8" }) or head:find("^RIFF....WEBP") ~= nil
 end
 
 -- the title of a web page starting with head, for saying what a site sent in place of a book, or nil if it has none
@@ -116,15 +108,12 @@ function FileCheck.problem(path, file_type)
         -- (as it's there, which isn't for this to say)
         return nil
     end
-    local function shown()
-        return FileCheck.pageTitle(head) or head:sub(1, 80):gsub("[^%w%p ]", "?")
-    end
+    local shown = FileCheck.pageTitle(head) or head:sub(1, 80):gsub("[^%w%p ]", "?")
     -- (other than where one is what was asked for)
     if file_type ~= "htm" and file_type ~= "html" and FileCheck.isWebPage(head) then
-        return "web page", shown()
-    end
-    if FileCheck.isFileType(head, file_type) == false then
-        return "file type", shown()
+        return "web page", shown
+    elseif FileCheck.isFileType(head, file_type) == false then
+        return "file type", shown
     end
 end
 
@@ -139,7 +128,7 @@ function FileCheck.isCutOff(path)
     f:seek("set", math.max(0, f:seek("end") - TAIL_SIZE))
     local tail = f:read("*a") or ""
     f:close()
-    if startsWith(head, ZIP) then
+    if startsWith(head, { ZIP }) then
         return not tail:find("PK\5\6", 1, true)
     elseif FileCheck.isFileType(head, "pdf") then
         return not (tail:find("%%EOF", 1, true) or tail:find("startxref", 1, true))

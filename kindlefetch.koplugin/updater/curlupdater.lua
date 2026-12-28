@@ -1,8 +1,7 @@
 local Device = require("device")
 local UIManager = require("ui/uimanager")
-local InputDialog = require("ui/widget/inputdialog")
 local InfoMessage = require("ui/widget/infomessage")
-local SecondTap = require("ui.secondtap")
+local Dialogs = require("ui.dialogs")
 local CurlVersion = require("util.curlversion")
 local FileUtil = require("util.fileutil")
 local HttpUtil = require("util.httputil")
@@ -18,7 +17,7 @@ local _ = require("gettext")
 
 -- constants
 local MIN_VERSION = CurlVersion.MIN_VERSION
-local CURL_REPO_URL = "https://github.com/moparisthebest/static-curl"
+local DOWNLOAD_URL = "https://github.com/moparisthebest/static-curl/releases/download/v" .. MIN_VERSION .. "/curl-armhf"
 -- the Kindle's curl, its backup (see the README), and the new one, which replaces it only once it's all there and runs
 local SYSTEM_CURL = "/usr/bin/curl"
 local BACKUP_CURL = "/usr/bin/curl.system.bak"
@@ -40,128 +39,109 @@ local function sha256(path)
     return sha2.sha256(content)
 end
 
--- the version the curl at path says it is, and what it said, which when it can't run says why
-local function runVersion(path)
-    local pipe = io.popen(ShellUtil.quote(path) .. " --version 2>&1")
-    local said = pipe and pipe:read("*l")
-    if pipe then
-        pipe:close()
-    end
-    return said and said:match("^curl%s+([%d%.]+)"), said
-end
-
--- remount root as read-only, returning true, or nil and what went wrong
-local function remountReadOnly()
-    LogUtil.debug("remounting rootfs as read-only")
-    return ShellUtil.run("make the root file system read-only again", "mntroot ro")
-end
-
--- copy the new curl into place, backing up the old one once. returns true, or nil and why, leaving the old one
-local function install(curl_path)
-    -- copied whole before it's kept, as a backup cut short by the storage filling up was taken to be the Kindle's curl
-    if not FileUtil.isValidFile(BACKUP_CURL) then
-        LogUtil.debug("backing up system curl")
-        local ok, err = ShellUtil.run(
-            "back up the Kindle's own curl",
-            string.format(
-                "cp %s %s && mv %s %s",
-                ShellUtil.quote(SYSTEM_CURL),
-                ShellUtil.quote(BACKUP_CURL .. ".new"),
-                ShellUtil.quote(BACKUP_CURL .. ".new"),
-                ShellUtil.quote(BACKUP_CURL)
-            )
-        )
-        if not ok then
-            ShellUtil.run("remove the backup cut short", "rm -f " .. ShellUtil.quote(BACKUP_CURL .. ".new"))
-            return nil, T(_("the Kindle's own curl couldn't be backed up (%1)"), err)
-        end
-    end
-
-    -- next to the old one until it's all there and runs: copying over it cut it short when the storage filled up
-    LogUtil.debug("copying static curl to", NEW_CURL)
-    local ok, err = ShellUtil.run(
-        "copy the new curl into place",
-        string.format("cp %s %s", ShellUtil.quote(curl_path), ShellUtil.quote(NEW_CURL))
-    )
-    if not ok then
-        ShellUtil.run("remove the new curl cut short", "rm -f " .. ShellUtil.quote(NEW_CURL))
-        return nil, T(_("the new curl couldn't be copied into place (%1)"), err)
-    end
-    if not ShellUtil.run("set the new curl's permissions", "chmod 755 " .. ShellUtil.quote(NEW_CURL)) then
-        LogUtil.warn("carrying on without setting the new curl's permissions")
-    end
-
-    local installed_version, said = runVersion(NEW_CURL)
-    if installed_version ~= MIN_VERSION then
-        LogUtil.warn("the new curl doesn't run on this Kindle, saying", said, "so keeping the old one")
-        ShellUtil.run("remove the new curl", "rm -f " .. ShellUtil.quote(NEW_CURL))
-        return nil, _("the new curl doesn't run on this Kindle, so the old one has been kept")
-    end
-
-    -- in one go, so there's always a curl there
-    ok, err = ShellUtil.run(
-        "replace the old curl",
-        string.format("mv %s %s", ShellUtil.quote(NEW_CURL), ShellUtil.quote(SYSTEM_CURL))
-    )
-    if not ok then
-        ShellUtil.run("remove the new curl", "rm -f " .. ShellUtil.quote(NEW_CURL))
-        return nil, T(_("the old curl couldn't be replaced (%1)"), err)
-    end
-    return true
-end
-
--- install static curl as https://github.com/justrals/KindleFetch/issues/40#issuecomment-4009774337 does, but safely
-local function updateCurl()
-    LogUtil.info("installing static curl " .. MIN_VERSION)
-
-    -- with KOReader's HTTP, as the Kindle's curl can be too old for GitHub (#57), saying so as that holds KOReader up
-    local curl_filename = "curl-armhf"
-    local curl_path = PathUtil.getTmpPath() .. "/" .. curl_filename
-    local download_url = string.format(CURL_REPO_URL .. "/releases/download/v%s/%s", MIN_VERSION, curl_filename)
-
-    LogUtil.debug("downloading static curl", download_url)
+-- download the new curl to path, saying so as it holds KOReader up: true, or nil and why not
+local function download(path)
+    LogUtil.debug("downloading static curl", DOWNLOAD_URL)
     local message = InfoMessage:new {
         text = T(_("Downloading curl %1..."), MIN_VERSION),
     }
     UIManager:show(message)
     UIManager:forceRePaint()
-    local success, err = HttpUtil.downloadFile(download_url, curl_path, true)
+    -- (with KOReader's HTTP, as the Kindle's curl can be too old for GitHub, #57)
+    local ok, err = HttpUtil.downloadFile(DOWNLOAD_URL, path, true)
     -- it's run as root once installed, so only the build that was released, not anything sent in its place
-    if success and sha256(curl_path) ~= CurlUpdater.SHA256 then
-        success, err = nil, T(_("what downloaded isn't the curl %1 that was released"), MIN_VERSION)
+    if ok and sha256(path) ~= CurlUpdater.SHA256 then
+        ok, err = nil, T(_("what downloaded isn't the curl %1 that was released"), MIN_VERSION)
     end
     UIManager:close(message)
-    if not success then
-        LogUtil.warn("could not download static curl from", download_url, "error:", err)
-        FileUtil.removeFile(curl_path)
+    if not ok then
+        LogUtil.warn("could not download static curl from", DOWNLOAD_URL, "error:", err)
         return nil, T(_("curl couldn't be downloaded (%1)"), err)
     end
+    return true
+end
 
-    local ok
-    ok, err = ShellUtil.run("make the new curl executable", "chmod +x " .. ShellUtil.quote(curl_path))
+-- keep the Kindle's own curl, unless it was kept before: true, or nil and why not
+local function backUp()
+    if FileUtil.isValidFile(BACKUP_CURL) then
+        return true
+    end
+    -- copied whole before it's kept, as a backup cut short by the storage filling up was taken to be the Kindle's curl
+    local copy = BACKUP_CURL .. ".new"
+    local ok, err =
+        ShellUtil.run("back up the Kindle's own curl", "cp %s %s && mv %s %s", SYSTEM_CURL, copy, copy, BACKUP_CURL)
     if not ok then
-        FileUtil.removeFile(curl_path)
-        return nil, T(_("the new curl couldn't be made executable (%1)"), err)
+        ShellUtil.run("remove the backup cut short", "rm -f %s", copy)
+        return nil, T(_("the Kindle's own curl couldn't be backed up (%1)"), err)
+    end
+    return true
+end
+
+-- put the curl at curl_path in the old one's place: true, or nil and why not, leaving the old one
+local function replace(curl_path)
+    -- next to the old one until it's all there and runs: copying over it cut it short when the storage filled up
+    local ok, err = ShellUtil.run("copy the new curl into place", "cp %s %s", curl_path, NEW_CURL)
+    if not ok then
+        return nil, T(_("the new curl couldn't be copied into place (%1)"), err)
+    end
+    -- (carrying on where they can't be set, as whether it runs is what matters)
+    ShellUtil.run("set the new curl's permissions", "chmod 755 %s", NEW_CURL)
+
+    local said = ShellUtil.output(ShellUtil.quote(NEW_CURL) .. " --version 2>&1"):match("^[^\n]+")
+    if not said or said:match("^curl%s+([%d%.]+)") ~= MIN_VERSION then
+        LogUtil.warn("the new curl doesn't run on this Kindle, saying", said, "so keeping the old one")
+        return nil, _("the new curl doesn't run on this Kindle, so the old one has been kept")
     end
 
-    LogUtil.debug("remounting rootfs as read-write")
+    -- in one go, so there's always a curl there
+    ok, err = ShellUtil.run("replace the old curl", "mv %s %s", NEW_CURL, SYSTEM_CURL)
+    if not ok then
+        return nil, T(_("the old curl couldn't be replaced (%1)"), err)
+    end
+    return true
+end
+
+-- install the curl at curl_path as https://github.com/justrals/KindleFetch/issues/40#issuecomment-4009774337 does, but
+-- safely: true, or nil and why not
+local function install(curl_path)
+    local ok, err = ShellUtil.run("make the new curl executable", "chmod +x %s", curl_path)
+    if not ok then
+        return nil, T(_("the new curl couldn't be made executable (%1)"), err)
+    end
     ok, err = ShellUtil.run("make the root file system writable", "mntroot rw")
     if not ok then
-        FileUtil.removeFile(curl_path)
         return nil, T(_("the Kindle's system files couldn't be made writable (%1)"), err)
     end
 
-    local installed, install_err = install(curl_path)
+    ok, err = backUp()
+    if ok then
+        ok, err = replace(curl_path)
+        if not ok then
+            ShellUtil.run("remove the new curl", "rm -f %s", NEW_CURL)
+        end
+    end
+
     -- whether or not it installed, a root file system left writable is only said in crash.log
-    local remounted, remount_err = remountReadOnly()
-    FileUtil.removeFile(curl_path)
+    local remounted, remount_err = ShellUtil.run("make the root file system read-only again", "mntroot ro")
+    if ok and not remounted then
+        LogUtil.warn("installed static curl, but the root file system is still writable:", remount_err)
+    end
     -- whichever is there now
     CurlVersion.forgetVersion()
-    if not installed then
-        return nil, install_err
+    return ok, err
+end
+
+-- download and install static curl: true, or nil and why not
+local function updateCurl()
+    LogUtil.info("installing static curl " .. MIN_VERSION)
+    local curl_path = PathUtil.getTmpPath() .. "/curl-armhf"
+    local ok, err = download(curl_path)
+    if ok then
+        ok, err = install(curl_path)
     end
-    if not remounted then
-        LogUtil.warn("installed static curl, but the root file system is still writable:", remount_err)
+    FileUtil.removeFile(curl_path)
+    if not ok then
+        return nil, err
     end
 
     LogUtil.info("installed static curl " .. MIN_VERSION)
@@ -170,57 +150,38 @@ local function updateCurl()
     return true
 end
 
--- prompt for curl update
-local function promptCurlUpdate(current_version, min_version, unasked)
+-- offer to update curl (unasked: it opens by itself, see SecondTap.showUnasked)
+local function promptCurlUpdate(current_version, unasked)
     local message = T(
         _(
             "curl v%1 is installed.\nMinimum required: v%2\n\nUntil curl is updated, searches are slower and can't be "
                 .. "called off, and books and their covers may not download.\n\nUpdate curl now?"
         ),
         current_version,
-        min_version
+        MIN_VERSION
     )
 
-    local confirm_dialog
-    confirm_dialog = InputDialog:new {
-        title = _("Update curl?"),
-        input_type = "text",
-        input = message,
-        readonly = true,
-        -- on Back or a tap outside, which only puts it off, rather than turning it down
-        onCloseDialog = function(self)
-            UIManager:close(self)
-            return true
-        end,
-        buttons = {
-            {
-                {
-                    text = _("Cancel"),
-                    callback = function()
-                        UIManager:close(confirm_dialog)
-                        LogUtil.info("curl update declined")
-                        -- so it isn't offered every day, only when asked to check, until there's a newer one
-                        KindleFetchSettings:setCurlUpdateDeclined(min_version)
-                    end,
-                },
-                {
-                    text = _("Update"),
-                    callback = function()
-                        UIManager:close(confirm_dialog)
-                        local ok, err = updateCurl()
-                        if ok then
-                            NotifyUtil.info(T(_("Updated curl to v%1"), MIN_VERSION))
-                        else
-                            NotifyUtil.error(T(_("Updating curl failed: %1"), err))
-                        end
-                    end,
-                },
-            },
+    Dialogs.ask(_("Update curl?"), message, {
+        {
+            text = _("Cancel"),
+            callback = function()
+                LogUtil.info("curl update declined")
+                -- so it isn't offered every day, only when asked to check, until there's a newer one
+                KindleFetchSettings:setCurlUpdateDeclined(MIN_VERSION)
+            end,
         },
-    }
-
-    local show = unasked and SecondTap.showUnasked or SecondTap.show
-    show(confirm_dialog)
+        {
+            text = _("Update"),
+            callback = function()
+                local ok, err = updateCurl()
+                if ok then
+                    NotifyUtil.info(T(_("Updated curl to v%1"), MIN_VERSION))
+                else
+                    NotifyUtil.error(T(_("Updating curl failed: %1"), err))
+                end
+            end,
+        },
+    }, unasked)
 end
 
 -- check curl is at least MIN_VERSION, offering to update it, once turned down only if asked to or there's a newer one
@@ -230,30 +191,14 @@ function CurlUpdater.checkVersion(user_requested)
         LogUtil.debug("not running on a kindle, skipping curl version check")
         return true
     end
-    LogUtil.debug("checking curl version")
 
-    local current_version_str = CurlVersion.getVersion()
-    if not current_version_str then
-        LogUtil.warn("curl not found or version could not be determined")
+    local current_version = CurlVersion.getVersion()
+    if not VersionUtil.parseVersion(current_version) then
+        LogUtil.warn("curl not found or its version could not be determined:", current_version)
         return false
     end
-
-    local current_version = VersionUtil.parseVersion(current_version_str)
-    local min_version_parsed = VersionUtil.parseVersion(MIN_VERSION)
-
-    if not current_version or not min_version_parsed then
-        LogUtil.warn("could not parse curl versions", {
-            current = current_version_str,
-            minimum = MIN_VERSION,
-        })
-        return false
-    end
-
-    LogUtil.info("curl is version", current_version_str, "and needs at least", MIN_VERSION)
-
-    local cmp = VersionUtil.compareVersions(current_version, min_version_parsed)
-    if cmp >= 0 then
-        LogUtil.debug("curl is up to date")
+    LogUtil.info("curl is version", current_version, "and needs at least", MIN_VERSION)
+    if CurlVersion.isAtLeast(MIN_VERSION) then
         return true
     end
 
@@ -264,12 +209,12 @@ function CurlUpdater.checkVersion(user_requested)
         KindleFetchSettings:setCurlUpdateDeclined(declined)
     end
     if not user_requested and declined == MIN_VERSION then
-        LogUtil.warn("curl", current_version_str, "is older than", MIN_VERSION .. ", but updating it was turned down")
+        LogUtil.warn("curl", current_version, "is older than", MIN_VERSION .. ", but updating it was turned down")
         return false
     end
 
-    LogUtil.warn("curl", current_version_str, "is older than", MIN_VERSION .. ", asking to update it")
-    return promptCurlUpdate(current_version_str, MIN_VERSION, not user_requested)
+    LogUtil.warn("curl", current_version, "is older than", MIN_VERSION .. ", asking to update it")
+    promptCurlUpdate(current_version, not user_requested)
 end
 
 return CurlUpdater

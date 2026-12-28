@@ -32,8 +32,6 @@ local FORMATS = {
     cbz = { "Comic Book ZIP" },
     cbr = { "Comic Book RAR" },
 }
--- Internet Archive's codes for each language the settings offer (see LanguageCodes), as it has most books' languages
-local LANGUAGE_CODES = LanguageCodes.CODES
 -- the longest search it takes, in characters (so one of as many bytes always fits), answering HTTP 400 to any longer
 local MAX_QUERY_LENGTH = 2047
 
@@ -44,20 +42,17 @@ local function languageTerms(codes)
     end
     local terms, seen = {}, {}
     local function add(term)
-        if not seen[term:lower()] then
+        if term and not seen[term:lower()] then
             seen[term:lower()] = true
             table.insert(terms, term)
         end
     end
     for __, code in ipairs(codes) do
-        for __, marc_code in ipairs(LANGUAGE_CODES[code] or {}) do
+        -- as it has most books' languages
+        for __, marc_code in ipairs(LanguageCodes.CODES[code] or {}) do
             add(marc_code)
         end
-        for __, language in ipairs(KindleFetchSettings:getAvailableLanguages()) do
-            if language.code == code then
-                add(language.text)
-            end
-        end
+        add(Site.nameOfLanguage(code))
         add(code)
         for __, name in ipairs(LanguageCodes.OTHER_NAMES[code] or {}) do
             add(name)
@@ -147,30 +142,26 @@ end
 
 -- the page of results, most downloaded first, as most of what Internet Archive has are scans of books few have read
 function IaSearch.buildParams(search, page)
-    local params = { "q=" .. util.urlEncode(search) }
-    for __, field in ipairs({ "identifier", "title", "creator", "year", "language", "format" }) do
-        table.insert(params, "fl%5B%5D=" .. field)
-    end
-    table.insert(params, "sort%5B%5D=downloads%20desc")
-    table.insert(params, "rows=" .. RESULTS_PER_PAGE)
-    table.insert(params, "page=" .. tostring(page))
-    table.insert(params, "output=json")
-    return table.concat(params, "&")
+    return table.concat({
+        "q=" .. util.urlEncode(search),
+        "fl%5B%5D=identifier",
+        "fl%5B%5D=title",
+        "fl%5B%5D=creator",
+        "fl%5B%5D=year",
+        "fl%5B%5D=language",
+        "fl%5B%5D=format",
+        "sort%5B%5D=downloads%20desc",
+        "rows=" .. RESULTS_PER_PAGE,
+        "page=" .. page,
+        "output=json",
+    }, "&")
 end
 
 -- the values of a book's field, which can be one or a list, as text, leaving out anything else, e.g. JSON's null
 local function values(field)
     local list = {}
     for __, value in ipairs(type(field) == "table" and field or { field }) do
-        if type(value) == "number" then
-            value = tostring(value)
-        end
-        if type(value) == "string" then
-            value = StringUtil.trim(StringUtil.collapseWhitespace(StringUtil.convertHtmlToText(value)))
-            if value ~= "" then
-                table.insert(list, value)
-            end
-        end
+        table.insert(list, Book.text(value))
     end
     return list
 end
@@ -279,8 +270,28 @@ local function languageName(field)
     return #names > 0 and table.concat(names, ", ") or nil
 end
 
-local function parseBook(doc, file_types)
-    if type(doc) ~= "table" then
+-- text's words in small letters, each with a space either side, to look for one or more of them in
+local function spacedWords(text)
+    return " " .. text:lower():gsub("[^%w\128-\255]+", " ") .. " "
+end
+
+-- whether a book's languages include one of terms (see languageTerms), as searching for them finds, or aren't known
+local function isInLanguages(field, terms)
+    local languages = values(field)
+    for __, language in ipairs(languages) do
+        local words = spacedWords(language)
+        for __, term in ipairs(terms) do
+            if words:find(spacedWords(term), 1, true) then
+                return true
+            end
+        end
+    end
+    return #languages == 0
+end
+
+-- the book, or nil where it can't be read, or isn't in the file types, or the languages with these terms, where given
+local function parseBook(doc, file_types, language_terms)
+    if type(doc) ~= "table" or (language_terms and not isInLanguages(doc.language, language_terms)) then
         return nil
     end
     local identifier = values(doc.identifier)[1]
@@ -310,25 +321,6 @@ local function parseBook(doc, file_types)
     }, identifier)
 end
 
--- text's words in small letters, each with a space either side, to look for one or more of them in
-local function spacedWords(text)
-    return " " .. text:lower():gsub("[^%w\128-\255]+", " ") .. " "
-end
-
--- whether a book's languages include one of terms (see languageTerms), as searching for them finds, or aren't known
-local function isInLanguages(field, terms)
-    local languages = values(field)
-    for __, language in ipairs(languages) do
-        local words = spacedWords(language)
-        for __, term in ipairs(terms) do
-            if words:find(spacedWords(term), 1, true) then
-                return true
-            end
-        end
-    end
-    return #languages == 0
-end
-
 -- whether what's known of a book is where it's read from (see parseBook)
 local function isReadable(doc)
     return type(doc) == "table" and #values(doc.identifier) > 0 and #values(doc.title) > 0 and #values(doc.format) > 0
@@ -349,8 +341,7 @@ function IaSearch.parseResults(body, file_types, languages)
     local any_readable = #response.docs == 0
     for __, doc in ipairs(response.docs) do
         any_readable = any_readable or isReadable(doc)
-        local wanted = not language_terms or type(doc) ~= "table" or isInLanguages(doc.language, language_terms)
-        local book = wanted and parseBook(doc, file_types)
+        local book = parseBook(doc, file_types, language_terms)
         if book then
             table.insert(books, book)
             LogUtil.debug("new book found", book)

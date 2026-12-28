@@ -37,15 +37,15 @@ function Libraries.register()
     LibrarySites.clear()
     local current = {}
     for __, library in ipairs(KindleFetchSettings:getLibraries()) do
-        local login = library.username ~= "" and { username = library.username, password = library.password } or nil
-        LibrarySites.addBeside(library.url, login)
+        -- (logging in with its username and password, if it has them)
+        LibrarySites.addBeside(library.url, library)
         -- (in case its search is on another of its sites)
-        LibrarySites.addBeside(library.search_url, login)
+        LibrarySites.addBeside(library.search_url, library)
         local source = Libraries.source(library)
         current[source] = signature(library)
         if registered[source] ~= current[source] then
             local site, before = OpdsSearch.new(source, library), Sites[source]
-            if before and before.library and before.library.url == library.url then
+            if before and before.library.url == library.url then
                 site.next_urls = before.next_urls
             end
             MultiSearch.addSite(source, site)
@@ -59,9 +59,19 @@ function Libraries.register()
     registered = current
 end
 
--- have the search box say which sites it searches now, where it's open (see SearchBox)
-local function sayChanged()
+-- save the libraries and offer them, then tick sources in the search box, where given: true, or nil and why not
+local function save(libraries, sources)
+    local ok, err = KindleFetchSettings:setLibraries(libraries)
+    if not ok then
+        return nil, err
+    end
+    Libraries.register()
+    if sources then
+        KindleFetchSettings:setSearchSources(sources)
+    end
+    -- have the search box say which sites it searches now, where it's open (see SearchBox)
     UIManager:broadcastEvent(Event:new("KindleFetchLibrariesChanged"))
+    return true
 end
 
 -- the library with this id, or nil
@@ -74,24 +84,19 @@ function Libraries.find(id)
 end
 
 -- a new library's id, which isn't another's, as its site's name in Sites is made from it (see source)
-local function newId(libraries)
-    local taken = {}
-    for __, library in ipairs(libraries) do
-        taken[library.id] = true
-    end
+local function newId()
     local id
     repeat
         id = string.format("%x%04x", os.time(), math.random(0, 0xffff))
-    until not taken[id]
+    until not Libraries.find(id)
     return id
 end
 
 -- add the library OpdsSearch.discover found, with login and name where given, ticked so it's searched straight away
 function Libraries.add(found, login, name)
-    local libraries = KindleFetchSettings:getLibraries()
-    name = StringUtil.trim(name or "")
+    name = StringUtil.trim(name)
     local library = {
-        id = newId(libraries),
+        id = newId(),
         name = name ~= "" and name or found.name,
         url = found.url,
         kind = found.kind,
@@ -99,16 +104,13 @@ function Libraries.add(found, login, name)
         username = login and login.username or "",
         password = login and login.password or "",
     }
+    local libraries, sources = KindleFetchSettings:getLibraries(), KindleFetchSettings:getSearchSources()
     table.insert(libraries, library)
-    local ok, err = KindleFetchSettings:setLibraries(libraries)
+    table.insert(sources, Libraries.source(library))
+    local ok, err = save(libraries, sources)
     if not ok then
         return nil, err
     end
-    Libraries.register()
-    local sources = KindleFetchSettings:getSearchSources()
-    table.insert(sources, Libraries.source(library))
-    KindleFetchSettings:setSearchSources(sources)
-    sayChanged()
     LogUtil.info(string.format("added the %s library %q", library.kind, library.name))
     return library
 end
@@ -121,41 +123,33 @@ function Libraries.update(library)
             libraries[i] = library
         end
     end
-    local ok, err = KindleFetchSettings:setLibraries(libraries)
-    if not ok then
-        return nil, err
+    local ok, err = save(libraries)
+    if ok then
+        LogUtil.info(string.format("changed the library %q", library.name))
     end
-    Libraries.register()
-    sayChanged()
-    LogUtil.info(string.format("changed the library %q", library.name))
-    return true
+    return ok, err
 end
 
 -- remove the library with this id, which is no longer searched. returns true, or nil and why not
 function Libraries.remove(id)
-    local libraries = {}
+    local libraries, sources = {}, {}
     for __, library in ipairs(KindleFetchSettings:getLibraries()) do
         if library.id ~= id then
             table.insert(libraries, library)
         end
     end
-    local ok, err = KindleFetchSettings:setLibraries(libraries)
-    if not ok then
-        return nil, err
-    end
-    Libraries.register()
     -- and untick it in the search box, where it would otherwise stay ticked for good
     local source = Libraries.source({ id = id })
-    local sources = {}
     for __, ticked in ipairs(KindleFetchSettings:getSearchSources()) do
         if ticked ~= source then
             table.insert(sources, ticked)
         end
     end
-    KindleFetchSettings:setSearchSources(sources)
-    sayChanged()
-    LogUtil.info("removed a library")
-    return true
+    local ok, err = save(libraries, sources)
+    if ok then
+        LogUtil.info("removed a library")
+    end
+    return ok, err
 end
 
 return Libraries

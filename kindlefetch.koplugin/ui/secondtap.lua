@@ -5,10 +5,10 @@ local ScreenSize = require("ui.screensize")
 -- what a second tap, right after the one meant, does, as an unsteady finger's may
 local SecondTap = {}
 
--- so that one on what closed something doesn't land on what was behind it, for a moment once that shows
-function SecondTap.ignore()
+-- so that one on what closed something doesn't land on what was behind it, for a moment (or seconds) once that shows
+function SecondTap.ignore(seconds)
     UIManager:forceRePaint()
-    Device.input:inhibitInputUntil(0.3)
+    Device.input:inhibitInputUntil(seconds or 0.3)
 end
 
 -- ignore it on whatever closes the dialog with a tap, whether a button or beside it (keys don't need it)
@@ -38,8 +38,7 @@ function SecondTap.showUnasked(dialog)
         UIManager:close(self)
     end
     SecondTap.show(dialog)
-    UIManager:forceRePaint()
-    Device.input:inhibitInputUntil(1)
+    SecondTap.ignore(1)
 end
 
 return SecondTap

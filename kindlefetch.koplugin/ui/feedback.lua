@@ -9,6 +9,7 @@ local util = require("util")
 local BackgroundTask = require("ui.backgroundtask")
 local Connection = require("ui.connection")
 local Diagnostics = require("ui.diagnostics")
+local Dialogs = require("ui.dialogs")
 local ErrorFixes = require("ui.errorfixes")
 local SecondTap = require("ui.secondtap")
 local KindleFetchSettings = require("settings.settings")
@@ -103,20 +104,16 @@ local function sayUnsent(kind, answer, err)
                 hours
             )
         )
-        return
     elseif answer.error == "daily limit" then
         NotifyUtil.message(
             _("There's been a lot of feedback today. What you typed is saved, so you can send it tomorrow.")
         )
-        return
-    end
-    ErrorFixes.show(
-        T(_("Your feedback couldn't be sent: %1"), err or _("it isn't being taken right now")),
-        err,
-        function()
+    else
+        local text = T(_("Your feedback couldn't be sent: %1"), err or _("it isn't being taken right now"))
+        ErrorFixes.show(text, err, function()
             Feedback.send(kind)
-        end
-    )
+        end)
+    end
 end
 
 -- send what was typed of a kind, turning Wi-Fi on if need be, then say which issue it is
@@ -221,24 +218,21 @@ end
 
 -- ask which kind it is
 function Feedback.choose()
-    local dialog
     local function button(kind)
         return {
             {
                 text = kind.name,
                 callback = function()
-                    UIManager:close(dialog)
                     Feedback.write(kind)
                 end,
             },
         }
     end
-    dialog = ButtonDialog:new {
+    SecondTap.show(Dialogs.closedByButtons(ButtonDialog, {
         title = _("Send feedback"),
         title_align = "center",
         buttons = { button(Feedback.PROBLEM), button(Feedback.IDEA) },
-    }
-    SecondTap.show(dialog)
+    }))
 end
 
 return Feedback

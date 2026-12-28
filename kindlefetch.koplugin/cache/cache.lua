@@ -9,32 +9,20 @@ local KindleFetchCache = {}
 -- other sites to answer
 local SAVE_DELAY = 10
 
+-- a cache with these options:
+-- filename: what it's saved as, in KOReader's settings folder
+-- expiry: how long entries last in seconds, or what gives that, or nil for good
+-- max_entries: how many are kept, the oldest being pushed out, or nil for any number
+-- makeKey: the key for what get, set and the others are given, where that isn't the key itself
+-- onEvict: called with the key and value of an entry that has expired or been pushed out by newer ones
+-- keep_expired: whether expired entries are kept rather than deleted, for when there's nothing newer (see peek)
 function KindleFetchCache:new(opts)
-    local obj = {
-        filename = opts.filename,
-        expiry = opts.expiry,
-        max_entries = opts.max_entries,
-        makeKey = opts.makeKey or function(key)
-            return key
-        end,
-        -- optionally called with the key and value of an entry that has expired or been pushed out by newer ones
-        onEvict = opts.onEvict,
-        -- whether expired entries are kept rather than deleted, for when there's nothing newer (see peek)
-        keep_expired = opts.keep_expired,
-        cache = nil,
-    }
-
-    setmetatable(obj, self)
     self.__index = self
-    return obj
+    return setmetatable(opts, self)
 end
 
--- opened once and kept, rather than reading the whole file again every time the cache is saved
-function KindleFetchCache:getCacheFile()
-    if not self.file then
-        self.file = LuaSettings:open(DataStorage:getSettingsDir() .. "/" .. self.filename)
-    end
-    return self.file
+function KindleFetchCache.makeKey(key)
+    return key
 end
 
 function KindleFetchCache:getExpiry()
@@ -66,86 +54,74 @@ function KindleFetchCache:evict(key)
     end
 end
 
--- seconds since an entry was stored, or nil (taken as expired) when its time is missing or ahead of a clock put back
-local function age(entry, now)
-    local timestamp = type(entry) == "table" and tonumber(entry.timestamp)
-    if not timestamp or timestamp > now then
-        return nil
-    end
-    return now - timestamp
+-- a number saved with an entry, or nil where there's none, as in one stored by an older version, or saved wrongly
+local function numberIn(entry, field)
+    return type(entry) == "table" and tonumber(entry[field]) or nil
 end
 
--- the order entries were stored in, as their time goes back with the clock, which had the newest covers pushed out
-function KindleFetchCache:lastSeq()
-    if not self.last_seq then
-        self.last_seq = 0
-        for _, entry in pairs(self.cache) do
-            local seq = type(entry) == "table" and tonumber(entry.seq)
-            if seq and seq > self.last_seq then
-                self.last_seq = seq
-            end
-        end
+-- whether an entry was stored longer ago than expiry, also when its time is missing or ahead of a clock put back
+local function hasExpired(entry, expiry)
+    if not expiry then
+        return false
     end
-    return self.last_seq
+    local timestamp, now = numberIn(entry, "timestamp"), os.time()
+    return not timestamp or timestamp > now or now - timestamp > expiry
 end
 
--- push out the oldest entry, those that can't be told apart (stored by older versions, or saved wrongly) first
+-- whether an entry was stored before another, or can't be told to have been stored after it
+local function isOlder(entry, other)
+    local seq, other_seq = numberIn(entry, "seq") or 0, numberIn(other, "seq") or 0
+    if seq ~= other_seq then
+        return seq < other_seq
+    end
+    return (numberIn(entry, "timestamp") or -math.huge) < (numberIn(other, "timestamp") or -math.huge)
+end
+
 function KindleFetchCache:removeOldest()
-    local oldest_key, oldest_seq, oldest_timestamp
+    local oldest_key
     for key, entry in pairs(self.cache) do
-        local seq = type(entry) == "table" and tonumber(entry.seq) or 0
-        local timestamp = type(entry) == "table" and tonumber(entry.timestamp) or -math.huge
-        if oldest_key == nil or seq < oldest_seq or (seq == oldest_seq and timestamp < oldest_timestamp) then
-            oldest_key, oldest_seq, oldest_timestamp = key, seq, timestamp
+        if oldest_key == nil or isOlder(entry, self.cache[oldest_key]) then
+            oldest_key = key
         end
     end
-
-    if oldest_key ~= nil then
-        self:evict(oldest_key)
-    end
+    self:evict(oldest_key)
 end
 
+-- read the cache's file, once, rather than all of it again every time the cache is saved
 function KindleFetchCache:load()
-    -- return immediately if already loaded
-    if self.cache then
+    if self.file then
         return
     end
 
-    -- load from cache file if data/file exists
-    local file = self:getCacheFile()
-    self.cache = type(file.data) == "table" and file.data or {}
+    self.file = LuaSettings:open(DataStorage:getSettingsDir() .. "/" .. self.filename)
+    self.cache = type(self.file.data) == "table" and self.file.data or {}
+    -- entries are numbered as they're stored, as their time goes back with the clock, which had the newest covers
+    -- pushed out
+    self.last_seq = 0
+    for _, entry in pairs(self.cache) do
+        self.last_seq = math.max(self.last_seq, numberIn(entry, "seq") or 0)
+    end
 end
 
 function KindleFetchCache:save()
     self:load()
 
     -- drop expired entries, which would otherwise stay until they're looked up again
-    local expiry = self:getExpiry()
-    if expiry and not self.keep_expired then
-        local now = os.time()
-        local expired = {}
+    if not self.keep_expired then
+        local expiry = self:getExpiry()
         for key, entry in pairs(self.cache) do
-            local entry_age = age(entry, now)
-            if not entry_age or entry_age > expiry then
-                table.insert(expired, key)
+            if hasExpired(entry, expiry) then
+                self:evict(key)
             end
         end
-        for _, key in ipairs(expired) do
-            self:evict(key)
-        end
     end
 
-    if self.max_entries then
-        -- remove entries if past cache limit
-        while self:count() > self.max_entries do
-            self:removeOldest()
-        end
+    while self.max_entries and self:count() > self.max_entries do
+        self:removeOldest()
     end
 
-    -- write cache to file
-    local file = self:getCacheFile()
-    file.data = self.cache
-    file:flush()
+    self.file.data = self.cache
+    self.file:flush()
     self.unsaved = nil
 end
 
@@ -180,12 +156,11 @@ function KindleFetchCache:get(...)
         return nil
     end
 
-    local entry_age = age(entry, os.time())
-    local expiry = self:getExpiry()
-    if type(entry) ~= "table" or (expiry and (not entry_age or entry_age > expiry)) then
-        LogUtil.debug("cache expired for key:", key, "age:", entry_age, "seconds")
+    local is_entry = type(entry) == "table"
+    if not is_entry or hasExpired(entry, self:getExpiry()) then
+        LogUtil.debug("cache expired for key:", key)
 
-        if type(entry) ~= "table" or not self.keep_expired then
+        if not is_entry or not self.keep_expired then
             self:evict(key)
             self:save()
         end
@@ -209,7 +184,7 @@ function KindleFetchCache:put(value, ...)
 
     local key = self.makeKey(...)
 
-    self.last_seq = self:lastSeq() + 1
+    self.last_seq = self.last_seq + 1
     self.cache[key] = {
         timestamp = os.time(),
         seq = self.last_seq,
@@ -227,90 +202,62 @@ end
 function KindleFetchCache:clear()
     LogUtil.debug("clearing cache")
 
+    self:load()
     self.cache = {}
-    self.last_seq = nil
+    self.last_seq = 0
     self:save()
+end
+
+-- the entry stored for the key, if it's a list, and what's in that but value, in a new list, as callers may still be
+-- looping over the old one
+local function listWithout(cache, value, ...)
+    cache:load()
+    local entry = cache.cache[cache.makeKey(...)]
+    if type(entry) ~= "table" or type(entry.value) ~= "table" then
+        return nil
+    end
+
+    local others = {}
+    for _, other in ipairs(entry.value) do
+        if other ~= value then
+            table.insert(others, other)
+        end
+    end
+    return entry, others
 end
 
 function KindleFetchCache:deleteValueFromKey(value, ...)
-    self:load()
-    local key = self.makeKey(...)
-    local entry = self.cache[key]
-
-    if type(entry) ~= "table" then
-        LogUtil.debug("cache key not found:", key)
+    local entry, others = listWithout(self, value, ...)
+    if not entry then
         return
     end
 
-    local values = entry.value
-    if type(values) ~= "table" then
-        LogUtil.debug("cached value is not a table for key:", key)
-        return
+    entry.value = others
+    if #others == 0 then
+        self:delete(self.makeKey(...))
     end
-
-    -- build a new list rather than removing in place, as callers may still be looping over the old one
-    local remaining = {}
-    for _, v in ipairs(values) do
-        if v ~= value then
-            table.insert(remaining, v)
-        else
-            LogUtil.debug("removing url from cache:", value)
-        end
-    end
-    entry.value = remaining
-
-    -- delete cache key if no values remain
-    if #remaining == 0 then
-        self:delete(key)
-    end
-
     self:save()
 end
 
--- put value first in the list cached under the key, keeping when it was cached, so it expires when it would have
+-- put value first (or last, see moveValueToBack) in the list cached under the key, keeping when it was cached, so it
+-- expires when it would have
 function KindleFetchCache:moveValueToFront(value, ...)
-    self:load()
-    local entry = self.cache[self.makeKey(...)]
-    if type(entry) ~= "table" or type(entry.value) ~= "table" or entry.value[1] == value then
-        return
+    local entry, others = listWithout(self, value, ...)
+    -- (where it's in there, and not first already)
+    if entry and #others < #entry.value and entry.value[1] ~= value then
+        table.insert(others, 1, value)
+        entry.value = others
+        self:save()
     end
-
-    -- build a new list rather than reordering in place, as callers may still be looping over the old one
-    local reordered = { value }
-    for _, v in ipairs(entry.value) do
-        if v ~= value then
-            table.insert(reordered, v)
-        end
-    end
-    if #reordered > #entry.value then
-        return
-    end
-    entry.value = reordered
-
-    self:save()
 end
 
--- put value last in the list cached under the key, as moveValueToFront puts it first
 function KindleFetchCache:moveValueToBack(value, ...)
-    self:load()
-    local entry = self.cache[self.makeKey(...)]
-    if type(entry) ~= "table" or type(entry.value) ~= "table" or entry.value[#entry.value] == value then
-        return
+    local entry, others = listWithout(self, value, ...)
+    if entry and #others < #entry.value and entry.value[#entry.value] ~= value then
+        table.insert(others, value)
+        entry.value = others
+        self:save()
     end
-
-    local reordered = {}
-    for _, v in ipairs(entry.value) do
-        if v ~= value then
-            table.insert(reordered, v)
-        end
-    end
-    if #reordered == #entry.value then
-        return
-    end
-    table.insert(reordered, value)
-    entry.value = reordered
-
-    self:save()
 end
 
 return KindleFetchCache

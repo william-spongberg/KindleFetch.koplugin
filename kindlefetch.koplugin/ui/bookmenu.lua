@@ -32,11 +32,6 @@ local _ = require("gettext")
 -- the least room each row takes up, which is enough for a book's text with its details on two lines
 local MIN_ROW_HEIGHT = Screen:scaleBySize(100)
 
--- its year, language, type, format and size, and the site it was found on, where given
-local function formatBookDetails(book, site)
-    return StringUtil.joinDetails(book.year, book.language, book.book_type, book.file_type, book.file_size, site)
-end
-
 -- a title that's too wide for one line of width cut short, though not of a volume's number (see StringUtil.cutTitle)
 local function cutTitle(title, face, width)
     return StringUtil.cutTitle(title, function(text)
@@ -58,23 +53,24 @@ function BookMenuItem:init()
     }
 end
 
-function BookMenuItem:onTapSelect(arg, ges)
-    if not self[1].dimen then
+function BookMenuItem:onTapSelect()
+    local row = self[1]
+    if not row.dimen then
         return
     end
 
     if G_reader_settings:isFalse("flash_ui") then
         self.menu:onMenuSelect(self.entry)
     else
-        self[1].invert = true
-        UIManager:widgetInvert(self[1], self[1].dimen.x, self[1].dimen.y)
-        UIManager:setDirty(nil, "fast", self[1].dimen)
+        row.invert = true
+        UIManager:widgetInvert(row, row.dimen.x, row.dimen.y)
+        UIManager:setDirty(nil, "fast", row.dimen)
         UIManager:forceRePaint()
         UIManager:yieldToEPDC()
 
-        self[1].invert = false
-        UIManager:widgetInvert(self[1], self[1].dimen.x, self[1].dimen.y)
-        UIManager:setDirty(nil, "ui", self[1].dimen)
+        row.invert = false
+        UIManager:widgetInvert(row, row.dimen.x, row.dimen.y)
+        UIManager:setDirty(nil, "ui", row.dimen)
 
         self.menu:onMenuSelect(self.entry)
         UIManager:forceRePaint()
@@ -110,6 +106,22 @@ function BookMenu:onMenuSelect(entry)
     return true
 end
 
+-- a row, as wide as the menu and row_height high, with content in ContainerClass
+function BookMenu:createRow(row_height, ContainerClass, content)
+    return FrameContainer:new {
+        background = Blitbuffer.COLOR_WHITE,
+        bordersize = 0,
+        padding = 0,
+        ContainerClass:new {
+            dimen = Geom:new {
+                w = self.inner_dimen.w,
+                h = row_height,
+            },
+            content,
+        },
+    }
+end
+
 -- a book's row, and whether its cover is yet to arrive
 function BookMenu:createBookItemWidget(book, row_height)
     local cover_height = row_height - 2 * Size.padding.small
@@ -132,7 +144,7 @@ function BookMenu:createBookItemWidget(book, row_height)
     end
 
     -- the room there is for text beside the cover
-    local text_width = (self.inner_dimen or self.dimen).w - 2 * Size.padding.default - Size.padding.large
+    local text_width = self.inner_dimen.w - 2 * Size.padding.default - Size.padding.large
     if cover_widget then
         text_width = text_width - cover_width
     end
@@ -155,8 +167,15 @@ function BookMenu:createBookItemWidget(book, row_height)
         fgcolor = Blitbuffer.COLOR_BLACK,
     }
 
-    -- book details (year, language, type, format, size), then Downloaded in bold where it is (see is_downloaded)
-    local details = formatBookDetails(book, self.source_name and self.source_name(book))
+    -- its details, where given, then Downloaded in bold where it is (see is_downloaded)
+    local details = StringUtil.joinDetails(
+        book.year,
+        book.language,
+        book.book_type,
+        book.file_type,
+        book.file_size,
+        self.source_name and self.source_name(book)
+    )
     details = details ~= "" and BD.auto(details) or ""
     if self.is_downloaded and self.is_downloaded(book) then
         details = partlyBold(details ~= "" and details .. " · " or "", _("Downloaded"), "")
@@ -169,7 +188,7 @@ function BookMenu:createBookItemWidget(book, row_height)
         fgcolor = Blitbuffer.COLOR_BLACK,
     }
 
-    -- main content group, left-aligned as the title and authors are only as wide as their text
+    -- left-aligned, as the title and authors are only as wide as their text
     local content_group = VerticalGroup:new {
         align = "left",
         title_widget,
@@ -183,7 +202,6 @@ function BookMenu:createBookItemWidget(book, row_height)
         details_widget,
     }
 
-    -- combine cover and content horizontally
     local book_item = HorizontalGroup:new {
         HorizontalSpan:new {
             width = cover_widget and Size.padding.default or Size.padding.default + Size.padding.large,
@@ -209,31 +227,14 @@ function BookMenu:createBookItemWidget(book, row_height)
     end
     table.insert(book_item, content_group)
 
-    -- wrap in frame, as tall as the row
-    return FrameContainer:new {
-        background = Blitbuffer.COLOR_WHITE,
-        bordersize = 0,
-        padding = 0,
-        LeftContainer:new {
-            dimen = Geom:new {
-                w = (self.inner_dimen or self.dimen).w,
-                h = row_height,
-            },
-            book_item,
-        },
-    },
-        cover_awaited
+    return self:createRow(row_height, LeftContainer, book_item), cover_awaited
 end
 
 function BookMenu:onGotoPage(page)
-    -- call Menu's own
     local result = Menu.onGotoPage(self, page)
-
-    -- and say the page changed
     if self.onPageChange then
         self.onPageChange(page)
     end
-
     return result
 end
 
@@ -242,32 +243,20 @@ function BookMenu:getRowsPerPage()
 end
 
 function BookMenu:setupItemHeights()
-    if #self.item_table == 0 then
-        self.page_items = { {} }
-        return
-    end
-
-    self.page_items = {}
-    local items = {}
+    -- the indexes of the items on each page, the first of which is there even without any
+    self.page_items = { {} }
     local rows_per_page = self:getRowsPerPage()
     -- filling the page, rather than leaving a blank strip beneath them
     local row_height = math.floor(self.available_height / rows_per_page)
 
-    for i = 1, #self.item_table do
-        local item = self.item_table[i]
+    for i, item in ipairs(self.item_table) do
         item.height = row_height
-
-        table.insert(items, i)
-
+        local items = self.page_items[#self.page_items]
         if #items == rows_per_page then
-            table.insert(self.page_items, items)
             items = {}
+            table.insert(self.page_items, items)
         end
-    end
-
-    -- the items left over make the last page
-    if #items > 0 then
-        table.insert(self.page_items, items)
+        table.insert(items, i)
     end
 end
 
@@ -284,17 +273,9 @@ function BookMenu:updateItems(select_number, no_recalculate_dimen)
         return
     end
 
-    local items_nb = #self.page_items[self.page]
-
-    for idx = 1, items_nb do
-        local index = self.page_items[self.page][idx]
+    for idx, index in ipairs(self.page_items[self.page]) do
         local item = self.item_table[index]
-        if item == nil then
-            break
-        end
-
         item.idx = index
-
         if index == self.itemnumber then
             select_number = idx
         end
@@ -302,43 +283,29 @@ function BookMenu:updateItems(select_number, no_recalculate_dimen)
         local item_widget, cover_awaited
         if item.book then
             item_widget, cover_awaited = self:createBookItemWidget(item.book, item.height)
-        elseif item.text then
+        else
             local text_widget = TextWidget:new {
                 text = item.text,
                 face = Font:getFace("cfont", 20),
                 bold = true,
                 max_width = self.inner_dimen.w - 2 * Size.padding.large,
             }
-
-            item_widget = FrameContainer:new {
-                background = Blitbuffer.COLOR_WHITE,
-                bordersize = 0,
-                padding = 0,
-                CenterContainer:new {
-                    dimen = Geom:new {
-                        w = self.inner_dimen.w,
-                        h = item.height,
-                    },
-                    text_widget,
-                },
-            }
+            item_widget = self:createRow(item.height, CenterContainer, text_widget)
         end
 
-        if item_widget then
-            local menu_item = BookMenuItem:new {
-                menu = self,
-                entry = item,
-                -- so it's drawn again once that arrives
-                cover_awaited = cover_awaited,
-                dimen = Geom:new {
-                    w = self.inner_dimen.w,
-                    h = item.height,
-                },
-                item_widget,
-            }
-            table.insert(self.item_group, menu_item)
-            table.insert(self.layout, { menu_item })
-        end
+        local menu_item = BookMenuItem:new {
+            menu = self,
+            entry = item,
+            -- so it's drawn again once that arrives
+            cover_awaited = cover_awaited,
+            dimen = Geom:new {
+                w = self.inner_dimen.w,
+                h = item.height,
+            },
+            item_widget,
+        }
+        table.insert(self.item_group, menu_item)
+        table.insert(self.layout, { menu_item })
     end
 
     -- (as KOReader moves keys to a book without the title bar's second button hearing of it, which stayed black)
@@ -349,22 +316,17 @@ function BookMenu:updateItems(select_number, no_recalculate_dimen)
     self:mergeTitleBarIntoLayout()
 
     UIManager:setDirty(self.show_parent, function()
-        local refresh_dimen = old_dimen and old_dimen:combine(self.dimen) or self.dimen
-        return "ui", refresh_dimen
+        return "ui", old_dimen and old_dimen:combine(self.dimen) or self.dimen
     end)
 end
 
 -- the books on a page whose covers are yet to be downloaded
 function BookMenu:booksWithoutCovers(page)
-    local rows_per_page = self:getRowsPerPage()
-    local start_idx = (page - 1) * rows_per_page + 1
-    local end_idx = math.min(start_idx + rows_per_page - 1, #self.item_table)
-
     local books = {}
-    for idx = start_idx, end_idx do
-        local item = self.item_table[idx]
-        if item and item.book and item.book.image_url and not CoverCache:cacheExists(item.book.id) then
-            table.insert(books, item.book)
+    for __, index in ipairs(self.page_items[page] or {}) do
+        local book = self.item_table[index].book
+        if book and book.image_url and not CoverCache:cacheExists(book.id) then
+            table.insert(books, book)
         end
     end
     return books
@@ -386,11 +348,10 @@ function BookMenu:loadCoversForPage(current_page)
         end
     end
 
-    local books_to_download = self:booksWithoutCovers(current_page)
-    if #books_to_download > 0 then
-        -- download all at once in parallel, in the background
-        LogUtil.debug("downloading", #books_to_download, "covers in parallel")
-        if CoverCache:downloadMultiple(books_to_download, rows_per_page, loadNextPage) then
+    local books = self:booksWithoutCovers(current_page)
+    if #books > 0 then
+        LogUtil.debug("downloading", #books, "covers in parallel")
+        if CoverCache:downloadMultiple(books, rows_per_page, loadNextPage) then
             return
         end
     end

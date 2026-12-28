@@ -56,51 +56,43 @@ local function chooseVersion()
     end
 end
 
--- Kindle Fetch's menu, with only what's left, for the error it couldn't start with
-function SafeMode.addToMainMenu(menu_items, err)
+-- give Kindle Fetch, which couldn't start with err, a menu with only what's left, registering it again in case it
+-- failed first, at worst adding it twice
+function SafeMode.takeOver(plugin, err)
     -- the error, without where it happened, which is in crash.log
     local reason = tostring(err):match("^[^\n]*")
-    menu_items.kindlefetch = {
-        text = _("Kindle Fetch"),
-        sorting_hint = "search",
-        sub_item_table = {
-            {
-                text = _("Kindle Fetch couldn't start"),
-                callback = function()
-                    warn(T(_("Kindle Fetch couldn't start: %1\n\nSee crash.log for where."), reason))
-                end,
-            },
-            {
-                text = _("Choose another version"),
-                callback = chooseVersion,
-            },
-        },
-    }
-end
-
--- Kindle Fetch, when it couldn't be loaded, as a plugin with only that menu
-function SafeMode.new(err)
-    local Plugin = WidgetContainer:extend {
-        name = "kindlefetch",
-        is_doc_only = false,
-    }
-    function Plugin:init()
-        self.ui.menu:registerToMainMenu(self)
-    end
-    function Plugin:addToMainMenu(menu_items)
-        SafeMode.addToMainMenu(menu_items, err)
-    end
-    return Plugin
-end
-
--- show that menu instead when it couldn't start, registering again in case it failed first, at worst adding it twice
-function SafeMode.takeOver(plugin, err)
     plugin.addToMainMenu = function(__, menu_items)
-        SafeMode.addToMainMenu(menu_items, err)
+        menu_items.kindlefetch = {
+            text = _("Kindle Fetch"),
+            sorting_hint = "search",
+            sub_item_table = {
+                {
+                    text = _("Kindle Fetch couldn't start"),
+                    callback = function()
+                        warn(T(_("Kindle Fetch couldn't start: %1\n\nSee crash.log for where."), reason))
+                    end,
+                },
+                {
+                    text = _("Choose another version"),
+                    callback = chooseVersion,
+                },
+            },
+        }
     end
     if plugin.ui and plugin.ui.menu then
         plugin.ui.menu:registerToMainMenu(plugin)
     end
+end
+
+-- Kindle Fetch, when it couldn't be loaded, as a plugin with only that menu
+function SafeMode.new(err)
+    return WidgetContainer:extend {
+        name = "kindlefetch",
+        is_doc_only = false,
+        init = function(self)
+            SafeMode.takeOver(self, err)
+        end,
+    }
 end
 
 return SafeMode

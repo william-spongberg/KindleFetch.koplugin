@@ -5,11 +5,15 @@ local ScreenSize = require("ui.screensize")
 -- listed again in place as what's in them changes
 local FullScreenMenu = {}
 
+-- have menu (or its options) fill the screen as it is now, since it may have been turned
+local function fillScreen(menu)
+    local size = Screen:getSize()
+    menu.width, menu.height = size.w, size.h
+end
+
 -- a new MenuClass (KOReader's Menu, or one of our own) with options (see Menu)
 function FullScreenMenu.new(MenuClass, options)
-    -- (as it is now, since the screen may have been turned)
-    local size = Screen:getSize()
-    options.width, options.height = size.w, size.h
+    fillScreen(options)
     options.covers_fullscreen = true
     options.is_borderless = true
     -- with square corners: rounded ones aren't painted, and show what was on screen before
@@ -25,23 +29,22 @@ function FullScreenMenu.new(MenuClass, options)
         self.has_focus = true
         return onFocusMove(self, args)
     end
-    function menu:switchItemTable(title, items, itemnumber, ...)
-        self.title = title or self.title
-        self.stays_on_page = itemnumber == -1
-        self.entry_turned_to = items and items[itemnumber]
-        switchItemTable(self, title, items, itemnumber, ...)
-        self.stays_on_page, self.entry_turned_to = false, nil
-    end
     function menu:updateItems(select_number, ...)
-        local focused = self.has_focus
-            and (self.stays_on_page or not select_number)
-            and { x = self.selected.x, y = self.selected.y }
+        local focused = self.has_focus and not select_number and { self.selected.x, self.selected.y }
         updateItems(self, select_number, ...)
         if focused then
-            self:moveFocusTo(focused.x, focused.y)
-        elseif self.has_focus and self.entry_turned_to then
+            self:moveFocusTo(unpack(focused))
+        end
+    end
+    function menu:switchItemTable(title, items, itemnumber, ...)
+        self.title = title or self.title
+        local focused = self.has_focus and itemnumber == -1 and { self.selected.x, self.selected.y }
+        switchItemTable(self, title, items, itemnumber, ...)
+        if focused then
+            self:moveFocusTo(unpack(focused))
+        elseif self.has_focus and items and items[itemnumber] then
             for y, row in ipairs(self.layout) do
-                if row[1] and row[1].entry == self.entry_turned_to then
+                if row[1] and row[1].entry == items[itemnumber] then
                     self:moveFocusTo(1, y)
                 end
             end
@@ -56,8 +59,7 @@ function FullScreenMenu.new(MenuClass, options)
             local items = self.page_items and self.page_items[page]
             top_item = items and items[1] or (page - 1) * self.perpage + 1
         end
-        size = Screen:getSize()
-        self.width, self.height = size.w, size.h
+        fillScreen(self)
         self:init()
         -- (older versions of KOReader have as many to a page whatever its size)
         turned_to = self.getPageNumber and self:getPageNumber(top_item) or page

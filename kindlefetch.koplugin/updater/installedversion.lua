@@ -6,8 +6,7 @@ local InstalledVersion = {}
 
 -- the one installed, e.g. "1.0", or nil if it can't be read
 function InstalledVersion.now()
-    local version = FileUtil.readFile(PathUtil.getPluginPath() .. "/version.txt")
-    return version and version:match("^%s*(.-)%s*$")
+    return FileUtil.readFile(PathUtil.getPluginPath() .. "/version.txt")
 end
 
 InstalledVersion.running = InstalledVersion.now()

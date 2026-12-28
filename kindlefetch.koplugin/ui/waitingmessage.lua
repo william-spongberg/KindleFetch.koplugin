@@ -1,8 +1,8 @@
 local ButtonDialog = require("ui/widget/buttondialog")
 local InfoMessage = require("ui/widget/infomessage")
-local Device = require("device")
 local UIManager = require("ui/uimanager")
 local HttpUtil = require("util.httputil")
+local Dialogs = require("ui.dialogs")
 local SecondTap = require("ui.secondtap")
 local _ = require("gettext")
 
@@ -17,20 +17,25 @@ function WaitingMessage.close(message)
     end
 end
 
-local function layOutAgain(message)
-    message:free()
-    message:init()
-end
-
--- say what's waited for under the text (see HttpUtil.sayStatus); nil keeps the last, as redrawing would flash
-local function addStatus(message, text, field, rebuild)
+-- have message say what's waited for under its text, in field (see HttpUtil.sayStatus)
+local function addStatus(message, field)
+    local text = message[field]
     function message:setStatus(status)
+        -- (nil keeps the last, as redrawing would flash)
         if not status or self.closed or self.cancelled then
             return
         end
         local before = self.movable and self.movable.dimen and self.movable.dimen:copy()
         self[field] = text .. "\n\n" .. status
-        rebuild(self)
+        -- (what keys move between, or they'd press Cancel where it was, which did nothing)
+        self.layout = nil
+        -- which KOReader's dialogs have since v2025.08
+        if self.reinit then
+            self:reinit()
+        else
+            self:free()
+            self:init()
+        end
         -- where it was and where it is now, as it may have grown, rather than the whole screen
         UIManager:setDirty("all", function()
             local now = self.movable and self.movable.dimen
@@ -45,14 +50,7 @@ end
 -- where requests can be (see HttpUtil.canCancel), or can_cancel for what can be whatever makes them
 function WaitingMessage.new(text, can_cancel)
     if not (can_cancel or HttpUtil.canCancel()) then
-        return addStatus(
-            InfoMessage:new {
-                text = text,
-            },
-            text,
-            "text",
-            layOutAgain
-        )
+        return addStatus(InfoMessage:new { text = text }, "text")
     end
 
     local message
@@ -66,7 +64,7 @@ function WaitingMessage.new(text, can_cancel)
             message.dismiss_callback()
         end
     end
-    message = ButtonDialog:new {
+    message = Dialogs.closedByButtons(ButtonDialog, {
         title = text,
         title_align = "center",
         dismissable = false,
@@ -74,33 +72,18 @@ function WaitingMessage.new(text, can_cancel)
             {
                 {
                     text = _("Cancel"),
-                    callback = function()
-                        UIManager:close(message)
-                        cancel()
-                    end,
+                    callback = cancel,
                 },
             },
         },
         -- as KOReader's Home key closes it, which left the wait going, and what it was waiting for shown once over
         tap_close_callback = cancel,
-    }
+    })
     -- (which could land beside the search box, closing it)
     SecondTap.ignoreOnClosing(message)
     -- and as Back does, though a tap beside it doesn't (see dismissable)
-    if Device:hasKeys() then
-        message.key_events = message.key_events or {}
-        message.key_events.Close = { { Device.input.group.Back } }
-    end
-    return addStatus(message, text, "title", function(self)
-        -- (what keys move between, or they'd press Cancel where it was, which did nothing)
-        self.layout = nil
-        -- which KOReader's dialogs have since v2025.08
-        if self.reinit then
-            self:reinit()
-        else
-            layOutAgain(self)
-        end
-    end)
+    Dialogs.closeOnBack(message)
+    return addStatus(message, "title")
 end
 
 return WaitingMessage

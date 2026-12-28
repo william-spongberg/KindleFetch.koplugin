@@ -7,7 +7,14 @@ local Errors = require("util.errors")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
--- a site books are searched for and downloaded from: each kind is a subclass (see extend), e.g. IaSearch
+-- a site books are searched for and downloaded from: each kind is a subclass (see extend), e.g. IaSearch, with its own:
+-- searchUrl(search): the address of the search's page of results, or nil where there's nothing to search for, or nil
+--   and why not
+-- parsePage(body, url, search): the books on a page of results at url, how many results it had, the page after (or nil)
+--   and how many in all, or nil and why not, where it can say more than that it isn't one (see explainFailure)
+-- (or fetchResults, in place of both)
+-- findDownloadLink(book, retrying, failed_url): the book's download link, then nil, nil and what the site lists its
+--   file as ({ md5, bytes }), or nil, why not, and whether its mirrors are worth looking up again (see Downloader)
 local Site = {
     -- the name it's shown with, and the one its books and saved searches are kept under (see Sites)
     NAME = nil,
@@ -40,14 +47,25 @@ function Site:choices()
         self.HAS_BOOK_TYPES and KindleFetchSettings:getPreferredBookTypes() or {}
 end
 
+-- the name of the language with this code in the settings, or nil
+function Site.nameOfLanguage(code)
+    for __, language in ipairs(KindleFetchSettings:getAvailableLanguages()) do
+        if language.code == code then
+            return language.text
+        end
+    end
+    return nil
+end
+
+-- a page of results saved from an earlier search, as { books, next_page }, or nil
+local function savedPage(self, query, page)
+    local saved = self.SAVES_SEARCHES and SearchCache:get(self.SOURCE, query, page, self:choices())
+    return saved and saved.books and saved or nil
+end
+
 -- whether a page of results is saved from an earlier search, to show straight away, even offline
 function Site:isCached(query, page)
-    if not self.SAVES_SEARCHES then
-        return false
-    end
-    local languages, file_types, book_types = self:choices()
-    local cached = SearchCache:get(self.SOURCE, query, page, languages, file_types, book_types)
-    return cached ~= nil and cached.books ~= nil
+    return savedPage(self, query, page) ~= nil
 end
 
 -- search from page: the books, or nil and why not, the page after or nil, and the results read
@@ -64,12 +82,10 @@ function Site:search(query, page)
             self.HAS_BOOK_TYPES and ", from " .. table.concat(book_types, "/") or ""
         )
     )
-    if self.SAVES_SEARCHES then
-        local cached = SearchCache:get(self.SOURCE, query, page, languages, file_types, book_types)
-        if cached and cached.books then
-            LogUtil.info("showing", #cached.books, "books saved from an earlier search")
-            return cached.books, nil, cached.next_page
-        end
+    local saved = savedPage(self, query, page)
+    if saved then
+        LogUtil.info("showing", #saved.books, "books saved from an earlier search")
+        return saved.books, nil, saved.next_page
     end
 
     local books, err, next_page, results_read = self:fetchResults({
@@ -91,9 +107,9 @@ function Site:search(query, page)
 end
 
 -- what went wrong when the site answered with body (and status), or didn't answer at all (err), asked at url and ending
--- up at final_url where given
+-- up at final_url where known
 function Site:explainFailure(body, err, status, url, final_url)
-    if UrlApi.isAnotherSites(url or final_url, body, status, final_url) then
+    if UrlApi.isAnotherSites(url, body, status, final_url) then
         return Errors.WIFI_LOGIN
     elseif body and status and status >= 400 then
         return T(_("%1 answered with an error (HTTP %2), try again later"), self.NAME, status)
@@ -101,17 +117,6 @@ function Site:explainFailure(body, err, status, url, final_url)
         return T(_("unexpected response from %1"), self.NAME)
     end
     return Errors.noAnswer(self.NAME, err)
-end
-
--- the address of the search's page of results, or nil where there's nothing to search for, or nil and why not
-function Site:searchUrl()
-    error(self.NAME .. " has no address for its results")
-end
-
--- the books on a page of results at url, how many results it had, the page after (or nil) and how many in all, or nil
--- and why not, where it can say more than that it isn't one (see explainFailure)
-function Site:parsePage()
-    error(self.NAME .. " can't read its results")
 end
 
 -- whether the site answering with this status means it found nothing, as Calibre's content server's 404 does
@@ -137,10 +142,9 @@ end
 -- the books on the search's page of results, as search returns them, from its address (see searchUrl and parsePage)
 function Site:fetchResults(search)
     local url, url_err = self:searchUrl(search)
-    if not url then
-        if url_err then
-            return nil, url_err
-        end
+    if url_err then
+        return nil, url_err
+    elseif not url then
         return {}, nil, nil, 0
     end
 
@@ -172,11 +176,6 @@ function Site:fetchResults(search)
 
     self:logPage(search.page, #books, results, next_page, total)
     return books, nil, next_page, results
-end
-
--- the book's download link, then nil, nil and what the site lists its file as ({ md5, bytes }), or nil and why not
-function Site:findDownloadLink()
-    error(self.NAME .. " can't find download links")
 end
 
 -- the file at a download link it gave couldn't be downloaded, or wasn't the book, for sites that have others to give

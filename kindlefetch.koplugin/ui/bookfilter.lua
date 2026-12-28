@@ -1,6 +1,7 @@
 local Sites = require("api.sites")
 local Book = require("api.book")
 local MultiSearch = require("api.multisearch")
+local ListUtil = require("util.listutil")
 local StringUtil = require("util.stringutil")
 local T = require("ffi/util").template
 local _ = require("gettext")
@@ -9,41 +10,19 @@ local _ = require("gettext")
 local BookFilter = {}
 
 -- the value of a book that doesn't say, e.g. one without a language
-local UNKNOWN = ""
-local function unknown()
-    return { code = UNKNOWN, text = _("Unknown") }
-end
+local UNKNOWN = { code = "", text = _("Unknown") }
 
 -- where the site is among those offered, for listing them in that order
 local function siteRank(code)
-    local sources = MultiSearch.sources()
-    for i, source in ipairs(sources) do
-        if source == code then
-            return i
-        end
-    end
-    return #sources + 1
+    return ListUtil.indexOf(MultiSearch.sources(), code) or math.huge
 end
 
--- the values most of the books found have first, then by name, with Unknown last
+-- the values most of the books found have first, then by name
 local function byCount(a, b)
-    if (a.code == UNKNOWN) ~= (b.code == UNKNOWN) then
-        return b.code == UNKNOWN
-    end
     if a.count ~= b.count then
         return a.count > b.count
     end
     return a.text < b.text
-end
-
--- those listed first, then Unknown, for the values whose order is in their codes (see before)
-local function inOrder(first)
-    return function(a, b)
-        if (a.code == UNKNOWN) ~= (b.code == UNKNOWN) then
-            return b.code == UNKNOWN
-        end
-        return first(a.code, b.code)
-    end
 end
 
 -- the sizes the books are grouped by, each smaller than below, but for the last
@@ -56,22 +35,11 @@ local SIZES = {
 
 -- a name field's value as it's shown, each site's spelling of a name (e.g. "english") being one value, or Unknown
 local function named(text)
-    text = text and StringUtil.trim(text)
-    if not text or text == "" then
-        return unknown()
+    text = StringUtil.trim(text)
+    if text == "" then
+        return UNKNOWN
     end
     return { code = text:lower(), text = (text:gsub("^%l", string.upper)) }
-end
-
--- the languages a book says it's in, e.g. Internet Archive's "English, Latin". the comma in Library Genesis' "Greek,
--- Modern (1453-)", as in the others named by when they were spoken, is part of its name
-local function languagesOf(book)
-    local text = (book.language or ""):gsub(",(%s*[%a ]+%([^)]*%d[^)]*%))", "\1%1")
-    local languages = {}
-    for name in text:gmatch("[^,;/]+") do
-        table.insert(languages, (name:gsub("\1", ",")))
-    end
-    return languages
 end
 
 -- the year a book is from, whatever's with it, e.g. "2012 June", or nil: the latest of several, as "1813;2009" is an
@@ -87,14 +55,15 @@ local function yearOf(book)
     return latest
 end
 
--- each with its id, name, a book's values (one with several is shown where any is) and their order, where not byCount
+-- each with its id, name, a book's values (one with several is shown where any is) and their order, where not byCount,
+-- though Unknown is always last
 BookFilter.FILTERS = {
     {
         id = "site",
         name = _("Sites"),
         valuesOf = function(book)
             local site = Sites[book.source]
-            return { site and { code = book.source, text = site.NAME } or unknown() }
+            return { site and { code = book.source, text = site.NAME } or UNKNOWN }
         end,
         before = function(a, b)
             return siteRank(a.code) < siteRank(b.code)
@@ -103,21 +72,24 @@ BookFilter.FILTERS = {
     {
         id = "language",
         name = _("Languages"),
+        -- e.g. each of Internet Archive's "English, Latin", but not at the comma in Library Genesis' "Greek, Modern
+        -- (1453-)", which is part of its name, as in the others named by when they were spoken
         valuesOf = function(book)
+            local text = (book.language or ""):gsub(",(%s*[%a ]+%([^)]*%d[^)]*%))", "\1%1")
             local values = {}
-            for __, name in ipairs(languagesOf(book)) do
-                if StringUtil.trim(name) ~= "" then
-                    table.insert(values, named(name))
+            for name in text:gmatch("[^,;/]+") do
+                if name:find("%S") then
+                    table.insert(values, named((name:gsub("\1", ","))))
                 end
             end
-            return #values > 0 and values or { unknown() }
+            return #values > 0 and values or { UNKNOWN }
         end,
     },
     {
         id = "file_type",
         name = _("File types"),
         valuesOf = function(book)
-            return { book.file_type and { code = book.file_type:lower(), text = book.file_type:upper() } or unknown() }
+            return { book.file_type and { code = book.file_type:lower(), text = book.file_type:upper() } or UNKNOWN }
         end,
     },
     {
@@ -135,15 +107,15 @@ BookFilter.FILTERS = {
         valuesOf = function(book)
             local year = yearOf(book)
             if not year then
-                return { unknown() }
+                return { UNKNOWN }
             end
             local decade = tostring(year - year % 10)
             return { { code = decade, text = T(_("%1s"), decade) } }
         end,
         -- the latest first
-        before = inOrder(function(a, b)
-            return a > b
-        end),
+        before = function(a, b)
+            return a.code > b.code
+        end,
     },
     {
         id = "size",
@@ -152,7 +124,7 @@ BookFilter.FILTERS = {
         valuesOf = function(book)
             local size = Book.parseSize(book.file_size)
             if not size then
-                return { unknown() }
+                return { UNKNOWN }
             end
             for __, band in ipairs(SIZES) do
                 if not band.below or size < band.below then
@@ -161,9 +133,9 @@ BookFilter.FILTERS = {
             end
         end,
         -- the smallest first
-        before = inOrder(function(a, b)
-            return a < b
-        end),
+        before = function(a, b)
+            return a.code < b.code
+        end,
     },
     {
         id = "downloaded",
@@ -200,7 +172,13 @@ function BookFilter.values(books, filter, is_downloaded, is_counted)
         end
     end
     if not filter.fixed then
-        table.sort(values, filter.before or byCount)
+        local before = filter.before or byCount
+        table.sort(values, function(a, b)
+            if (a.code == UNKNOWN.code) ~= (b.code == UNKNOWN.code) then
+                return b.code == UNKNOWN.code
+            end
+            return before(a, b)
+        end)
     end
     return values
 end
@@ -235,22 +213,23 @@ function BookFilter.hiding(values, shown)
     return hidden
 end
 
+-- whether the book has a value for the filter that isn't one of those hidden
+local function hasShownValue(book, filter, hidden_values, is_downloaded)
+    for __, value in ipairs(filter.valuesOf(book, is_downloaded)) do
+        if not hidden_values[value.code] then
+            return true
+        end
+    end
+    return false
+end
+
 -- whether the book is shown, with what's hidden (see hiding): where it has a value that isn't for each filter, but for
 -- the one given as except
 function BookFilter.isShown(book, hidden, is_downloaded, except)
     for __, filter in ipairs(BookFilter.FILTERS) do
         local hidden_values = hidden[filter.id]
-        if hidden_values and filter ~= except then
-            local shown = false
-            for __, value in ipairs(filter.valuesOf(book, is_downloaded)) do
-                if not hidden_values[value.code] then
-                    shown = true
-                    break
-                end
-            end
-            if not shown then
-                return false
-            end
+        if hidden_values and filter ~= except and not hasShownValue(book, filter, hidden_values, is_downloaded) then
+            return false
         end
     end
     return true

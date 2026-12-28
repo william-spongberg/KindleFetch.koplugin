@@ -7,7 +7,7 @@ function VersionUtil.parseVersion(version_str)
     end
 
     local major, minor, patch = version_str:match("^(%d+)%.?(%d*)%.?(%d*)")
-    if not major or major == "" then
+    if not major then
         return nil
     end
 
@@ -24,14 +24,10 @@ function VersionUtil.compareVersions(v1, v2)
     if not v1 or not v2 then
         return nil
     end
-    if v1.major ~= v2.major then
-        return v1.major < v2.major and -1 or 1
-    end
-    if v1.minor ~= v2.minor then
-        return v1.minor < v2.minor and -1 or 1
-    end
-    if v1.patch ~= v2.patch then
-        return v1.patch < v2.patch and -1 or 1
+    for __, part in ipairs({ "major", "minor", "patch" }) do
+        if v1[part] ~= v2[part] then
+            return v1[part] < v2[part] and -1 or 1
+        end
     end
     return 0
 end

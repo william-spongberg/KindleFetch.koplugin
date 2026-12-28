@@ -24,8 +24,6 @@ local _ = require("gettext")
 -- what's known about Kindle Fetch, KOReader, the device and its connection, and what it logged, for whoever's helping
 local Diagnostics = {}
 
--- the file it's saved as (see save), in KOReader's folder, to copy over USB without it showing up among the books
-local REPORT_NAME = "kindlefetch-diagnostics.txt"
 -- a book's entry in Project Gutenberg's catalogue, and Internet Archive's search for one book, to test connecting
 local GUTENBERG_TEST_URL = "https://www.gutenberg.org/ebooks/1342.opds"
 local ARCHIVE_TEST_URL =
@@ -85,7 +83,7 @@ end
 function Diagnostics.report(tested)
     local lines = { Diagnostics.summary() }
     local function add(label, value)
-        table.insert(lines, label .. ": " .. tostring(value))
+        table.insert(lines, label .. ": " .. value)
     end
     local function list(values)
         return #values > 0 and table.concat(values, ", ") or "none"
@@ -138,25 +136,23 @@ function Diagnostics.report(tested)
     add("Update checks", onOff(KindleFetchSettings:getCheckForUpdates()))
 
     if tested then
-        table.insert(lines, "")
-        table.insert(lines, "Connection test:")
+        table.insert(lines, "\nConnection test:")
         for __, result in ipairs(tested) do
             table.insert(lines, "  " .. result)
         end
     end
 
-    table.insert(lines, "")
-    table.insert(lines, "Recent log, with what was searched for and downloaded lately:")
+    table.insert(lines, "\nRecent log, with what was searched for and downloaded lately:")
     for __, line in ipairs(Diagnostics.recentLog()) do
         table.insert(lines, line)
     end
     return table.concat(lines, "\n")
 end
 
--- save the report's text to a file (see REPORT_NAME), saying where
+-- save the report's text to a file, saying where: KOReader's folder, to copy over USB without it being among the books
 function Diagnostics.save(text)
     -- (from the top, as e-readers have it as "." otherwise)
-    local path = DataStorage:getFullDataDir() .. "/" .. REPORT_NAME
+    local path = DataStorage:getFullDataDir() .. "/kindlefetch-diagnostics.txt"
     local ok, err = FileUtil.writeFile(path, text)
     if not ok then
         LogUtil.warn("could not save the diagnostics to", path, "as", err)
@@ -230,8 +226,7 @@ local function sitesToTest()
     end
     -- and each library's catalogue, said by the library's name rather than its address
     for __, library in ipairs(KindleFetchSettings:getLibraries()) do
-        add(library.url, library.name)
-        sites[#sites].library = true
+        table.insert(sites, { url = library.url, name = library.name, library = true })
     end
     return sites
 end
@@ -239,7 +234,7 @@ end
 -- how asking the site went, as a line of the report: whatever it answered with, it can be connected to; another says
 -- something else answered for it (see UrlApi.isAnotherSites)
 local function result(site, body, err, status, final_url, another)
-    local http = status and string.format(" (HTTP %s)", tostring(status)) or ""
+    local http = status and " (HTTP " .. status .. ")" or ""
     if another then
         local other = final_url and LogUtil.site(final_url) or site.name
         local instead = other ~= site.name and "it was redirected to " .. other or "another page came instead"

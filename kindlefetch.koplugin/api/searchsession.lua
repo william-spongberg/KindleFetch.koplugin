@@ -62,22 +62,16 @@ function SearchSession:hasMore()
     return next(self:pagesToLoad()) ~= nil
 end
 
--- a book's title, authors and file type, for looking through the books and Go to letter (which exited on no text)
-local function bookText(book)
+-- the book's text in the results, for looking through them and Go to letter (which exited on no text): its title,
+-- authors and file type, with the site it was found on, where several were searched
+function SearchSession:bookItemText(book)
+    local site = self.several_sites and Sites[book.source]
     return StringUtil.joinDetails(
         book.display_title or book.title,
         book.authors,
-        book.file_type and book.file_type:upper()
+        book.file_type and book.file_type:upper(),
+        site and site.NAME
     )
-end
-
--- the book's text in the results (see bookText), with the site it was found on, where several were searched
-function SearchSession:bookItemText(book)
-    local text = bookText(book)
-    if self.several_sites and Sites[book.source] then
-        text = StringUtil.joinDetails(text, Sites[book.source].NAME)
-    end
-    return text
 end
 
 -- whether it's downloaded already, to the settings' folder or another chosen since KOReader opened, remembered until
@@ -86,7 +80,6 @@ function SearchSession:isDownloaded(book)
     if self.downloaded[book.id] == nil then
         self.downloaded[book.id] = Downloader:downloadedTo(book.id) ~= nil
             or FileUtil.isValidFile(Book.path(book, KindleFetchSettings:getDownloadDir()))
-            or false
     end
     return self.downloaded[book.id]
 end
@@ -120,9 +113,8 @@ end
 -- how many of the books found are shown (see isShown), from the from'th on, where given
 function SearchSession:countShown(from)
     local count = 0
-    local books = self.books or {}
-    for i = from or 1, #books do
-        if self:isShown(books[i]) then
+    for i = from or 1, #self.books do
+        if self:isShown(self.books[i]) then
             count = count + 1
         end
     end

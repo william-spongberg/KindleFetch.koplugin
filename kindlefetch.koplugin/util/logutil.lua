@@ -20,9 +20,6 @@ end
 
 -- what's to be logged with what's hidden replaced, in its text only, not the tables KOReader's logger writes out itself
 local function masked(...)
-    if next(hidden) == nil then
-        return ...
-    end
     local values = { n = select("#", ...), ... }
     for i = 1, values.n do
         if type(values[i]) == "string" then
@@ -34,7 +31,8 @@ local function masked(...)
     return unpack(values, 1, values.n)
 end
 
-local function remember(level, ...)
+-- log with one of KOReader's logger's functions, by name, and keep it as level for the diagnostics (see recent)
+local function log(name, level, ...)
     local parts = { os.date("%H:%M:%S", os.time()), level }
     for i = 1, select("#", ...) do
         table.insert(parts, tostring((select(i, ...))))
@@ -43,30 +41,24 @@ local function remember(level, ...)
     if #recent > RECENT_LINES then
         table.remove(recent, 1)
     end
+    logger[name]("KindleFetch:", ...)
 end
 
 function LogUtil.err(...)
-    remember("ERROR", masked(...))
-    logger.err("KindleFetch:", masked(...))
+    log("err", "ERROR", masked(...))
 end
 
 function LogUtil.warn(...)
-    remember("WARN", masked(...))
-    logger.warn("KindleFetch:", masked(...))
+    log("warn", "WARN", masked(...))
 end
 
 function LogUtil.info(...)
-    remember("INFO", masked(...))
-    logger.info("KindleFetch:", masked(...))
+    log("info", "INFO", masked(...))
 end
 
--- the last lines logged at info or above this session, oldest first, each with when it was logged
+-- the last lines logged at info or above this session, oldest first, each with when it was logged (not to be changed)
 function LogUtil.recent()
-    local lines = {}
-    for i, line in ipairs(recent) do
-        lines[i] = line
-    end
-    return lines
+    return recent
 end
 
 function LogUtil.debug(...)

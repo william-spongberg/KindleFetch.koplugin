@@ -36,21 +36,19 @@ local unavailable = {}
 local refused = {}
 local REFUSED_FOR = 10 * 60
 
+-- the covers' paths, by their books' ids
 local persistent_cache = KindleFetchCache:new {
     filename = "kindlefetch_covercache.lua",
-    expiry = nil, -- no expiry
     max_entries = 500, -- each cover image around 40KB, so around 20MB
-    makeKey = function(id)
-        return id
-    end,
     -- remove a cover's file once newer covers push it out, or it would be left behind for good
     onEvict = function(_, path)
         FileUtil.removeFile(path)
     end,
 }
 
-local function ensureCacheDir()
-    lfs.mkdir(CACHE_DIR)
+-- the names of the files in the covers' folder, if there is one
+local function cachedFiles()
+    return FileUtil.isValidDirectory(CACHE_DIR) and FileUtil.listDir(CACHE_DIR) or {}
 end
 
 -- remove covers older versions forgot without removing their files, once per session, as only an update leaves more
@@ -60,22 +58,17 @@ local function removeOrphans()
         return
     end
     orphans_removed = true
-    if lfs.attributes(CACHE_DIR, "mode") ~= "directory" then
-        return
-    end
 
-    local orphans = {}
-    for _, file in ipairs(FileUtil.listDir(CACHE_DIR) or {}) do
+    local removed = 0
+    for _, file in ipairs(cachedFiles()) do
         local id = file:match("^(.+)%.jpg$")
         if id and not downloading[id] and not persistent_cache:get(id) then
-            table.insert(orphans, file)
+            FileUtil.removeFile(CACHE_DIR .. file)
+            removed = removed + 1
         end
     end
-    for _, file in ipairs(orphans) do
-        FileUtil.removeFile(CACHE_DIR .. file)
-    end
-    if #orphans > 0 then
-        LogUtil.info("removed", #orphans, "covers that were no longer in the cache")
+    if removed > 0 then
+        LogUtil.info("removed", removed, "covers that were no longer in the cache")
     end
 end
 
@@ -95,8 +88,9 @@ local function isImage(id, path)
     return false
 end
 
+-- where a cover is kept, making the folder it's in, if need be
 function CoverCache:getPath(id)
-    ensureCacheDir()
+    lfs.mkdir(CACHE_DIR)
     return CACHE_DIR .. id .. ".jpg"
 end
 
@@ -135,10 +129,8 @@ function CoverCache:clear()
     downloading = {}
     unavailable = {}
     refused = {}
-    if lfs.attributes(CACHE_DIR, "mode") == "directory" then
-        for _, file in ipairs(FileUtil.listDir(CACHE_DIR) or {}) do
-            FileUtil.removeFile(CACHE_DIR .. file)
-        end
+    for _, file in ipairs(cachedFiles()) do
+        FileUtil.removeFile(CACHE_DIR .. file)
     end
 end
 
@@ -154,25 +146,19 @@ function CoverCache:isComing(book)
 end
 
 function CoverCache:get(id)
-    -- check persistent cache first
-    local cached_path = persistent_cache:get(id)
-    if cached_path and FileUtil.isValidFile(cached_path) then
-        return cached_path
+    local path = persistent_cache:get(id)
+    if not path or FileUtil.isValidFile(path) then
+        return path
     end
-    -- if cache says exists but file is gone, invalidate
-    if cached_path then
-        persistent_cache:delete(id)
-        persistent_cache:save()
-    end
+    -- its file is gone, so forget it
+    persistent_cache:delete(id)
+    persistent_cache:save()
     return nil
 end
 
 function CoverCache:download(id, url)
-    ensureCacheDir()
     local path = self:getPath(id)
-
-    local success = CurlUtil.download(url, path, COVER_MAX_TIME)
-    if success and isImage(id, path) then
+    if CurlUtil.download(url, path, COVER_MAX_TIME) and isImage(id, path) then
         persistent_cache:set(path, id)
         return path
     end
@@ -180,122 +166,86 @@ function CoverCache:download(id, url)
     return nil
 end
 
--- the paths that have downloaded, going by curl's results so far and its exit code once it has one
-local function downloadedPaths(results, filepaths, exit_code)
-    local downloaded = {}
-    for _, path in ipairs(filepaths) do
-        if CurlUtil.isTransferComplete(results, path, exit_code) then
-            table.insert(downloaded, path)
-        end
-    end
-    return downloaded
-end
-
--- wait for curl's downloads, calling on_progress with the paths downloaded so far, then on_done with those that did and
--- curl's exit code, then the HTTP status of each where known
-local function pollDownloads(process, config_file, filepaths, on_progress, on_done)
-    local results_file = CurlUtil.getResultsFile(config_file)
-    local exit_code, running = process:poll()
-    if running then
-        local results = CurlUtil.getTransferResults(results_file)
-        on_progress(downloadedPaths(results, filepaths))
-        -- once something goes wrong, as having none of them (see Guard)
-        Guard.scheduleIn(POLL_INTERVAL, "checking on covers' downloads", function()
-            pollDownloads(process, config_file, filepaths, on_progress, on_done)
-        end, function()
-            on_done({})
-        end)
-        return
-    end
-
-    local results, statuses = CurlUtil.getTransferResults(results_file)
-    FileUtil.removeFile(config_file)
-    FileUtil.removeFile(results_file)
-    -- where it was KOReader's own process that downloaded them, rather than curl
-    process:collect()
-
-    -- keep the covers that downloaded, removing any partial files left by ones that failed
-    local downloaded = downloadedPaths(results, filepaths, exit_code)
-    local kept = {}
-    for _, path in ipairs(downloaded) do
-        kept[path] = true
-    end
-    for _, path in ipairs(filepaths) do
-        if not kept[path] then
-            FileUtil.removeFile(path)
-        end
-    end
-    if #downloaded < #filepaths then
-        LogUtil.warn(
-            string.format(
-                "%d of %d covers didn't download: curl exit code %s (%s)",
-                #filepaths - #downloaded,
-                #filepaths,
-                tostring(exit_code),
-                CurlUtil.getErrorMeaning(exit_code)
-            )
-        )
-    end
-
-    on_done(downloaded, exit_code, statuses)
-end
-
--- with curl, or KOReader's own HTTP where it can't (see HttpUtil.transport), as a Kobo may have no curl at all (#63)
--- (instead: the transport to use once curl has failed)
-local function startDownloads(download_urls, filepaths, parallel_jobs, on_progress, on_done, instead)
-    local batch = Request.batch(download_urls)
+-- download the covers at urls to paths in the background, calling on_progress with the paths downloaded so far, then
+-- on_done with those that did and the HTTP status of each where known: with curl, or KOReader's own HTTP where it can't
+-- (see HttpUtil.transport), as a Kobo may have no curl at all (#63), or once curl has failed (instead: that transport)
+local function startDownloads(urls, paths, parallel_jobs, on_progress, on_done, instead)
+    local batch = Request.batch(urls)
     local transport = instead or HttpUtil.transport(batch)
-    local pid, exit_file, config_file, err = transport.startDownloadMany(download_urls, filepaths, {
+    local pid, exit_file, config_file, err = transport.startDownloadMany(urls, paths, {
         parallel_jobs = parallel_jobs,
         connect_timeout = 15,
         stall_time = COVER_STALL_TIME,
         max_time = COVER_MAX_TIME,
     })
     if not pid then
-        LogUtil.warn("could not start curl to download", #download_urls, "covers:", err)
+        LogUtil.warn("could not start curl to download", #urls, "covers:", err)
         on_done({})
         return
     end
 
     local process = BackgroundProcess.new(pid, exit_file)
-    Guard.scheduleIn(POLL_INTERVAL, "checking on covers' downloads", function()
-        pollDownloads(process, config_file, filepaths, on_progress, function(downloaded, exit_code, statuses)
-            local other = not instead and #downloaded == 0 and HttpUtil.transportInstead(batch, exit_code)
-            if other then
-                startDownloads(download_urls, filepaths, parallel_jobs, on_progress, on_done, other)
-                return
-            end
-            on_done(downloaded, statuses)
+    local results_file = CurlUtil.getResultsFile(config_file)
+    local check
+    local function checkLater()
+        -- once something goes wrong, as having none of them (see Guard)
+        Guard.scheduleIn(POLL_INTERVAL, "checking on covers' downloads", check, function()
+            on_done({})
         end)
-    end, function()
-        on_done({})
-    end)
-end
-
--- the covers' urls and paths split up by library (see LibrarySites.groupOf), as curl is given one login per download
-local function bySite(download_urls, filepaths)
-    local groups, by_site = {}, {}
-    for i, url in ipairs(download_urls) do
-        local site = LibrarySites.groupOf(url) or ""
-        if not by_site[site] then
-            by_site[site] = { site = site, urls = {}, paths = {} }
-            table.insert(groups, by_site[site])
-        end
-        table.insert(by_site[site].urls, url)
-        table.insert(by_site[site].paths, filepaths[i])
     end
-    return groups
+    function check()
+        local exit_code, running = process:poll()
+        local results, statuses = CurlUtil.getTransferResults(results_file)
+        local downloaded, missing = {}, {}
+        for _, path in ipairs(paths) do
+            local has_downloaded = CurlUtil.isTransferComplete(results, path, exit_code)
+            table.insert(has_downloaded and downloaded or missing, path)
+        end
+        if running then
+            on_progress(downloaded)
+            checkLater()
+            return
+        end
+
+        FileUtil.removeFile(config_file)
+        FileUtil.removeFile(results_file)
+        -- where it was KOReader's own process that downloaded them, rather than curl
+        process:collect()
+        if #missing > 0 then
+            LogUtil.warn(
+                string.format(
+                    "%d of %d covers didn't download: curl exit code %s (%s)",
+                    #missing,
+                    #paths,
+                    tostring(exit_code),
+                    CurlUtil.getErrorMeaning(exit_code)
+                )
+            )
+            -- (which can have been partly downloaded)
+            for _, path in ipairs(missing) do
+                FileUtil.removeFile(path)
+            end
+        end
+
+        local other = not instead and #downloaded == 0 and HttpUtil.transportInstead(batch, exit_code)
+        if other then
+            startDownloads(urls, paths, parallel_jobs, on_progress, on_done, other)
+            return
+        end
+        on_done(downloaded, statuses)
+    end
+    checkLater()
 end
 
 -- whether a library has turned its login down lately, going by the url of a cover on its site
 local function isRefused(url)
-    local at = refused[LibrarySites.groupOf(url) or ""]
+    local at = refused[LibrarySites.groupOf(url)]
     return at ~= nil and math.abs(os.time() - at) < REFUSED_FOR
 end
 
--- download a group of covers (see bySite), the first alone where it takes a login, which may have stopped working since
-local function startGroup(group, parallel_jobs, on_progress, on_done)
-    local urls, paths = group.urls, group.paths
+-- download the covers of one library, or of none (see LibrarySites.groupOf), the first alone where it takes a login,
+-- which may have stopped working since
+local function startGroup(urls, paths, parallel_jobs, on_progress, on_done)
     if not LibrarySites.loginFor(urls[1]) then
         startDownloads(urls, paths, parallel_jobs, on_progress, on_done)
         return
@@ -304,9 +254,11 @@ local function startGroup(group, parallel_jobs, on_progress, on_done)
         on_done({})
         return
     end
+    -- (as it's logged in to now, which can be changed while waiting for its answer)
+    local group = LibrarySites.groupOf(urls[1])
     startDownloads({ urls[1] }, { paths[1] }, parallel_jobs, on_progress, function(first, statuses)
         if statuses and statuses[paths[1]] == UNAUTHORIZED then
-            refused[group.site] = os.time()
+            refused[group] = os.time()
         end
         if #urls == 1 or isRefused(urls[1]) then
             on_done(first)
@@ -322,66 +274,65 @@ end
 
 -- download missing covers in the background, shown as they arrive, then on_done(count), or return false if none are
 function CoverCache:downloadMultiple(books, parallel_jobs, on_done)
-    ensureCacheDir()
     removeOrphans()
-    on_done = on_done or function() end
 
-    local download_urls = {}
-    local filepaths = {}
-    local ids = {}
-
+    -- the missing covers' urls and paths, those of each library (see LibrarySites.groupOf) apart from the rest, as curl
+    -- is given one login per download
+    local groups, group_of = {}, {}
+    local id_of = {}
     for _, book in ipairs(books) do
         if book.id and book.image_url and not self:get(book.id) and not downloading[book.id] then
-            table.insert(download_urls, book.image_url)
-            table.insert(filepaths, self:getPath(book.id))
-            table.insert(ids, book.id)
+            local site = LibrarySites.groupOf(book.image_url) or ""
+            if not group_of[site] then
+                group_of[site] = { urls = {}, paths = {} }
+                table.insert(groups, group_of[site])
+            end
+            local path = self:getPath(book.id)
+            table.insert(group_of[site].urls, book.image_url)
+            table.insert(group_of[site].paths, path)
+            id_of[path] = book.id
             downloading[book.id] = true
             unavailable[book.id] = nil
         end
     end
-
-    if #ids == 0 then
+    if #groups == 0 then
         return false
-    end
-
-    local id_of = {}
-    for i, path in ipairs(filepaths) do
-        id_of[path] = ids[i]
     end
 
     -- the covers that have arrived (false if not images), put in the cache in memory until they've all finished
     local kept = {}
     local count = 0
+    -- keep those at paths, returning whether any are new
     local function keep(paths)
-        local added = 0
+        local count_before = count
         for _, path in ipairs(paths) do
-            if id_of[path] and kept[path] == nil then
-                kept[path] = isImage(id_of[path], path)
+            if kept[path] == nil then
+                local id = id_of[path]
+                kept[path] = isImage(id, path)
                 if kept[path] then
-                    downloading[id_of[path]] = nil
-                    persistent_cache:put(path, id_of[path])
-                    added = added + 1
+                    downloading[id] = nil
+                    persistent_cache:put(path, id)
+                    count = count + 1
                 end
             end
         end
-        count = count + added
-        return added
+        return count > count_before
     end
 
     -- show the covers that have arrived while others are still coming
     local polls_since_shown = PROGRESS_POLLS
-    local function onProgress(downloaded_paths)
+    local function onProgress(paths)
         polls_since_shown = polls_since_shown + 1
-        if polls_since_shown >= PROGRESS_POLLS and keep(downloaded_paths) > 0 then
+        if polls_since_shown >= PROGRESS_POLLS and keep(paths) then
             polls_since_shown = 0
             UIManager:broadcastEvent(Event:new("KindleFetchCoversDownloaded"))
         end
     end
 
-    local function finish(downloaded_paths)
-        keep(downloaded_paths)
-        for i, id in ipairs(ids) do
-            if not kept[filepaths[i]] then
+    local function finish(paths)
+        keep(paths)
+        for path, id in pairs(id_of) do
+            if not kept[path] then
                 downloading[id] = nil
                 unavailable[id] = true
             end
@@ -393,15 +344,16 @@ function CoverCache:downloadMultiple(books, parallel_jobs, on_done)
 
         -- even when none downloaded, as their placeholders then need removing
         UIManager:broadcastEvent(Event:new("KindleFetchCoversDownloaded"))
-        on_done(count)
+        if on_done then
+            on_done(count)
+        end
     end
 
-    -- the covers on each library's site apart from the rest (see bySite), finishing once they all have
-    local groups = bySite(download_urls, filepaths)
+    -- finishing once every group has
     local remaining, downloaded = #groups, {}
-    for __, group in ipairs(groups) do
-        startGroup(group, parallel_jobs, onProgress, function(paths)
-            for __, path in ipairs(paths) do
+    for _, group in ipairs(groups) do
+        startGroup(group.urls, group.paths, parallel_jobs, onProgress, function(paths)
+            for _, path in ipairs(paths) do
                 table.insert(downloaded, path)
             end
             remaining = remaining - 1

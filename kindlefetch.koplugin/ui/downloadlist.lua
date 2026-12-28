@@ -43,7 +43,7 @@ end
 
 -- whether it's open, and so says itself how each download goes
 function DownloadList.isOpen()
-    return open_dialog ~= nil and UIManager:isWidgetShown(open_dialog)
+    return UIManager:isWidgetShown(open_dialog)
 end
 
 -- the books there are now, those downloading first, and what each is by its id: downloading, else how it last went
@@ -64,7 +64,7 @@ function DownloadList:listBooks()
     local books, listed = {}, {}
     local function add(book)
         -- (as a book can be downloaded to several places)
-        local key = book.filepath and not book.widget and book.filepath or book.id
+        local key = not book.widget and book.filepath or book.id
         if not listed[key] then
             listed[key] = true
             table.insert(books, book)
@@ -91,14 +91,16 @@ end
 
 -- a book's title, then how far along it is, or what it's doing when that isn't known, or it isn't getting further
 function DownloadList:textOf(book)
-    local progress = book.err == Errors.SEVERAL_BOOKS and _("Choose which")
-        or book.failed and _("Failed")
-        or _("Downloaded")
+    local progress
     if book.widget then
         -- (which starts with how the last mirror tried went, on a line of its own)
         local status = book.widget.status_text:match("[^\n]*$")
         -- (after a mark that keeps what follows left to right, in Arabic and such)
         progress = status:match("^[\128-\255]*(%d+%%)") or status
+    elseif book.failed then
+        progress = book.err == Errors.SEVERAL_BOOKS and _("Choose which") or _("Failed")
+    else
+        progress = _("Downloaded")
     end
     local longest = 0
     -- (other than Chinese and such, which can go on to the next line anywhere)
@@ -107,8 +109,9 @@ function DownloadList:textOf(book)
     end
     local room = MAX_WIDTH - #progress - math.max(0, math.min(longest, MAX_WIDTH / 2) - LONG_WORD)
     -- and which it is of those with the same title, as when it's downloaded as an EPUB and a PDF
+    local file_type = typeOf(book)
     for __, other in ipairs(self.books) do
-        local file_type, others_type = typeOf(book), typeOf(other)
+        local others_type = typeOf(other)
         if other.title == book.title and file_type ~= others_type and file_type ~= "" and others_type ~= "" then
             progress = file_type:upper() .. " · " .. progress
             break

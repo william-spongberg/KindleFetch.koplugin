@@ -28,7 +28,7 @@ function LibrarySites.addBeside(url, login)
         end
     end
     local library = { path = pathOf(url) }
-    if type(login) == "table" and StringUtil.assertValidString(login.username) then
+    if login and StringUtil.assertValidString(login.username) then
         LogUtil.hide(login.password)
         library.login = { username = login.username, password = login.password or "" }
     end
@@ -39,10 +39,7 @@ end
 
 -- add the library at url as addBeside does, but in place of others on its site, e.g. while it's looked for there
 function LibrarySites.add(url, login)
-    local site = StringUtil.siteOf(url)
-    if site then
-        sites[site] = nil
-    end
+    sites[StringUtil.siteOf(url) or ""] = nil
     return LibrarySites.addBeside(url, login)
 end
 
@@ -53,8 +50,7 @@ end
 
 -- whether url is on the site of one of the libraries added
 function LibrarySites.isLibrary(url)
-    local site = StringUtil.siteOf(url)
-    return site ~= nil and sites[site] ~= nil
+    return sites[StringUtil.siteOf(url) or ""] ~= nil
 end
 
 -- how many folders two paths on a site start with the same
@@ -72,14 +68,12 @@ end
 
 -- the login of the library on url's site that's nearest it, not always above it: Calibre's files are at /get, not /opds
 function LibrarySites.loginFor(url)
-    local site = StringUtil.siteOf(url)
-    local nearest, most_shared
-    for __, library in ipairs(site and sites[site] or {}) do
+    local nearest, most_shared = nil, -1
+    for __, library in ipairs(sites[StringUtil.siteOf(url) or ""] or {}) do
         local shared = sharedFolders(library.path, pathOf(url))
         -- where several are as near, one with a login, then the least deep
         if
-            not nearest
-            or shared > most_shared
+            shared > most_shared
             or shared == most_shared and library.login and (not nearest.login or #library.path < #nearest.path)
         then
             nearest, most_shared = library, shared

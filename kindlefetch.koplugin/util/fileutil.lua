@@ -12,13 +12,9 @@ FileUtil.MIN_ROOM = 64 * 1024
 -- why a folder can't be saved in when there's no room for even that
 FileUtil.FULL = _("it's full")
 
--- return the size in bytes of the file at path, or 0 if it doesn't exist / can't be opened yet
+-- the size in bytes of the file at path, or 0 if it doesn't exist / can't be opened yet
 function FileUtil.getSize(path)
-    if not StringUtil.assertValidString(path) then
-        return 0
-    end
-
-    local f = io.open(path, "rb")
+    local f = StringUtil.assertValidString(path) and io.open(path, "rb")
     if not f then
         return 0
     end
@@ -27,28 +23,22 @@ function FileUtil.getSize(path)
     return size or 0
 end
 
--- read a small text file and returns its trimmed contents, or nil if the file doesn't exist yet
+-- the trimmed contents of a small text file, or nil if it doesn't exist yet
 function FileUtil.readFile(path)
-    if not StringUtil.assertValidString(path) then
-        return nil
-    end
-
-    local f = io.open(path, "r")
+    local f = StringUtil.assertValidString(path) and io.open(path, "r")
     if not f then
         return nil
     end
     local content = f:read("*a")
     f:close()
-    return content and StringUtil.trim(content) or nil
+    return content and StringUtil.trim(content)
 end
 
 -- write content to a small text file: true, or nil and why not (when storage is full, it may only be said on closing)
 function FileUtil.writeFile(path, content)
     if not StringUtil.assertValidString(path) then
         return nil, _("no file to write to")
-    end
-
-    if content == nil then
+    elseif content == nil then
         return nil, _("nothing to write")
     end
 
@@ -65,54 +55,43 @@ function FileUtil.writeFile(path, content)
     return true
 end
 
--- remove a file at the given path
+-- remove the file at path, if there is one
 function FileUtil.removeFile(path)
-    if not StringUtil.assertValidString(path) then
-        return
-    end
-
-    if path then
+    if StringUtil.assertValidString(path) then
         os.remove(path)
     end
 end
 
--- check whether file exists
+-- whether there's a file at path
 function FileUtil.isValidFile(path)
-    if not StringUtil.assertValidString(path) then
-        return
-    end
+    return StringUtil.assertValidString(path) and lfs.attributes(path, "mode") == "file"
+end
 
-    return lfs.attributes(path, "mode") == "file"
+-- whether there's a folder at path
+function FileUtil.isValidDirectory(path)
+    return StringUtil.assertValidString(path) and lfs.attributes(path, "mode") == "directory"
+end
+
+-- the folder the file at path is in, without the / after it, unless that's all it is
+function FileUtil.folderOf(path)
+    local folder = path:match("^(.*)/[^/]*$")
+    return folder ~= "" and folder or "/"
 end
 
 -- path with the first number after its name that no file has, from 2, e.g. "Dune (2).epub"
 function FileUtil.unusedPath(path)
     local name, extension = path:match("^(.*[^/])(%.[^./]+)$")
-    name, extension = name or path, extension or ""
-    local number = 1
-    local unused
-    repeat
-        number = number + 1
-        unused = string.format("%s (%d)%s", name, number, extension)
-    until not lfs.attributes(unused, "mode")
-    return unused
-end
-
--- check whether folder exists
-function FileUtil.isValidDirectory(path)
-    if not StringUtil.assertValidString(path) then
-        return
+    for number = 2, math.huge do
+        local unused = string.format("%s (%d)%s", name or path, number, extension or "")
+        if not lfs.attributes(unused, "mode") then
+            return unused
+        end
     end
-
-    return lfs.attributes(path, "mode") == "directory"
 end
 
 -- remove a folder and all in it, without following links out of it: true (also if there's none), or nil and why not
 function FileUtil.removeDir(path)
-    if not StringUtil.assertValidString(path) then
-        return nil, _("no folder to remove")
-    end
-    if lfs.attributes(path, "mode") ~= "directory" then
+    if not FileUtil.isValidDirectory(path) then
         return true
     end
     local names, err = FileUtil.listDir(path)
@@ -121,12 +100,8 @@ function FileUtil.removeDir(path)
     end
     for __, name in ipairs(names) do
         local child = path .. "/" .. name
-        local ok, child_err
-        if lfs.symlinkattributes(child, "mode") == "directory" then
-            ok, child_err = FileUtil.removeDir(child)
-        else
-            ok, child_err = os.remove(child)
-        end
+        local remove = lfs.symlinkattributes(child, "mode") == "directory" and FileUtil.removeDir or os.remove
+        local ok, child_err = remove(child)
         if not ok then
             return nil, child_err
         end

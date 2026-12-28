@@ -66,17 +66,8 @@ end
 -- apart from books
 local RECORDING_ICON = "eNq1lUtsXFcZx3/n3HMfc+dhz9gZ221tx00ndjMp"
 
--- whether Project Gutenberg has books in any of the file types, which it doesn't for most (e.g. PDF)
-function GutenbergSearch.hasFileTypes(file_types)
-    for __, file_type in ipairs(file_types) do
-        if FILES[file_type] then
-            return true
-        end
-    end
-    return false
-end
-
--- the first file type chosen that Project Gutenberg has, which its books are taken to be in, as nearly all are
+-- the first file type chosen that Project Gutenberg has, which its books are taken to be in, as nearly all are, or nil,
+-- as it doesn't have most (e.g. PDF)
 local function preferredFileType(file_types)
     for __, file_type in ipairs(file_types) do
         if FILES[file_type] then
@@ -107,15 +98,15 @@ function GutenbergSearch.buildUrl(query, page, languages)
     if #languages == 1 then
         search = search .. " l." .. (LanguageCodes.SAID_AS[languages[1]] or languages[1])
     end
-    local params = { "query=" .. util.urlEncode(search) }
+    local url = SITE .. "/ebooks/search.opds/?query=" .. util.urlEncode(search)
     if page > 1 then
-        table.insert(params, "start_index=" .. (page - 1) * RESULTS_PER_PAGE + 1)
+        url = url .. "&start_index=" .. (page - 1) * RESULTS_PER_PAGE + 1
     end
-    return SITE .. "/ebooks/search.opds/?" .. table.concat(params, "&")
+    return url
 end
 
 local function text(value)
-    return value and StringUtil.trim(StringUtil.convertHtmlToText(value)) or ""
+    return StringUtil.trim(StringUtil.convertHtmlToText(value))
 end
 
 -- a book's authors, or "" where it only says how many times it's been downloaded there, as it does for one without any
@@ -139,14 +130,15 @@ function GutenbergSearch.parseResults(body, languages, file_types)
     for entry in body:gmatch("<entry>(.-)</entry>") do
         local id = tonumber(entry:match("<id>https?://www%.gutenberg%.org/ebooks/(%d+)%.opds</id>"))
         local title = text(entry:match("<title>(.-)</title>"))
-        -- (but for what leads to authors or subjects, or says there are no books)
-        if not (id and title ~= "") and not entry:find("<id>https?://www%.gutenberg%.org/ebooks[%./]%a") then
-            unread = unread + 1
-        end
-        if id and title ~= "" and not entry:find(RECORDING_ICON, 1, true) then
+        if not id or title == "" then
+            -- (but for what leads to authors or subjects, or says there are no books)
+            if not entry:find("<id>https?://www%.gutenberg%.org/ebooks[%./]%a") then
+                unread = unread + 1
+            end
+        elseif not entry:find(RECORDING_ICON, 1, true) then
             results = results + 1
             local language, name = titleLanguage(title)
-            if (any_language or wanted[language.code]) and file_type then
+            if any_language or wanted[language.code] then
                 -- (named after its id where there's nothing in its title to name its file after)
                 local book_id = SOURCE .. "_" .. id
                 table.insert(
@@ -173,7 +165,7 @@ end
 
 -- the search's address, or nil and why not where none of the file types chosen are Project Gutenberg's
 function GutenbergSearch:searchUrl(search)
-    if not GutenbergSearch.hasFileTypes(search.file_types) then
+    if not preferredFileType(search.file_types) then
         LogUtil.warn(self.NAME, "has none of the file types chosen")
         return nil, Errors.NO_FILE_TYPES
     end
@@ -187,7 +179,7 @@ function GutenbergSearch:parsePage(body, __, search)
 end
 
 -- the address and size of the best of a book's files in file_type (see FILES), from its catalogue entry, or nil
-function GutenbergSearch.findFile(body, file_type, id)
+local function findFile(body, file_type, id)
     local files = {}
     for link in body:gmatch("<link [^>]*>") do
         if link:find('rel="http://opds%-spec%.org/acquisition"') then
@@ -227,13 +219,13 @@ function GutenbergSearch:findDownloadLink(book)
         return nil, Errors.AUDIOBOOK
     end
     local file_type = book.file_type
-    local url, bytes = GutenbergSearch.findFile(body, file_type, book.gutenberg_id)
+    local url, bytes = findFile(body, file_type, book.gutenberg_id)
     if url then
         return url, nil, nil, { bytes = bytes }
     end
     LogUtil.warn(self.NAME, "lists no", file_type, "file for", book.gutenberg_id)
     for __, other in ipairs(KindleFetchSettings:getPreferredFileTypes()) do
-        if GutenbergSearch.findFile(body, other, book.gutenberg_id) then
+        if findFile(body, other, book.gutenberg_id) then
             -- which it's in from now on, so that trying again shows what it would be saved as
             book.file_type = other
             return nil,

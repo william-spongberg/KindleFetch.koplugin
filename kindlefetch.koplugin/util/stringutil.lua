@@ -4,10 +4,12 @@ local _ = require("gettext")
 local StringUtil = {}
 
 function StringUtil.assertValidString(text)
-    if type(text) ~= "string" or text == "" then
-        return false
-    end
-    return true
+    return type(text) == "string" and text ~= ""
+end
+
+-- text, or "" for what isn't any
+local function orEmpty(text)
+    return type(text) == "string" and text or ""
 end
 
 -- those of the given parts that are text (rather than nil or empty), joined with " · ", as a book's details are shown
@@ -32,11 +34,7 @@ function StringUtil.plural(singular, plural, n)
 end
 
 function StringUtil.trim(text)
-    if not StringUtil.assertValidString(text) then
-        return ""
-    end
-    -- remove spaces at start and end
-    return text:gsub("^%s+", ""):gsub("%s+$", "")
+    return orEmpty(text):gsub("^%s+", ""):gsub("%s+$", "")
 end
 
 -- the title (empty in "by Bram Stoker") and author in e.g. "Dracula by Bram Stoker", at the last "by", or nil
@@ -45,24 +43,15 @@ function StringUtil.titleAndAuthor(text)
 end
 
 function StringUtil.collapseWhitespace(text)
-    if not StringUtil.assertValidString(text) then
-        return ""
-    end
-    return text:gsub("%s+", " ")
+    return orEmpty(text):gsub("%s+", " ")
 end
 
 function StringUtil.collapseDots(text)
-    if not StringUtil.assertValidString(text) then
-        return ""
-    end
-    return text:gsub("%.+", ".")
+    return orEmpty(text):gsub("%.+", ".")
 end
 
 function StringUtil.collapseDashes(text)
-    if not StringUtil.assertValidString(text) then
-        return ""
-    end
-    return text:gsub("-+", "-")
+    return orEmpty(text):gsub("-+", "-")
 end
 
 -- text, cut short with an ellipsis where it's wider than max_width letters, with e.g. Chinese ones counting as two
@@ -141,20 +130,12 @@ function StringUtil.plain(text)
 end
 
 function StringUtil.convertHtmlToText(text)
-    if not StringUtil.assertValidString(text) then
-        return ""
-    end
-    return util.htmlEntitiesToUtf8(text)
+    return util.htmlEntitiesToUtf8(orEmpty(text))
 end
 
+-- text without anything in brackets, (...) or [...]
 function StringUtil.removeParentheses(text)
-    if not StringUtil.assertValidString(text) then
-        return ""
-    end
-    -- remove anything in brackets, (...) or [...]
-    text = text:gsub("%s*%([^)]*%)", "") -- remove (...)
-    text = text:gsub("%s*%[[^%]]*%]", "") -- remove [...]
-    return text
+    return (orEmpty(text):gsub("%s*%([^)]*%)", ""):gsub("%s*%[[^%]]*%]", ""))
 end
 
 -- each word in a list of them, for looking them up
@@ -193,13 +174,17 @@ for which in ("上 中 下 前 後 后 상 중 하"):gmatch("%S+") do
 end
 local ORDINAL_ENDINGS = wordSet("st nd rd th er re e ème")
 
+-- the words in text in small letters, without what's around them, a number apart from letters beside it, as in "Vol.2"
+local function wordsIn(text)
+    -- (dashes like – left out)
+    return StringUtil.lower(text):gsub("\226\128[\144-\175]", " "):gsub("%d+", " %0 "):gmatch("[%w\128-\255]+")
+end
+
 -- whether what's in brackets tells books with the same title apart, e.g. "(Volume 2)", "(2nd Edition)" or "(1 of 3)",
 -- rather than being a year, or a series, even with its number, e.g. "(Dune Chronicles, Book 1)"
 local function tellsApart(bracket)
     local words = {}
-    -- (with a number apart from the letters beside it, as in "Vol2", and dashes like – left out)
-    local text = StringUtil.lower(bracket):gsub("\226\128[\144-\175]", " "):gsub("%d+", " %0 ")
-    for word in text:gmatch("[%w\128-\255]+") do
+    for word in wordsIn(bracket) do
         if not (ORDINAL_ENDINGS[word] and (words[#words] or ""):find("^%d+$")) then
             table.insert(words, word)
         end
@@ -222,30 +207,16 @@ local function tellsApart(bracket)
     return numbered and not named
 end
 
--- the letters text starts with, each whole, as a list
-local function charsOf(text)
-    local chars = {}
-    for char in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-        table.insert(chars, char)
-    end
-    return chars
-end
-
--- a word's parts in small letters, without what's around them, and a number apart from letters beside it, as in "Vol.2"
-local function partsOf(word)
-    -- (dashes like –, then Chinese's own brackets)
-    local text = StringUtil.lower(word):gsub("\226\128[\144-\175]", " "):gsub("\239\188[\136\137]", " ")
-    return text:gsub("%d+", " %0 "):gmatch("[%w\128-\255]+")
-end
-
 -- what a title ends in that tells it from others that start the same, e.g. "Volume 3", "(Book 1 of 3)" or "下巻"
 local LINKING_WORDS = wordSet("of and to the 第")
 local function numberedEnding(title)
     -- (in Chinese and Japanese it can come straight after the rest)
     local last_two = title:match("[\227-\233][\128-\191][\128-\191][\227-\233][\128-\191][\128-\191]$") or ""
     local number, part = title:match("(%d+)([\227-\237][\128-\191][\128-\191])$")
-    if EASTERN_PARTS[last_two] or EASTERN_PARTS[last_two:sub(-3)] then
-        return EASTERN_PARTS[last_two] and last_two or last_two:sub(-3)
+    if EASTERN_PARTS[last_two] then
+        return last_two
+    elseif EASTERN_PARTS[last_two:sub(-3)] then
+        return last_two:sub(-3)
     elseif VOLUME_WORDS[part] then
         return title:match("第%d+[\128-\255]+$") or number .. part
     end
@@ -257,7 +228,9 @@ local function numberedEnding(title)
     local ending, has_number = nil, false
     for i = #starts, 2, -1 do
         local is_linking = true
-        for word in partsOf(title:sub(starts[i], (starts[i + 1] or 0) - 1)) do
+        -- (without Chinese's own brackets)
+        local piece = title:sub(starts[i], (starts[i + 1] or 0) - 1):gsub("\239\188[\136\137]", " ")
+        for word in wordsIn(piece) do
             local is_number = word:find("^%d%d?%d?$") or NUMBER_WORDS[word] or EASTERN_PARTS[word]
             if not (is_number or VOLUME_WORDS[word] or COUNT_WORDS[word] or ORDINAL_ENDINGS[word]) then
                 return ending
@@ -279,16 +252,18 @@ function StringUtil.cutTitle(title, fits, only_numbered)
     if only_numbered and not ending or fits(title) then
         return title
     end
-    if ending then
-        local before = title:sub(1, #title - #ending)
-        ending = before:find("%s$") and " " .. ending or ending
-        if not fits("……" .. ending) then
-            ending = nil
-        end
+    if ending and title:sub(1, #title - #ending):find("%s$") then
+        ending = " " .. ending
     end
-    local chars = charsOf(ending and title:sub(1, #title - #ending) or title)
+    if not ending or not fits("……" .. ending) then
+        ending = ""
+    end
+    local chars = {}
+    for char in title:sub(1, #title - #ending):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        table.insert(chars, char)
+    end
     local function cutTo(count)
-        return (table.concat(chars, "", 1, count):gsub("%s+$", "")) .. "…" .. (ending or "")
+        return (table.concat(chars, "", 1, count):gsub("%s+$", "")) .. "…" .. ending
     end
     local fitting, too_long = 0, #chars
     while too_long - fitting > 1 do
@@ -319,16 +294,10 @@ end
 
 -- a title as it's written, for showing on screen, without what Library Genesis adds in brackets (such as its series)
 function StringUtil.cleanTitle(text)
-    if not StringUtil.assertValidString(text) then
-        return ""
-    end
-
+    text = orEmpty(text)
     local title = StringUtil.trim(StringUtil.collapseWhitespace(withoutBrackets(text)))
     -- unless that's all there is of it
-    if title == "" then
-        title = StringUtil.trim(StringUtil.collapseWhitespace(text))
-    end
-    return title
+    return title ~= "" and title or StringUtil.trim(StringUtil.collapseWhitespace(text))
 end
 
 -- whether text is a safe web address: mirrors are on a page anyone edits, and a quote or line break adds curl options
@@ -347,18 +316,14 @@ local function urlParts(url)
         return nil
     end
     authority = authority:gsub("^.*@", "")
-    local host, port = authority:match("^(%[[^%]]*%])(.*)$")
-    if not host then
-        host, port = authority:match("^([^:]*)(.*)$")
-    end
-    port = port:match("^:(%d*)$") or (port == "" and "")
-    if host == "" or not port then
+    -- (an IPv6 one in brackets, with colons of its own)
+    local host = authority:match("^%[[^%]]*%]") or authority:match("^[^:]*")
+    local port = authority:sub(#host + 1)
+    if host == "" or not (port == "" or port:find("^:%d*$")) then
         return nil
     end
-    if port == "" then
-        port = scheme == "https" and "443" or "80"
-    end
-    return scheme, (host:lower():gsub("%.$", "")), port, rest
+    port = port:match("%d+") or scheme == "https" and "443" or "80"
+    return scheme, (host:lower():gsub("%.$", "")), port, rest:find("^/") and rest or "/" .. rest
 end
 
 -- the site a web address is on as its scheme, host and port (even if not given), shared by those on one site, or nil
@@ -369,11 +334,7 @@ end
 
 -- what's asked for at a web address on its site, its path and query, e.g. "/opds/search/dune?offset=30"
 function StringUtil.pathOf(url)
-    local scheme, _, _, rest = urlParts(url)
-    if not scheme then
-        return nil
-    end
-    return rest:find("^/") and rest or "/" .. rest
+    return (select(4, urlParts(url)))
 end
 
 -- the names a network's own DNS gives its devices, which the internet's can't look up
@@ -381,8 +342,8 @@ local LOCAL_DOMAINS = { "local", "lan", "home", "home.arpa", "internal", "intran
 
 -- whether a web address is local (private ranges, Tailscale's, local names), which encrypted DNS or proxies can't reach
 function StringUtil.isLocalUrl(url)
-    local scheme, host = urlParts(url)
-    if not scheme then
+    local host = select(2, urlParts(url))
+    if not host then
         return false
     end
     local a, b = host:match("^(%d+)%.(%d+)%.%d+%.%d+$")
@@ -403,7 +364,7 @@ function StringUtil.isLocalUrl(url)
         return true
     end
     for __, domain in ipairs(LOCAL_DOMAINS) do
-        if host == domain or host:sub(-#domain - 1) == "." .. domain then
+        if ("." .. host):sub(-#domain - 1) == "." .. domain then
             return true
         end
     end
@@ -443,13 +404,11 @@ function StringUtil.absoluteUrl(base, href)
     end
     local site = scheme .. "://" .. authority
     path = path ~= "" and path or "/"
-    if href == "" or href:find("^#") then
-        return site .. path .. query .. href
-    end
-    if href:find("^%?") then
-        return site .. path .. href
-    end
     local href_path, href_rest = href:match("^([^?#]*)(.*)$")
+    if href_path == "" then
+        -- (the page itself, or a part of it, or what else is asked of it)
+        return site .. path .. (href_rest:find("^%?") and "" or query) .. href_rest
+    end
     if not href_path:find("^/") then
         href_path = path:gsub("[^/]*$", "") .. href_path
     end
@@ -457,31 +416,21 @@ function StringUtil.absoluteUrl(base, href)
 end
 
 local function safeFileName(text)
-    text = text:gsub('[<>:"/\\|?*]', "-") -- replace invalid chars with dash
-    text = text:gsub("^[%s%.]+", "") -- remove leading spaces/dots
-    text = text:gsub("[%s%.]+$", "") -- remove trailing spaces/dots
+    -- (which file systems don't all allow)
+    text = text:gsub('[<>:"/\\|?*]', "-")
+    text = text:gsub("^[%s%.]+", ""):gsub("[%s%.]+$", "")
     return StringUtil.collapseWhitespace(StringUtil.collapseDashes(StringUtil.collapseDots(text)))
 end
 
 -- a title as a file is named, without Library Genesis' brackets unless that's all, as "[Poems]" made a hidden ".epub"
 function StringUtil.cleanFileName(text)
-    if not StringUtil.assertValidString(text) then
-        return ""
-    end
-
+    text = orEmpty(text)
     local name = safeFileName(withoutBrackets(text))
-    if name == "" then
-        name = safeFileName(text)
-    end
-    return name
+    return name ~= "" and name or safeFileName(text)
 end
 
 function StringUtil.replaceCarriageReturns(text)
-    if not StringUtil.assertValidString(text) then
-        return ""
-    end
-
-    return text:gsub("\r\n", "\n")
+    return orEmpty(text):gsub("\r\n", "\n")
 end
 
 return StringUtil

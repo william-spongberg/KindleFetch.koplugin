@@ -29,13 +29,14 @@ check() {
     fi
 }
 
-# write the badge for the site, by its file name and label, from how each of its mirrors answered
+# write the badge for the site, by its file name and label, from how each of its mirrors answers at path, with expected
 badge() {
-    local file=$1 label=$2
-    shift 2
-    local up=0 maintenance=0 message color
-    for result in "$@"; do
-        case "${result}" in
+    local file=$1 label=$2 path=$3 expected=$4
+    shift 4
+    local up=0 maintenance=0 results=() mirror message color
+    for mirror in "$@"; do
+        results+=("$(check "https://${mirror}${path}" "${expected}")")
+        case "${results[-1]}" in
             up) up=$((up + 1)) ;;
             maintenance) maintenance=$((maintenance + 1)) ;;
         esac
@@ -51,7 +52,7 @@ badge() {
     fi
     printf '{"schemaVersion": 1, "label": "%s", "message": "%s", "color": "%s"}\n' \
         "${label}" "${message}" "${color}" >"${out}/${file}.json"
-    echo "${label}: ${message} ($*)"
+    echo "${label}: ${message} (${results[*]})"
 }
 
 # the mirrors known when Kindle Fetch was released (see api/urlapi.lua), and any others Wikipedia lists, searched
@@ -60,21 +61,13 @@ for listed in $(curl -s -m 30 -A "Mozilla/5.0" "https://en.wikipedia.org/wiki/Li
     | grep -oE '<li>\s*libgen\.[a-z.-]+\s*</li>' | grep -oE 'libgen\.[a-z.-]+'); do
     [[ " ${mirrors[*]} " == *" ${listed} "* ]] || mirrors+=("${listed}")
 done
-results=()
-for mirror in "${mirrors[@]}"; do
-    results+=("$(check "https://${mirror}/index.php?req=dune&res=25" 'id="tablelibgen"')")
-done
-badge libgen "Library Genesis" "${results[@]}"
+badge libgen "Library Genesis" "/index.php?req=dune&res=25" 'id="tablelibgen"' "${mirrors[@]}"
 
 # its API, which answers without logging in (see ui/diagnostics.lua), at each address built in (see api/urlapi.lua)
-results=()
-for address in z-lib.sk z-lib.gl z-library.sk z-lib.gd 1lib.sk library-access.sk go-to-library.sk; do
-    results+=("$(check "https://${address}/eapi/info/languages" '"success"')")
-done
-badge zlib "Z-Library" "${results[@]}"
+badge zlib "Z-Library" /eapi/info/languages '"success"' \
+    z-lib.sk z-lib.gl z-library.sk z-lib.gd 1lib.sk library-access.sk go-to-library.sk
 
-badge archive "Internet Archive" "$(check \
-    "https://archive.org/advancedsearch.php?q=identifier%3Aemma00aust&fl%5B%5D=identifier&rows=1&output=json" \
-    '"numFound"')"
+badge archive "Internet Archive" \
+    "/advancedsearch.php?q=identifier%3Aemma00aust&fl%5B%5D=identifier&rows=1&output=json" '"numFound"' archive.org
 
-badge gutenberg "Project Gutenberg" "$(check "https://www.gutenberg.org/ebooks/1342.opds" "<feed")"
+badge gutenberg "Project Gutenberg" /ebooks/1342.opds "<feed" www.gutenberg.org

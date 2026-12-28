@@ -4,14 +4,14 @@ local _ = require("gettext")
 -- what went wrong where the code told acts on it, not just says it: compared by value, and said one way everywhere
 local Errors = {}
 
--- what fixes each error, by kind (see ErrorFixes), where something does, and which errors these are
+-- what fixes each error, by kind (see ErrorFixes), where something does, and whether it's one of these
 local fixes, known = {}, {}
 
 -- an error called name, said as message, which fix fixes where given
 local function define(name, message, fix)
     Errors[name] = message
     fixes[message] = fix
-    known[message] = name
+    known[message] = true
 end
 
 -- have fix (see ErrorFixes) fix what's said as message, where that isn't one of these
@@ -154,24 +154,24 @@ end
 
 -- whether err may be that the connection failed: all that say so, and those that aren't here, as a site's own words are
 local CONNECTION_ERRORS = {
-    NO_CONNECTION = true,
-    SITES_UNFOUND = true,
-    WIFI_LOGIN = true,
-    ZLIB_UNFOUND = true,
-    UNFOUND = true,
-    LIBRARY_UNREACHABLE = true,
+    [Errors.NO_CONNECTION] = true,
+    [Errors.SITES_UNFOUND] = true,
+    [Errors.WIFI_LOGIN] = true,
+    [Errors.ZLIB_UNFOUND] = true,
+    [Errors.UNFOUND] = true,
+    [Errors.LIBRARY_UNREACHABLE] = true,
 }
 function Errors.maybeConnection(err)
-    return known[err] == nil or CONNECTION_ERRORS[known[err]] == true
+    return not known[err] or CONNECTION_ERRORS[err] == true
 end
 
 -- why an answer couldn't be written down, as curl says it, or a download noted (see Transfer)
 Errors.STORAGE_FULL = _("KOReader's own storage is full, so make some room on it")
 
--- what's said where nothing answered, with why it didn't, which is known from then on (see isNoAnswer and causeOf), and
+-- message, which says that nothing answered, as err, which is known from then on (see isNoAnswer and causeOf), and
 -- fixed as that is
 local unanswered = {}
-local function sayUnanswered(message, err)
+function Errors.unansweredAs(message, err)
     unanswered[message] = err or "unknown"
     fixes[message] = fixes[err]
     return message
@@ -183,17 +183,12 @@ function Errors.noAnswer(name, err)
     if err == Errors.STORAGE_FULL then
         return err
     end
-    return sayUnanswered(T(_("%1 didn't answer (%2)"), name, err), err)
-end
-
--- message, which says that nothing answered, as err
-function Errors.unansweredAs(message, err)
-    return sayUnanswered(message, err)
+    return Errors.unansweredAs(T(_("%1 didn't answer (%2)"), name, err), err)
 end
 
 -- that none of the sites did, each as err
 function Errors.noneAnswered(err)
-    return sayUnanswered(T(_("none of the sites answered (%1)"), err), err)
+    return Errors.unansweredAs(T(_("none of the sites answered (%1)"), err), err)
 end
 
 -- why a site didn't answer, going by what's said of it, or nil where it did
@@ -203,7 +198,7 @@ end
 
 -- whether err is that nothing answered, which it wouldn't either where there's no connection
 function Errors.isNoAnswer(err)
-    return unanswered[err] ~= nil or known[err] ~= "WIFI_LOGIN" and CONNECTION_ERRORS[known[err]] == true
+    return unanswered[err] ~= nil or err ~= Errors.WIFI_LOGIN and CONNECTION_ERRORS[err] == true
 end
 
 -- whether err is that something wasn't sent, as it couldn't be sent safely
