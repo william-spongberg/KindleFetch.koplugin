@@ -436,6 +436,8 @@ describe("ZlibSearch", function()
             end
         end)
     else
-        pending("finds books on the live Z-Library site (needs KINDLEFETCH_ZLIB_EMAIL and KINDLEFETCH_ZLIB_PASSWORD)")
+        pending(
+            "finds books on the live Z-Library site #live (needs KINDLEFETCH_ZLIB_EMAIL and KINDLEFETCH_ZLIB_PASSWORD)"
+        )
     end
 end)
